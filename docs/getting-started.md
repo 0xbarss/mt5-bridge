@@ -19,10 +19,6 @@ It connects a client process to MetaTrader 5 through a local Windows Named Pipe:
    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
    ```
 
-3. **C++ compiler** (to build the C FFI client DLL):
-   - Linux: `mingw-w64-gcc` / `g++-mingw-w64` (`x86_64-w64-mingw32-g++`)
-   - Windows: Visual Studio (MSVC) or MinGW-w64
-
 ---
 
 ## Step 1: Install the Expert Advisor in MT5
@@ -78,7 +74,7 @@ MetaTrader 5 runs under Wine on Linux:
    wine target/x86_64-pc-windows-gnu/debug/examples/01_account_info.exe
    ```
 
-For Python, run `mt5_bridge_py` under Wine Python 3.14 with `MT5_DLL_REQUIRE_HASH=true`.
+For Python, build `mt5_bridge_py` (`crates/mt5-bridge-py`) for `x86_64-pc-windows-gnu` and run it under Wine Python 3.11+.
 
 ---
 
@@ -131,7 +127,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-> **One client per process.** The DLL keeps pipe connection and subscription state in process globals, so at most one `Mt5Client` may be live per process. A second `connect*` call returns `Mt5Error::AlreadyConnected`. Run one process per MT5 terminal (see [Multi-Instance](multi-instance.md)).
+> **Multiple terminals per process.** Each `Mt5Client` owns an independent Windows Named Pipe connection directly in Rust. Use `Mt5Client::connect_with_pipe` or `Mt5Manager` to manage multiple MT5 terminals concurrently in the same process (see [Multi-Instance](multi-instance.md)).
 
 ---
 

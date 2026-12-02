@@ -99,7 +99,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-> **One client per process.** The DLL keeps pipe connection and subscription state in process globals, so at most one `Mt5Client` may be live per process. Run one process per MT5 terminal.
+> **Multi-terminal ready.** Each `Mt5Client` owns an independent Windows Named Pipe connection directly in Rust, so you can connect to multiple MT5 terminals from the same process via `Mt5Client::connect_with_pipe` or [`Mt5Manager`](docs/multi-instance.md).
 
 ---
 
@@ -109,7 +109,7 @@ Detailed documentation has been split into focused files under [`docs/`](docs):
 
 | Document | Contents |
 | :--- | :--- |
-| [Getting Started](docs/getting-started.md) | Prerequisites, EA installation, DLL build, Wine setup, crate features |
+| [Getting Started](docs/getting-started.md) | Prerequisites, EA installation, Wine setup, crate features |
 | [Python API](docs/python-api.md) | Sync `Client`, async `AsyncClient`, data classes, event streaming, full test suite |
 | [API Reference](docs/api-reference.md) | Full Rust `Mt5Client` reference, streaming APIs, data structures, error handling |
 | [Architecture](docs/architecture.md) | IPC architecture, security model, trade execution state machine, event processing model, queue overflow & observability |

@@ -120,10 +120,10 @@ Measured via `await client.ping()` on `AsyncClient` against a running MT5 termin
 | Operation | Result |
 | :--- | :--- |
 | `AsyncClient.connect_with_secret('test')` | Connects via Tokio runtime + `spawn_blocking` |
-| `register_event_callback(cb)` | Python callable invoked on each DLL event |
+| `register_event_callback(cb)` | Python callable invoked on each streamed event |
 | `poll_event(timeout_ms)` | Returns `(event_type, payload)` or `None` on timeout |
-| `events_dropped_total()` | DLL ring-buffer drop counter, `u64` |
-| `get_orphan_count()` | Orphaned events held by DLL queue, `u64` |
+| `events_dropped_total()` | Event ring-buffer drop counter, `u64` |
+| `get_orphan_count()` | Orphaned events held by the client queue, `u64` |
 | `async for event in client.events(): ...` | Yields `PyEvent(event_type, payload)` via broadcast channel |
 | Sync + async test suites | 98/98 tests pass, 0 failures |
 
@@ -134,9 +134,9 @@ Measured via `await client.ping()` on `AsyncClient` against a running MT5 termin
 - **Rust**: stable (release profile, `--all-features`)
 - **Target**: `x86_64-unknown-linux-gnu`
 - **MSRV pinned at 1.81** for CI; `clap` pinned to 4.4.18 (clap_lex 0.6.0) for MSRV compatibility
-- **DLL**: `mt5_bridge.dll` built with MinGW-w64, PE32+, hash-pinned via SHA-256
+- **Transport**: Direct Rust Windows Named Pipe transport (`tokio::net::windows::named_pipe`)
 - **MQL5 EA**: compiled under Wine MetaEditor, 0 errors / 0 warnings
-- **Python**: 3.14.10 under Wine 11.22, `mt5_bridge_py 0.5.0`
+- **Python**: 3.11.9 under Wine, `mt5_bridge_py 0.5.0`
 
 ---
 

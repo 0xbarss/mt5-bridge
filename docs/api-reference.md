@@ -23,7 +23,7 @@ Comprehensive reference for public structs, enums, methods, and functions in `mt
 | Method | Signature | Description |
 | :--- | :--- | :--- |
 | `ping` | `pub fn ping(&self) -> Result<PingResult>` | Heartbeat returning server time, protocol version, and RTT. |
-| `stats` | `pub fn stats(&self) -> Result<BridgeStats>` | Bridge uptime, request/drop counters, queue depths, last error, protocol version. Returns `UnsupportedFeature` if the DLL lacks the `Stats` export. |
+| `stats` | `pub fn stats(&self) -> Result<BridgeStats>` | Bridge uptime, request/drop counters, queue depths, last error, protocol version. |
 | `process_connection_count` | `pub fn process_connection_count() -> usize` | Returns the number of live clients in this process (0 or 1). Diagnostics / health checks. |
 
 ### Account & Symbol Data
@@ -356,9 +356,6 @@ All client methods return `Result<T, Mt5Error>`.
 
 | Variant | Description |
 | :--- | :--- |
-| `DllLoadError { path, source }` | Failed to load `mt5_bridge.dll`. |
-| `InvalidDllPath { path, reason }` | DLL path failed safety validation. |
-| `SymbolNotFound { symbol, source }` | Required C ABI symbol missing in DLL. |
 | `InitFailed(status)` | Bridge handshake or named pipe connection failed. |
 | `CopyRatesFailed { symbol, status }` | Historical rates query failed in MT5. |
 | `AccountInfoFailed(status)` | Failed to retrieve balance/equity. |
@@ -380,7 +377,7 @@ All client methods return `Result<T, Mt5Error>`.
 | `OrdersFailed(status)` | Failed to query working pending orders. |
 | `ReconciliationError(message)` | State mismatch during broker reconciliation. |
 | `AlreadyConnected` | Another client already connected in this process. |
-| `UnsupportedFeature(name)` | DLL lacks optional export. |
+| `UnsupportedFeature(name)` | Requested feature or command is unsupported by the connected peer. |
 | `DealsFailed(status)` | Deal history query failed. |
 | `ClientOrderIdConflict { client_order_id, reason }` | Client order ID conflicts with an existing tracked order. |
 | `UnresolvedUnknownOrders { symbol, client_order_ids }` | Submission blocked by unresolved UNKNOWN orders. |

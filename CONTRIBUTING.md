@@ -15,11 +15,9 @@ Thank you for your interest in contributing to **mt5-bridge**! Whether you are r
   - [Prerequisites](#prerequisites)
   - [Cloning & Building](#cloning--building)
   - [Testing](#testing)
-  - [Building the C++ DLL](#building-the-c-dll)
 - [Commit Message Conventions](#commit-message-conventions)
 - [Code Style Guidelines](#code-style-guidelines)
   - [Rust](#rust)
-  - [C++ / DLL](#c--dll)
   - [MQL5](#mql5)
 - [Pull Request Process](#pull-request-process)
 

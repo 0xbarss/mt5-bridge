@@ -116,7 +116,7 @@ import mt5_bridge_py as mb
 async def main():
     client = mb.AsyncClient.connect_with_secret("test")
 
-    # Register a callback invoked by the DLL on each streamed event
+    # Register a callback invoked on each streamed event
     def on_event(event_type: int, payload: bytes):
         print(f"Event type={event_type}, payload_len={len(payload)}")
 
@@ -146,13 +146,11 @@ asyncio.run(main())
 
 | Python Method | Description |
 | :--- | :--- |
-| `register_event_callback(cb)` | Register Python callable `(event_type: int, payload: bytes) -> None` invoked by the DLL on each event |
+| `register_event_callback(cb)` | Register Python callable `(event_type: int, payload: bytes) -> None` invoked on each event |
 | `poll_event(timeout_ms)` | Poll for next event; `None` on timeout |
-| `events_dropped_total()` | DLL ring-buffer dropped-event count (`int`) |
-| `get_orphan_count()` | Orphaned events held by DLL queue (`int`) |
+| `events_dropped_total()` | Client event ring-buffer dropped-event count (`int`) |
+| `get_orphan_count()` | Orphaned events held in the client queue (`int`) |
 | `async for event in client.events():` | Async event stream yielding `PyEvent` |
-
-> **One client per process:** The DLL enforces a single connection per process. Sync and async Python test suites must run in separate Wine Python processes.
 
 ## Related Documents
 

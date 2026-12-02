@@ -81,7 +81,7 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 
 ## Sync Client
 
-`Client` is the synchronous Python client. One client per process (the DLL stores pipe state in process globals).
+`Client` is the synchronous Python client. Each `Client` owns an independent Windows Named Pipe connection directly in Rust (use `Client.connect_with_pipe` or `Mt5Manager` for multiple terminals).
 
 ### Connection
 
@@ -179,10 +179,10 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 
 | Method | Returns | Description |
 | :--- | :--- | :--- |
-| `client.register_event_callback(cb)` | `int` | Register Python callable (event_type: int, payload: bytes) -> None invoked by the DLL on each streamed event |
+| `client.register_event_callback(cb)` | `int` | Register Python callable (event_type: int, payload: bytes) -> None invoked on each streamed event |
 | `client.poll_event(timeout_ms)` | `Optional[PyEvent]` | Poll for next event; None on timeout |
-| `client.events_dropped_total()` | `int` | DLL ring-buffer dropped-event count |
-| `client.get_orphan_count()` | `int` | Orphaned events held by DLL queue |
+| `client.events_dropped_total()` | `int` | Client event ring-buffer dropped-event count |
+| `client.get_orphan_count()` | `int` | Orphaned events held in the client queue |
 | `async for event in client.events(): ...` | `PyEvent` | Async event stream (yields PyEvent) |
 
 ### Example: Async Event Streaming
@@ -194,7 +194,7 @@ import mt5_bridge_py as mb
 async def main():
     client = mb.AsyncClient.connect_with_secret("test")
 
-    # Register a callback invoked by the DLL on each event
+    # Register a callback invoked on each event
     def on_event(event_type: int, payload: bytes):
         print(f"Event type={event_type}, payload_len={len(payload)}")
 
@@ -226,13 +226,13 @@ asyncio.run(main())
 
 ## Full Test Suite
 
-A comprehensive Python test suite (101 tests) is committed at:
+A comprehensive Python test suite (111 tests) is committed at:
 
 ```
 crates/mt5-bridge-py/tests/test_all_features.py
 ```
 
-It exercises every exposed Python API against a live MT5 terminal under Wine Python 3.14:
+It exercises every exposed Python API against a live MT5 terminal under Wine Python 3.11+:
 
 | Category | Tests |
 | :--- | :--- |
@@ -248,19 +248,13 @@ It exercises every exposed Python API against a live MT5 terminal under Wine Pyt
 Run under Wine:
 
 ```bash
-# Sync tests (one process)
-MT5_DLL_REQUIRE_HASH=true wine python.exe crates/mt5-bridge-py/tests/test_all_features.py
+# Sync + multi-terminal + async tests
+MT5_PIPE_SECRET=test wine python.exe crates/mt5-bridge-py/tests/test_all_features.py
 
-# Async tests (separate process — one client per process limit)
-MT5_DLL_REQUIRE_HASH=true wine python.exe crates/mt5-bridge-py/tests/test_async_only.py
+# Async-only test suite (70 tests)
+MT5_PIPE_SECRET=test wine python.exe crates/mt5-bridge-py/tests/test_async_only.py
 ```
 
-> One client per process: The DLL enforces a single connection per process, so sync and async test suites must run in separate Wine Python processes.
-
----
-
-## Related Documents
-
-- [Getting Started](getting-started.md) — installation, EA setup, DLL build
+- [Getting Started](getting-started.md) — installation, EA setup, Wine setup
 - [Benchmarks](benchmarks.md) — Python streaming performance stats
 - [Protocol Specification](protocol.md) — binary wire protocol used by the Python bindings

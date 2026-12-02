@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tokio::io::{split, AsyncRead, AsyncWrite, WriteHalf};
+use tokio::io::{split, AsyncRead, AsyncWrite};
 use tokio::sync::{mpsc, oneshot, Mutex};
 use tokio::task::JoinHandle;
 
@@ -120,15 +120,15 @@ struct ConnectionShared {
 }
 
 /// Full-duplex multiplexed Named Pipe connection for a single MT5 terminal.
-pub struct PipeConnection<W: AsyncWrite + Send + Unpin + 'static> {
-    writer: Mutex<WriteHalf<W>>,
+pub struct PipeConnection {
+    writer: Mutex<Box<dyn AsyncWrite + Send + Unpin>>,
     shared: Arc<ConnectionShared>,
     reader_task: Mutex<Option<JoinHandle<()>>>,
     config: ConnectionConfig,
 }
 
 #[cfg(windows)]
-impl PipeConnection<tokio::net::windows::named_pipe::NamedPipeClient> {
+impl PipeConnection {
     /// Connect to a Windows Named Pipe server and start the background reader task.
     pub async fn connect(
         config: ConnectionConfig,
@@ -144,9 +144,9 @@ impl PipeConnection<tokio::net::windows::named_pipe::NamedPipeClient> {
     }
 }
 
-impl<S: AsyncRead + AsyncWrite + Send + Unpin + 'static> PipeConnection<S> {
+impl PipeConnection {
     /// Wrap an already-connected async stream and spawn its reader task.
-    pub fn from_stream(
+    pub fn from_stream<S: AsyncRead + AsyncWrite + Send + Unpin + 'static>(
         stream: S,
         config: ConnectionConfig,
         event_tx: Option<mpsc::Sender<TransportEvent>>,
@@ -229,7 +229,7 @@ impl<S: AsyncRead + AsyncWrite + Send + Unpin + 'static> PipeConnection<S> {
         });
 
         Self {
-            writer: Mutex::new(writer),
+            writer: Mutex::new(Box::new(writer)),
             shared,
             reader_task: Mutex::new(Some(reader_task)),
             config,

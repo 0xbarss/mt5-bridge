@@ -9,7 +9,10 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use tracing::{info, warn};
 
-use super::client::{ActiveGuard, Mt5Client, CLIENT_ACTIVE};
+use super::client::{ActiveGuard, ClientTransport, DllBackend, Mt5Client, CLIENT_ACTIVE};
+use super::direct::{DirectAuth, DirectClient};
+use crate::transport::ConnectionConfig;
+use tokio::io::{AsyncRead, AsyncWrite};
 
 impl Mt5Client {
     /// Connect to MetaTrader 5 using the DLL path from the `MT5_DLL_PATH` environment variable,
@@ -26,6 +29,11 @@ impl Mt5Client {
     /// token. You do NOT need to pass your live broker account password over the local IPC pipe;
     /// provide your configured `InpPipeSecret` token instead (or use [`connect_with_secret`](Self::connect_with_secret)).
     pub fn connect(login: i64, password: &str, server: &str) -> Result<Self> {
+        #[cfg(windows)]
+        if std::env::var_os("MT5_DLL_PATH").is_none() {
+            return Self::connect_direct(login, password, server);
+        }
+
         let dll_path = std::env::var_os("MT5_DLL_PATH")
             .map(std::path::PathBuf::from)
             .or_else(Self::exe_adjacent_dll_path)
@@ -36,6 +44,114 @@ impl Mt5Client {
                     .to_string(),
             })?;
         Self::connect_with_dll(dll_path, login, password, server)
+    }
+
+    /// Connect directly to the MetaTrader 5 Expert Advisor over a Windows Named Pipe
+    /// without loading `mt5_bridge.dll`.
+    #[cfg(windows)]
+    pub fn connect_direct(login: i64, password: &str, server: &str) -> Result<Self> {
+        if let Some(name) = std::env::var_os("MT5_PIPE_NAME") {
+            validate_pipe_name(&name.to_string_lossy())?;
+        }
+
+        if CLIENT_ACTIVE
+            .compare_exchange(
+                false,
+                true,
+                std::sync::atomic::Ordering::SeqCst,
+                std::sync::atomic::Ordering::SeqCst,
+            )
+            .is_err()
+        {
+            return Err(Mt5Error::AlreadyConnected);
+        }
+
+        let mut active = ActiveGuard::arm();
+        let config = ConnectionConfig::default();
+
+        #[cfg(feature = "async")]
+        let event_bus = Arc::new(crate::stream::EventBus::new(2048));
+        #[cfg(feature = "async")]
+        let (disconnect_tx, _) = tokio::sync::broadcast::channel(16);
+
+        let direct = DirectClient::connect_pipe(
+            config,
+            DirectAuth {
+                login,
+                password,
+                server,
+            },
+            #[cfg(feature = "async")]
+            Arc::clone(&event_bus),
+            #[cfg(feature = "async")]
+            disconnect_tx.clone(),
+        )?;
+
+        let client = Mt5Client {
+            transport: ClientTransport::Direct(Box::new(direct)),
+            symbol_cache: Arc::new(Mutex::new(HashMap::new())),
+            symbol_cache_ttl: super::cache::DEFAULT_SYMBOL_CACHE_TTL,
+            #[cfg(feature = "async")]
+            event_bus,
+            is_shutdown: std::sync::atomic::AtomicBool::new(false),
+            tracks_active_slot: true,
+            session: Arc::new(Mutex::new(crate::session::Mt5Session::new(
+                crate::session::SessionConfig::default(),
+            ))),
+            #[cfg(feature = "async")]
+            disconnect_tx,
+        };
+
+        active.disarm();
+        Ok(client)
+    }
+
+    /// Connect an `Mt5Client` over an arbitrary async stream (e.g. `tokio::io::duplex`
+    /// in tests or a custom transport stream).
+    pub fn from_stream<S>(
+        stream: S,
+        config: ConnectionConfig,
+        login: i64,
+        password: &str,
+        server: &str,
+        run_handshake: bool,
+    ) -> Result<Self>
+    where
+        S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    {
+        #[cfg(feature = "async")]
+        let event_bus = Arc::new(crate::stream::EventBus::new(2048));
+        #[cfg(feature = "async")]
+        let (disconnect_tx, _) = tokio::sync::broadcast::channel(16);
+
+        let direct = DirectClient::from_stream(
+            stream,
+            config,
+            run_handshake.then_some(DirectAuth {
+                login,
+                password,
+                server,
+            }),
+            #[cfg(feature = "async")]
+            Arc::clone(&event_bus),
+            #[cfg(feature = "async")]
+            disconnect_tx.clone(),
+        )?;
+
+        Ok(Mt5Client {
+            transport: ClientTransport::Direct(Box::new(direct)),
+            symbol_cache: Arc::new(Mutex::new(HashMap::new())),
+            symbol_cache_ttl: super::cache::DEFAULT_SYMBOL_CACHE_TTL,
+            #[cfg(feature = "async")]
+            event_bus,
+            is_shutdown: std::sync::atomic::AtomicBool::new(false),
+            tracks_active_slot: false,
+            session: Arc::new(Mutex::new(crate::session::Mt5Session::new(
+                crate::session::SessionConfig::default(),
+            ))),
+            #[cfg(feature = "async")]
+            disconnect_tx,
+        })
     }
 
     /// Connect to MetaTrader 5 using only a pipe authentication secret token (`InpPipeSecret`).
@@ -496,7 +612,7 @@ impl Mt5Client {
             None
         };
 
-        let client = Mt5Client {
+        let dll_backend = DllBackend {
             _lib: lib,
             fn_init,
             fn_shut,
@@ -544,15 +660,20 @@ impl Mt5Client {
             fn_register_event_callback,
             #[cfg(feature = "async")]
             fn_get_orphan_count,
-            symbol_cache: Arc::new(Mutex::new(HashMap::new())),
-            symbol_cache_ttl: super::cache::DEFAULT_SYMBOL_CACHE_TTL,
-            #[cfg(feature = "async")]
-            event_bus,
             #[cfg(feature = "async")]
             event_loop_running,
             #[cfg(feature = "async")]
             event_pump_handle,
+        };
+
+        let client = Mt5Client {
+            transport: ClientTransport::Dll(Box::new(dll_backend)),
+            symbol_cache: Arc::new(Mutex::new(HashMap::new())),
+            symbol_cache_ttl: super::cache::DEFAULT_SYMBOL_CACHE_TTL,
+            #[cfg(feature = "async")]
+            event_bus,
             is_shutdown: std::sync::atomic::AtomicBool::new(false),
+            tracks_active_slot: true,
             session: Arc::new(Mutex::new(crate::session::Mt5Session::new(
                 crate::session::SessionConfig::default(),
             ))),
@@ -570,7 +691,12 @@ impl Mt5Client {
             "Connecting to MetaTrader 5 bridge..."
         );
 
-        let ret = unsafe { (client.fn_init)(login, pwd_c.as_ptr(), srv_c.as_ptr()) };
+        let ret = match &client.transport {
+            ClientTransport::Dll(dll) => unsafe {
+                (dll.fn_init)(login, pwd_c.as_ptr(), srv_c.as_ptr())
+            },
+            ClientTransport::Direct(_) => unreachable!(),
+        };
         if ret != 1 {
             return Err(Mt5Error::InitFailed(ret));
         }

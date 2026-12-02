@@ -7,7 +7,7 @@ use std::ffi::CString;
 use std::os::raw::{c_char, c_int};
 use std::ptr;
 
-use super::client::Mt5Client;
+use super::client::{ClientTransport, Mt5Client};
 
 impl Mt5Client {
     /// Query all active open positions in MetaTrader 5.
@@ -21,7 +21,11 @@ impl Mt5Client {
         magic: Option<u64>,
         symbol: Option<&str>,
     ) -> Result<Vec<Position>> {
-        let fn_pos = self
+        let dll = match &self.transport {
+            ClientTransport::Direct(direct) => return direct.positions_filtered(magic, symbol),
+            ClientTransport::Dll(dll) => dll,
+        };
+        let fn_pos = dll
             .fn_positions
             .ok_or(Mt5Error::UnsupportedFeature("PositionsGet"))?;
 
@@ -62,7 +66,13 @@ impl Mt5Client {
         magic: Option<u64>,
         symbol: Option<&str>,
     ) -> Result<Vec<WorkingOrder>> {
-        let fn_ord = self
+        let dll = match &self.transport {
+            ClientTransport::Direct(direct) => {
+                return direct.pending_orders_filtered(magic, symbol);
+            }
+            ClientTransport::Dll(dll) => dll,
+        };
+        let fn_ord = dll
             .fn_orders
             .ok_or(Mt5Error::UnsupportedFeature("OrdersGet"))?;
 
@@ -128,7 +138,13 @@ impl Mt5Client {
                 end: to,
             });
         }
-        let fn_deals = self
+        let dll = match &self.transport {
+            ClientTransport::Direct(direct) => {
+                return direct.deals_filtered(from, to, magic, symbol);
+            }
+            ClientTransport::Dll(dll) => dll,
+        };
+        let fn_deals = dll
             .fn_deals
             .ok_or(Mt5Error::UnsupportedFeature("DealsGet"))?;
 
@@ -171,7 +187,11 @@ impl Mt5Client {
 
     /// Query the total number of symbols available in MT5 Market Watch.
     pub fn symbols_total(&self) -> Result<u32> {
-        let fn_symbols_total = self
+        let dll = match &self.transport {
+            ClientTransport::Direct(direct) => return direct.symbols_total(),
+            ClientTransport::Dll(dll) => dll,
+        };
+        let fn_symbols_total = dll
             .fn_symbols_total
             .ok_or(Mt5Error::UnsupportedFeature("SymbolsTotal"))?;
 
@@ -187,7 +207,11 @@ impl Mt5Client {
     /// Returns up to `page_size` [`SymbolInfo`] entries starting at `page * page_size`.
     /// Use [`symbols`](Self::symbols) to fetch all symbols in one call (paging internally).
     pub fn symbols_page(&self, page: u32, page_size: u32) -> Result<Vec<SymbolInfo>> {
-        let fn_symbols_get = self
+        let dll = match &self.transport {
+            ClientTransport::Direct(direct) => return direct.symbols_page(page, page_size),
+            ClientTransport::Dll(dll) => dll,
+        };
+        let fn_symbols_get = dll
             .fn_symbols_get
             .ok_or(Mt5Error::UnsupportedFeature("SymbolsGet"))?;
 
@@ -262,7 +286,11 @@ impl Mt5Client {
     /// When `enable` is true, the symbol is added to Market Watch (required before
     /// many MT5 operations such as `copy_bars` or `symbol_info`).
     pub fn symbol_select(&self, symbol: &str, enable: bool) -> Result<()> {
-        let fn_symbol_select = self
+        let dll = match &self.transport {
+            ClientTransport::Direct(direct) => return direct.symbol_select(symbol, enable),
+            ClientTransport::Dll(dll) => dll,
+        };
+        let fn_symbol_select = dll
             .fn_symbol_select
             .ok_or(Mt5Error::UnsupportedFeature("SymbolSelect"))?;
 
@@ -281,7 +309,11 @@ impl Mt5Client {
     /// record marks the end of the stream (the buffer is zero-initialised and
     /// MT5 calendar ids are positive), so no trailing garbage is decoded.
     pub fn calendar_events(&self, from: u64, to: u64) -> Result<Vec<CalendarEvent>> {
-        let fn_calendar_events = self
+        let dll = match &self.transport {
+            ClientTransport::Direct(direct) => return direct.calendar_events(from, to),
+            ClientTransport::Dll(dll) => dll,
+        };
+        let fn_calendar_events = dll
             .fn_calendar_events
             .ok_or(Mt5Error::UnsupportedFeature("CalendarEvents"))?;
 
@@ -308,7 +340,11 @@ impl Mt5Client {
     /// Returns country names (e.g. `"US"`, `"EU"`, `"JP"`) suitable for pairing
     /// with [`crate::NewsFilter::currencies`] gating.
     pub fn calendar_countries(&self) -> Result<Vec<String>> {
-        let fn_calendar_countries = self
+        let dll = match &self.transport {
+            ClientTransport::Direct(direct) => return direct.calendar_countries(),
+            ClientTransport::Dll(dll) => dll,
+        };
+        let fn_calendar_countries = dll
             .fn_calendar_countries
             .ok_or(Mt5Error::UnsupportedFeature("CalendarCountries"))?;
 

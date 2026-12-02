@@ -5,7 +5,7 @@ use std::ffi::CString;
 use std::os::raw::{c_double, c_int};
 use tracing::debug;
 
-use super::client::Mt5Client;
+use super::client::{ClientTransport, Mt5Client};
 
 impl Mt5Client {
     /// Send a trading order (Market Buy/Sell or Limit/Stop orders).
@@ -13,6 +13,11 @@ impl Mt5Client {
         // `validate_for_submit` additionally requires a stop loss: an order
         // without one would be placed unprotected.
         req.validate_for_submit()?;
+
+        let dll = match &self.transport {
+            ClientTransport::Direct(direct) => return direct.order_send(req),
+            ClientTransport::Dll(dll) => dll,
+        };
 
         let sym_c = CString::new(req.symbol.as_str())?;
         let effective_cmt = req.effective_comment();
@@ -24,7 +29,7 @@ impl Mt5Client {
 
         let mut res = Mt5TradeResult::default();
         let ret = unsafe {
-            (self.fn_send)(
+            (dll.fn_send)(
                 sym_c.as_ptr(),
                 otype,
                 req.volume as c_double,
@@ -96,11 +101,16 @@ impl Mt5Client {
             return Err(Mt5Error::Other("Order ticket cannot be 0".to_string()));
         }
 
+        let dll = match &self.transport {
+            ClientTransport::Direct(direct) => return direct.order_close_with_magic(ticket, magic),
+            ClientTransport::Dll(dll) => dll,
+        };
+
         let mut res = Mt5TradeResult::default();
-        let ret = if let Some(fn_close_mag) = self.fn_close_magic {
+        let ret = if let Some(fn_close_mag) = dll.fn_close_magic {
             unsafe { fn_close_mag(ticket, magic, &mut res) }
         } else {
-            unsafe { (self.fn_close)(ticket, &mut res) }
+            unsafe { (dll.fn_close)(ticket, &mut res) }
         };
 
         if ret == MT5_ERR_UNKNOWN_EXECUTION {
@@ -150,13 +160,20 @@ impl Mt5Client {
             return Err(Mt5Error::Other("Order ticket cannot be 0".to_string()));
         }
 
+        let dll = match &self.transport {
+            ClientTransport::Direct(direct) => {
+                return direct.order_close_with_deviation(ticket, magic, deviation, volume);
+            }
+            ClientTransport::Dll(dll) => dll,
+        };
+
         let mut res = Mt5TradeResult::default();
-        let ret = if let Some(fn_close_dev) = self.fn_close_deviation {
+        let ret = if let Some(fn_close_dev) = dll.fn_close_deviation {
             unsafe { fn_close_dev(ticket, magic, deviation, volume, &mut res) }
-        } else if let Some(fn_close_mag) = self.fn_close_magic {
+        } else if let Some(fn_close_mag) = dll.fn_close_magic {
             unsafe { fn_close_mag(ticket, magic, &mut res) }
         } else {
-            unsafe { (self.fn_close)(ticket, &mut res) }
+            unsafe { (dll.fn_close)(ticket, &mut res) }
         };
 
         if ret == MT5_ERR_UNKNOWN_EXECUTION {
@@ -254,11 +271,18 @@ impl Mt5Client {
             }
         }
 
+        let dll = match &self.transport {
+            ClientTransport::Direct(direct) => {
+                return direct.order_modify_with_magic(ticket, magic, stop_loss, take_profit);
+            }
+            ClientTransport::Dll(dll) => dll,
+        };
+
         let (sl_mode, sl_val) = stop_loss.to_wire();
         let (tp_mode, tp_val) = take_profit.to_wire();
 
         let mut res = Mt5TradeResult::default();
-        let ret = if let Some(fn_mod_mag) = self.fn_modify_magic {
+        let ret = if let Some(fn_mod_mag) = dll.fn_modify_magic {
             unsafe {
                 fn_mod_mag(
                     ticket,
@@ -271,7 +295,7 @@ impl Mt5Client {
                 )
             }
         } else {
-            let fn_mod = self
+            let fn_mod = dll
                 .fn_modify
                 .ok_or(Mt5Error::UnsupportedFeature("OrderModify"))?;
             unsafe {

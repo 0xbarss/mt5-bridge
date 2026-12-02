@@ -38,7 +38,7 @@ use std::time::{Duration, Instant};
 /// Dropping the client or calling [`Mt5Client::shutdown`] releases the slot, so
 /// a later client can connect in the same process. Use
 /// [`Mt5Client::process_connection_count`] to inspect the slot for diagnostics.
-pub struct Mt5Client {
+pub(crate) struct DllBackend {
     pub(crate) _lib: libloading::Library,
     pub(crate) fn_init: FnInit,
     pub(crate) fn_shut: FnShut,
@@ -86,15 +86,25 @@ pub struct Mt5Client {
     pub(crate) fn_get_orphan_count: Option<FnGetOrphanCount>,
     #[cfg(feature = "async")]
     pub(crate) fn_poll_event: Option<FnPollEvent>,
-    pub(crate) symbol_cache: Arc<Mutex<HashMap<String, (SymbolInfo, Instant)>>>,
-    pub(crate) symbol_cache_ttl: Duration,
-    #[cfg(feature = "async")]
-    pub(crate) event_bus: Arc<crate::stream::EventBus>,
     #[cfg(feature = "async")]
     pub(crate) event_loop_running: Arc<std::sync::atomic::AtomicBool>,
     #[cfg(feature = "async")]
     pub(crate) event_pump_handle: Option<std::thread::JoinHandle<()>>,
+}
+
+pub(crate) enum ClientTransport {
+    Dll(Box<DllBackend>),
+    Direct(Box<super::direct::DirectClient>),
+}
+
+pub struct Mt5Client {
+    pub(crate) transport: ClientTransport,
+    pub(crate) symbol_cache: Arc<Mutex<HashMap<String, (SymbolInfo, Instant)>>>,
+    pub(crate) symbol_cache_ttl: Duration,
+    #[cfg(feature = "async")]
+    pub(crate) event_bus: Arc<crate::stream::EventBus>,
     pub(crate) is_shutdown: std::sync::atomic::AtomicBool,
+    pub(crate) tracks_active_slot: bool,
     pub(crate) session: Arc<Mutex<crate::session::Mt5Session>>,
     #[cfg(feature = "async")]
     pub(crate) disconnect_tx: tokio::sync::broadcast::Sender<()>,
@@ -224,7 +234,11 @@ impl Mt5Client {
     /// Emits a [`tracing`] span carrying `command`, `rtt_us`, and (on the DLL side) the
     /// request id so the round trip can be correlated end to end.
     pub fn ping(&self) -> Result<PingResult> {
-        if let Some(fn_ping) = self.fn_ping {
+        let dll = match &self.transport {
+            ClientTransport::Direct(direct) => return direct.ping(),
+            ClientTransport::Dll(dll) => dll,
+        };
+        if let Some(fn_ping) = dll.fn_ping {
             let span = tracing::debug_span!(
                 "mt5_bridge.request",
                 command = "PING",
@@ -264,7 +278,11 @@ impl Mt5Client {
     /// `Stats` export in the loaded DLL; returns [`Mt5Error::UnsupportedFeature`]
     /// when the export is missing.
     pub fn stats(&self) -> Result<crate::types::BridgeStats> {
-        let fn_stats = self.fn_stats.ok_or(Mt5Error::UnsupportedFeature("Stats"))?;
+        let dll = match &self.transport {
+            ClientTransport::Direct(direct) => return Ok(direct.stats()),
+            ClientTransport::Dll(dll) => dll,
+        };
+        let fn_stats = dll.fn_stats.ok_or(Mt5Error::UnsupportedFeature("Stats"))?;
 
         const CAPACITY: usize = std::mem::size_of::<crate::ffi::Mt5Stats>();
         let mut buf = [0u8; CAPACITY];

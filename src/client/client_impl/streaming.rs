@@ -1,11 +1,11 @@
 use crate::error::{Mt5Error, Result};
-use crate::ffi::{Mt5EventCallback, MT5_ERR_BUFFER_TOO_SMALL};
+use crate::ffi::{Mt5EventCallback, ProtocolCmd, MT5_ERR_BUFFER_TOO_SMALL};
 use crate::types::*;
 use std::ffi::CString;
 use std::os::raw::c_int;
 use std::sync::Arc;
 
-use super::client::Mt5Client;
+use super::client::{ClientTransport, Mt5Client};
 
 impl Mt5Client {
     /// Subscribe to real-time pushed market data ticks for a symbol (protocol v5+ push model).
@@ -21,21 +21,38 @@ impl Mt5Client {
         symbol: &str,
         mode: StreamMode,
     ) -> Result<crate::stream::TickSubscription> {
-        let fn_sub = self
-            .fn_subscribe_ticks
-            .ok_or(Mt5Error::UnsupportedFeature("SubscribeTicks"))?;
-        let sym_c = CString::new(symbol.trim())?;
         let symbol = symbol.trim();
-
-        // Subscribe the bus first so a tick pushed between bus registration and the
-        // EA acknowledgment cannot be lost, then ask the EA to start pushing.
         let rx = self.event_bus.subscribe_ticks(symbol);
-        let ret = unsafe { fn_sub(sym_c.as_ptr()) };
-        if ret != 1 {
+        let res = match &self.transport {
+            ClientTransport::Direct(direct) => direct.control_symbol_cmd(
+                ProtocolCmd::SubscribeTicks,
+                "SubscribeTicks",
+                symbol,
+                None,
+            ),
+            ClientTransport::Dll(dll) => {
+                let fn_sub = dll
+                    .fn_subscribe_ticks
+                    .ok_or(Mt5Error::UnsupportedFeature("SubscribeTicks"));
+                match fn_sub {
+                    Ok(f) => {
+                        let sym_c = CString::new(symbol)?;
+                        let ret = unsafe { f(sym_c.as_ptr()) };
+                        if ret == 1 {
+                            Ok(())
+                        } else {
+                            Err(Mt5Error::Other(format!(
+                                "SubscribeTicks failed for {symbol} (status={ret})"
+                            )))
+                        }
+                    }
+                    Err(e) => Err(e),
+                }
+            }
+        };
+        if let Err(err) = res {
             self.event_bus.remove_tick_sender(symbol);
-            return Err(Mt5Error::Other(format!(
-                "SubscribeTicks failed for {symbol} (status={ret})"
-            )));
+            return Err(err);
         }
         self.register_tick_subscription(symbol);
         Ok(crate::stream::TickSubscription::new(symbol, mode, rx))
@@ -43,18 +60,31 @@ impl Mt5Client {
 
     /// Unsubscribe from real-time pushed ticks for a symbol (protocol v5+).
     pub fn unsubscribe_ticks(&self, symbol: &str) -> Result<()> {
-        let fn_unsub = self
-            .fn_unsubscribe_ticks
-            .ok_or(Mt5Error::UnsupportedFeature("UnsubscribeTicks"))?;
-        let sym_c = CString::new(symbol.trim())?;
-        let ret = unsafe { fn_unsub(sym_c.as_ptr()) };
-        if ret != 1 {
-            return Err(Mt5Error::Other(format!(
-                "UnsubscribeTicks failed for {symbol} (status={ret})"
-            )));
+        let symbol = symbol.trim();
+        match &self.transport {
+            ClientTransport::Direct(direct) => {
+                direct.control_symbol_cmd(
+                    ProtocolCmd::UnsubscribeTicks,
+                    "UnsubscribeTicks",
+                    symbol,
+                    None,
+                )?;
+            }
+            ClientTransport::Dll(dll) => {
+                let fn_unsub = dll
+                    .fn_unsubscribe_ticks
+                    .ok_or(Mt5Error::UnsupportedFeature("UnsubscribeTicks"))?;
+                let sym_c = CString::new(symbol)?;
+                let ret = unsafe { fn_unsub(sym_c.as_ptr()) };
+                if ret != 1 {
+                    return Err(Mt5Error::Other(format!(
+                        "UnsubscribeTicks failed for {symbol} (status={ret})"
+                    )));
+                }
+            }
         }
-        self.unregister_tick_subscription(symbol.trim());
-        self.event_bus.remove_tick_sender(symbol.trim());
+        self.unregister_tick_subscription(symbol);
+        self.event_bus.remove_tick_sender(symbol);
         Ok(())
     }
 
@@ -64,14 +94,21 @@ impl Mt5Client {
     /// receiver with explicit consumer-side lag detection (`recv_checked()` returns
     /// [`crate::stream::StreamError::Lagged`] when the broadcast buffer overflows).
     pub fn subscribe_trade(&self) -> Result<crate::stream::TradeSubscription> {
-        let fn_sub = self
-            .fn_subscribe_trade
-            .ok_or(Mt5Error::UnsupportedFeature("SubscribeTrade"))?;
-        let ret = unsafe { fn_sub() };
-        if ret != 1 {
-            return Err(Mt5Error::Other(format!(
-                "SubscribeTrade failed (status={ret})"
-            )));
+        match &self.transport {
+            ClientTransport::Direct(direct) => {
+                direct.control_empty_cmd(ProtocolCmd::SubscribeTrade, "SubscribeTrade")?;
+            }
+            ClientTransport::Dll(dll) => {
+                let fn_sub = dll
+                    .fn_subscribe_trade
+                    .ok_or(Mt5Error::UnsupportedFeature("SubscribeTrade"))?;
+                let ret = unsafe { fn_sub() };
+                if ret != 1 {
+                    return Err(Mt5Error::Other(format!(
+                        "SubscribeTrade failed (status={ret})"
+                    )));
+                }
+            }
         }
         self.register_trade_subscription();
         Ok(crate::stream::TradeSubscription::new(
@@ -81,14 +118,21 @@ impl Mt5Client {
 
     /// Unsubscribe from asynchronous broker trade transaction events (protocol v5+).
     pub fn unsubscribe_trade(&self) -> Result<()> {
-        let fn_unsub = self
-            .fn_unsubscribe_trade
-            .ok_or(Mt5Error::UnsupportedFeature("UnsubscribeTrade"))?;
-        let ret = unsafe { fn_unsub() };
-        if ret != 1 {
-            return Err(Mt5Error::Other(format!(
-                "UnsubscribeTrade failed (status={ret})"
-            )));
+        match &self.transport {
+            ClientTransport::Direct(direct) => {
+                direct.control_empty_cmd(ProtocolCmd::UnsubscribeTrade, "UnsubscribeTrade")?;
+            }
+            ClientTransport::Dll(dll) => {
+                let fn_unsub = dll
+                    .fn_unsubscribe_trade
+                    .ok_or(Mt5Error::UnsupportedFeature("UnsubscribeTrade"))?;
+                let ret = unsafe { fn_unsub() };
+                if ret != 1 {
+                    return Err(Mt5Error::Other(format!(
+                        "UnsubscribeTrade failed (status={ret})"
+                    )));
+                }
+            }
         }
         self.unregister_trade_subscription();
         Ok(())
@@ -96,20 +140,33 @@ impl Mt5Client {
 
     /// Subscribe to depth-of-market book events for a symbol (protocol v5+).
     pub fn subscribe_book(&self, symbol: &str) -> Result<crate::stream::BookSubscription> {
-        let fn_sub = self
-            .fn_subscribe_book
-            .ok_or(Mt5Error::UnsupportedFeature("SubscribeBook"))?;
-        let sym_c = CString::new(symbol.trim())?;
-        let ret = unsafe { fn_sub(sym_c.as_ptr()) };
-        if ret != 1 {
-            return Err(Mt5Error::Other(format!(
-                "SubscribeBook failed for {symbol} (status={ret})"
-            )));
+        let symbol = symbol.trim();
+        match &self.transport {
+            ClientTransport::Direct(direct) => {
+                direct.control_symbol_cmd(
+                    ProtocolCmd::SubscribeBook,
+                    "SubscribeBook",
+                    symbol,
+                    None,
+                )?;
+            }
+            ClientTransport::Dll(dll) => {
+                let fn_sub = dll
+                    .fn_subscribe_book
+                    .ok_or(Mt5Error::UnsupportedFeature("SubscribeBook"))?;
+                let sym_c = CString::new(symbol)?;
+                let ret = unsafe { fn_sub(sym_c.as_ptr()) };
+                if ret != 1 {
+                    return Err(Mt5Error::Other(format!(
+                        "SubscribeBook failed for {symbol} (status={ret})"
+                    )));
+                }
+            }
         }
-        self.register_book_subscription(symbol.trim());
-        let rx = self.event_bus.subscribe_book(symbol.trim());
+        self.register_book_subscription(symbol);
+        let rx = self.event_bus.subscribe_book(symbol);
         Ok(crate::stream::BookSubscription::with_bus(
-            symbol.trim(),
+            symbol,
             rx,
             Arc::clone(&self.event_bus),
         ))
@@ -117,18 +174,31 @@ impl Mt5Client {
 
     /// Unsubscribe from depth-of-market book events for a symbol (protocol v5+).
     pub fn unsubscribe_book(&self, symbol: &str) -> Result<()> {
-        let fn_unsub = self
-            .fn_unsubscribe_book
-            .ok_or(Mt5Error::UnsupportedFeature("UnsubscribeBook"))?;
-        let sym_c = CString::new(symbol.trim())?;
-        let ret = unsafe { fn_unsub(sym_c.as_ptr()) };
-        if ret != 1 {
-            return Err(Mt5Error::Other(format!(
-                "UnsubscribeBook failed for {symbol} (status={ret})"
-            )));
+        let symbol = symbol.trim();
+        match &self.transport {
+            ClientTransport::Direct(direct) => {
+                direct.control_symbol_cmd(
+                    ProtocolCmd::UnsubscribeBook,
+                    "UnsubscribeBook",
+                    symbol,
+                    None,
+                )?;
+            }
+            ClientTransport::Dll(dll) => {
+                let fn_unsub = dll
+                    .fn_unsubscribe_book
+                    .ok_or(Mt5Error::UnsupportedFeature("UnsubscribeBook"))?;
+                let sym_c = CString::new(symbol)?;
+                let ret = unsafe { fn_unsub(sym_c.as_ptr()) };
+                if ret != 1 {
+                    return Err(Mt5Error::Other(format!(
+                        "UnsubscribeBook failed for {symbol} (status={ret})"
+                    )));
+                }
+            }
         }
-        self.unregister_book_subscription(symbol.trim());
-        self.event_bus.prune_book(symbol.trim());
+        self.unregister_book_subscription(symbol);
+        self.event_bus.prune_book(symbol);
         Ok(())
     }
 
@@ -139,34 +209,60 @@ impl Mt5Client {
         timeframe: Timeframe,
     ) -> Result<tokio::sync::broadcast::Receiver<Bar>> {
         let tf_raw = timeframe.to_mt5_const();
-        let fn_sub = self
-            .fn_subscribe_bars
-            .ok_or(Mt5Error::UnsupportedFeature("SubscribeBars"))?;
-        let sym_c = CString::new(symbol.trim())?;
-        let ret = unsafe { fn_sub(sym_c.as_ptr(), tf_raw) };
-        if ret != 1 {
-            return Err(Mt5Error::Other(format!(
-                "SubscribeBars failed for {symbol} tf={tf_raw} (status={ret})"
-            )));
+        let symbol = symbol.trim();
+        match &self.transport {
+            ClientTransport::Direct(direct) => {
+                direct.control_symbol_cmd(
+                    ProtocolCmd::SubscribeBars,
+                    "SubscribeBars",
+                    symbol,
+                    Some(tf_raw),
+                )?;
+            }
+            ClientTransport::Dll(dll) => {
+                let fn_sub = dll
+                    .fn_subscribe_bars
+                    .ok_or(Mt5Error::UnsupportedFeature("SubscribeBars"))?;
+                let sym_c = CString::new(symbol)?;
+                let ret = unsafe { fn_sub(sym_c.as_ptr(), tf_raw) };
+                if ret != 1 {
+                    return Err(Mt5Error::Other(format!(
+                        "SubscribeBars failed for {symbol} tf={tf_raw} (status={ret})"
+                    )));
+                }
+            }
         }
-        self.register_bars_subscription(symbol.trim(), timeframe);
-        Ok(self.event_bus.subscribe_bars(symbol.trim(), tf_raw))
+        self.register_bars_subscription(symbol, timeframe);
+        Ok(self.event_bus.subscribe_bars(symbol, tf_raw))
     }
 
     /// Unsubscribe from real-time pushed OHLCV bars for a symbol and timeframe (protocol v7+).
     pub fn unsubscribe_bars(&self, symbol: &str, timeframe: Timeframe) -> Result<()> {
         let tf_raw = timeframe.to_mt5_const();
-        let fn_unsub = self
-            .fn_unsubscribe_bars
-            .ok_or(Mt5Error::UnsupportedFeature("UnsubscribeBars"))?;
-        let sym_c = CString::new(symbol.trim())?;
-        let ret = unsafe { fn_unsub(sym_c.as_ptr(), tf_raw) };
-        if ret != 1 {
-            return Err(Mt5Error::Other(format!(
-                "UnsubscribeBars failed for {symbol} tf={tf_raw} (status={ret})"
-            )));
+        let symbol = symbol.trim();
+        match &self.transport {
+            ClientTransport::Direct(direct) => {
+                direct.control_symbol_cmd(
+                    ProtocolCmd::UnsubscribeBars,
+                    "UnsubscribeBars",
+                    symbol,
+                    Some(tf_raw),
+                )?;
+            }
+            ClientTransport::Dll(dll) => {
+                let fn_unsub = dll
+                    .fn_unsubscribe_bars
+                    .ok_or(Mt5Error::UnsupportedFeature("UnsubscribeBars"))?;
+                let sym_c = CString::new(symbol)?;
+                let ret = unsafe { fn_unsub(sym_c.as_ptr(), tf_raw) };
+                if ret != 1 {
+                    return Err(Mt5Error::Other(format!(
+                        "UnsubscribeBars failed for {symbol} tf={tf_raw} (status={ret})"
+                    )));
+                }
+            }
         }
-        self.unregister_bars_subscription(symbol.trim(), timeframe);
+        self.unregister_bars_subscription(symbol, timeframe);
         Ok(())
     }
 
@@ -182,19 +278,29 @@ impl Mt5Client {
 
     /// Total events dropped by the native C++ DLL buffer queue due to overflow.
     pub fn events_dropped_total(&self) -> u64 {
-        if let Some(f) = self.fn_events_dropped_total {
-            unsafe { f() }
-        } else {
-            0
+        match &self.transport {
+            ClientTransport::Direct(direct) => direct.events_dropped_total(),
+            ClientTransport::Dll(dll) => {
+                if let Some(f) = dll.fn_events_dropped_total {
+                    unsafe { f() }
+                } else {
+                    0
+                }
+            }
         }
     }
 
     /// Total orphaned events currently held by the DLL's event queue.
     pub fn get_orphan_count(&self) -> u64 {
-        if let Some(f) = self.fn_get_orphan_count {
-            unsafe { f() }
-        } else {
-            0
+        match &self.transport {
+            ClientTransport::Direct(direct) => direct.orphan_count(),
+            ClientTransport::Dll(dll) => {
+                if let Some(f) = dll.fn_get_orphan_count {
+                    unsafe { f() }
+                } else {
+                    0
+                }
+            }
         }
     }
 
@@ -205,7 +311,13 @@ impl Mt5Client {
     /// the previous. Returns `1` on success, a negative error code otherwise.
     #[cfg(feature = "async")]
     pub fn register_event_callback(&self, cb: Mt5EventCallback) -> Result<c_int> {
-        let f = self
+        let dll = match &self.transport {
+            ClientTransport::Direct(_) => {
+                return Err(Mt5Error::UnsupportedFeature("RegisterEventCallback"));
+            }
+            ClientTransport::Dll(dll) => dll,
+        };
+        let f = dll
             .fn_register_event_callback
             .ok_or(Mt5Error::UnsupportedFeature("RegisterEventCallback"))?;
         let ret = unsafe { f(cb) };
@@ -225,7 +337,13 @@ impl Mt5Client {
     /// `MT5_ERR_BUFFER_TOO_SMALL`.
     #[cfg(feature = "async")]
     pub fn poll_event(&self, timeout_ms: u32) -> Result<Option<(u16, Vec<u8>)>> {
-        let f = self
+        let dll = match &self.transport {
+            ClientTransport::Direct(_) => {
+                return Err(Mt5Error::UnsupportedFeature("PollEvent"));
+            }
+            ClientTransport::Dll(dll) => dll,
+        };
+        let f = dll
             .fn_poll_event
             .ok_or(Mt5Error::UnsupportedFeature("PollEvent"))?;
 

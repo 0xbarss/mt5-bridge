@@ -69,6 +69,11 @@ name = "push_probe"
 required-features = ["async"]
 harness = false
 
+[[bench]]
+name = "pipe_benchmark"
+required-features = ["async"]
+harness = false
+
 [[example]]
 name = "04_stream_ticks"
 required-features = ["async"]

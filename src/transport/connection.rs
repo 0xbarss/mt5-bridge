@@ -244,6 +244,11 @@ impl PipeConnection {
         self.shared.alive.load(Ordering::Acquire)
     }
 
+    #[cfg(test)]
+    async fn pending_len(&self) -> usize {
+        self.shared.pending.lock().await.len()
+    }
+
     pub fn orphan_count(&self) -> u64 {
         self.shared.metrics.orphans.load(Ordering::Relaxed)
     }
@@ -485,5 +490,265 @@ mod tests {
             .await;
         assert_eq!(out, RequestOutcome::UnknownExecution);
         server_task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn timeout_clears_pending_entry_and_late_response_counts_as_orphan() {
+        let (client_stream, mut server_stream) = tokio::io::duplex(8192);
+        let conn = PipeConnection::from_stream(client_stream, ConnectionConfig::default(), None);
+
+        let server_task = tokio::spawn(async move {
+            let first = read_frame(&mut server_stream).await.unwrap();
+            let first_id = first.header.request_id;
+            let first_cmd = first.header.id;
+
+            // Wait longer than the client's 25ms timeout before sending the late reply.
+            tokio::time::sleep(Duration::from_millis(80)).await;
+            write_frame(
+                &mut server_stream,
+                PacketKind::Response,
+                first_cmd,
+                1,
+                first_id,
+                b"late",
+            )
+            .await
+            .unwrap();
+
+            // Answer a subsequent Ping so we know the reader processed the late reply first.
+            let ping = read_frame(&mut server_stream).await.unwrap();
+            write_frame(
+                &mut server_stream,
+                PacketKind::Response,
+                ping.header.id,
+                1,
+                ping.header.request_id,
+                b"ok",
+            )
+            .await
+            .unwrap();
+        });
+
+        let out = conn
+            .request(ProtocolCmd::Ping, &[], Duration::from_millis(25))
+            .await;
+        assert_eq!(out, RequestOutcome::UnknownExecution);
+        assert_eq!(conn.pending_len().await, 0);
+
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let ping_out = conn
+            .request(ProtocolCmd::Ping, &[], Duration::from_secs(2))
+            .await;
+        assert_eq!(
+            ping_out,
+            RequestOutcome::Responded {
+                status: 1,
+                payload: b"ok".to_vec(),
+            }
+        );
+        assert_eq!(conn.orphan_count(), 1);
+        assert_eq!(conn.pending_len().await, 0);
+
+        server_task.await.unwrap();
+        conn.kill().await;
+    }
+
+    #[tokio::test]
+    async fn event_queue_overflow_increments_drop_metrics() {
+        let (client_stream, mut server_stream) = tokio::io::duplex(8192);
+        let (ev_tx, mut ev_rx) = mpsc::channel(1);
+        let conn =
+            PipeConnection::from_stream(client_stream, ConnectionConfig::default(), Some(ev_tx));
+
+        let server_task = tokio::spawn(async move {
+            let req = read_frame(&mut server_stream).await.unwrap();
+
+            // 1st Tick fits in capacity-1 queue; 2nd & 3rd Ticks and Trade overflow.
+            for _ in 0..3 {
+                write_frame(
+                    &mut server_stream,
+                    PacketKind::Event,
+                    EventType::Tick as u16,
+                    0,
+                    0,
+                    b"t",
+                )
+                .await
+                .unwrap();
+            }
+            write_frame(
+                &mut server_stream,
+                PacketKind::Event,
+                EventType::Trade as u16,
+                0,
+                0,
+                b"tr",
+            )
+            .await
+            .unwrap();
+
+            write_frame(
+                &mut server_stream,
+                PacketKind::Response,
+                req.header.id,
+                1,
+                req.header.request_id,
+                b"done",
+            )
+            .await
+            .unwrap();
+        });
+
+        let out = conn
+            .request(ProtocolCmd::Ping, &[], Duration::from_secs(2))
+            .await;
+        assert_eq!(
+            out,
+            RequestOutcome::Responded {
+                status: 1,
+                payload: b"done".to_vec(),
+            }
+        );
+
+        let stats = conn.stats();
+        let tick_drops = stats.tick_drops;
+        let trade_drops = stats.trade_drops;
+        assert_eq!(tick_drops, 2);
+        assert_eq!(trade_drops, 1);
+        assert!(ev_rx.recv().await.is_some());
+
+        server_task.await.unwrap();
+        conn.kill().await;
+    }
+
+    #[tokio::test]
+    async fn unknown_packet_kind_and_mismatched_cmd_response_are_handled_safely() {
+        let (client_stream, mut server_stream) = tokio::io::duplex(8192);
+        let conn = PipeConnection::from_stream(client_stream, ConnectionConfig::default(), None);
+        let (done_tx, done_rx) = oneshot::channel::<()>();
+
+        let server_task = tokio::spawn(async move {
+            let req = read_frame(&mut server_stream).await.unwrap();
+            let req_id = req.header.request_id;
+            let cmd_id = req.header.id;
+
+            // Unknown packet kind 0xFF must be ignored without killing the reader.
+            let mut bad_frame = Vec::new();
+            bad_frame.extend_from_slice(&3u32.to_le_bytes());
+            bad_frame.push(0xFF);
+            bad_frame.push(0);
+            bad_frame.extend_from_slice(&cmd_id.to_le_bytes());
+            bad_frame.extend_from_slice(&1i32.to_le_bytes());
+            bad_frame.extend_from_slice(&req_id.to_le_bytes());
+            bad_frame.extend_from_slice(b"bad");
+            tokio::io::AsyncWriteExt::write_all(&mut server_stream, &bad_frame)
+                .await
+                .unwrap();
+
+            // Matching request_id but wrong command ID must count as orphan, not resolve request.
+            write_frame(
+                &mut server_stream,
+                PacketKind::Response,
+                ProtocolCmd::Account as u16,
+                1,
+                req_id,
+                b"wrong_cmd",
+            )
+            .await
+            .unwrap();
+
+            write_frame(
+                &mut server_stream,
+                PacketKind::Response,
+                cmd_id,
+                1,
+                req_id,
+                b"right_cmd",
+            )
+            .await
+            .unwrap();
+            let _ = done_rx.await;
+        });
+
+        let out = conn
+            .request(ProtocolCmd::Ping, &[], Duration::from_secs(2))
+            .await;
+        assert_eq!(
+            out,
+            RequestOutcome::Responded {
+                status: 1,
+                payload: b"right_cmd".to_vec(),
+            }
+        );
+        assert_eq!(conn.orphan_count(), 1);
+        assert!(conn.is_alive());
+
+        let _ = done_tx.send(());
+        server_task.await.unwrap();
+        conn.kill().await;
+    }
+
+    #[tokio::test]
+    async fn concurrent_requests_correlate_out_of_order_without_interleaving() {
+        let (client_stream, mut server_stream) = tokio::io::duplex(16 * 1024);
+        let conn = Arc::new(PipeConnection::from_stream(
+            client_stream,
+            ConnectionConfig::default(),
+            None,
+        ));
+
+        let server_task = tokio::spawn(async move {
+            let f1 = read_frame(&mut server_stream).await.unwrap();
+            let f2 = read_frame(&mut server_stream).await.unwrap();
+            let id1 = f1.header.request_id;
+            let id2 = f2.header.request_id;
+            assert_ne!(id1, id2);
+
+            // Reply to f2 before f1.
+            write_frame(
+                &mut server_stream,
+                PacketKind::Response,
+                f2.header.id,
+                1,
+                f2.header.request_id,
+                &f2.payload,
+            )
+            .await
+            .unwrap();
+            write_frame(
+                &mut server_stream,
+                PacketKind::Response,
+                f1.header.id,
+                1,
+                f1.header.request_id,
+                &f1.payload,
+            )
+            .await
+            .unwrap();
+        });
+
+        let c1 = Arc::clone(&conn);
+        let c2 = Arc::clone(&conn);
+        let (r1, r2) = tokio::join!(
+            c1.request(ProtocolCmd::Ping, b"first", Duration::from_secs(2)),
+            c2.request(ProtocolCmd::Ping, b"second", Duration::from_secs(2)),
+        );
+        assert_eq!(
+            r1,
+            RequestOutcome::Responded {
+                status: 1,
+                payload: b"first".to_vec(),
+            }
+        );
+        assert_eq!(
+            r2,
+            RequestOutcome::Responded {
+                status: 1,
+                payload: b"second".to_vec(),
+            }
+        );
+
+        server_task.await.unwrap();
+        conn.kill().await;
     }
 }

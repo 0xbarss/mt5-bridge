@@ -1493,4 +1493,138 @@ mod tests {
 
         server_task.await.unwrap();
     }
+
+    #[test]
+    fn handshake_rejects_bad_auth_and_disconnect() {
+        for status_code in [-10, -1, 0] {
+            let (client_stream, mut server_stream) = tokio::io::duplex(8 * 1024);
+            let server_thread = std::thread::spawn(move || {
+                let rt = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .unwrap();
+                rt.block_on(async move {
+                    let frame = read_frame(&mut server_stream).await.unwrap();
+                    let cmd_id = frame.header.id;
+                    assert_eq!(cmd_id, ProtocolCmd::Init as u16);
+                    write_frame(
+                        &mut server_stream,
+                        PacketKind::Response,
+                        frame.header.id,
+                        status_code,
+                        frame.header.request_id,
+                        &[],
+                    )
+                    .await
+                    .unwrap();
+                });
+            });
+
+            let err = match Mt5Client::from_stream(
+                client_stream,
+                ConnectionConfig::default(),
+                999_999,
+                "wrong-secret",
+                "Wrong-Server",
+                true,
+            ) {
+                Ok(_) => panic!("expected handshake failure"),
+                Err(e) => e,
+            };
+            assert!(
+                matches!(err, Mt5Error::InitFailed(code) if code == status_code),
+                "unexpected error: {err:?}"
+            );
+            server_thread.join().unwrap();
+        }
+
+        // Disconnection mid-handshake must fail closed with InitFailed(0).
+        let (client_stream, mut server_stream) = tokio::io::duplex(8 * 1024);
+        let server_thread = std::thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            rt.block_on(async move {
+                let _ = read_frame(&mut server_stream).await;
+                drop(server_stream);
+            });
+        });
+
+        let err = match Mt5Client::from_stream(
+            client_stream,
+            ConnectionConfig::default(),
+            12345,
+            "secret",
+            "Demo-Server",
+            true,
+        ) {
+            Ok(_) => panic!("expected disconnect failure"),
+            Err(e) => e,
+        };
+        assert!(
+            matches!(err, Mt5Error::InitFailed(0)),
+            "unexpected error: {err:?}"
+        );
+        server_thread.join().unwrap();
+    }
+
+    #[test]
+    fn order_send_disconnect_returns_unknown_execution_state_without_retry() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let attempts = Arc::new(AtomicUsize::new(0));
+        let attempts_srv = Arc::clone(&attempts);
+        let (client_stream, mut server_stream) = tokio::io::duplex(16 * 1024);
+
+        let server_thread = std::thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            rt.block_on(async move {
+                while let Ok(frame) = read_frame(&mut server_stream).await {
+                    let cmd_id = frame.header.id;
+                    let req_id = frame.header.request_id;
+                    if cmd_id == ProtocolCmd::Init as u16 {
+                        write_frame(
+                            &mut server_stream,
+                            PacketKind::Response,
+                            cmd_id,
+                            1,
+                            req_id,
+                            &[],
+                        )
+                        .await
+                        .unwrap();
+                    } else if cmd_id == ProtocolCmd::OrderSend as u16 {
+                        attempts_srv.fetch_add(1, Ordering::SeqCst);
+                        drop(server_stream);
+                        break;
+                    }
+                }
+            });
+        });
+
+        let client = Mt5Client::from_stream(
+            client_stream,
+            ConnectionConfig::default(),
+            12345,
+            "secret",
+            "Demo-Server",
+            true,
+        )
+        .unwrap();
+
+        let err = client
+            .order_send(&OrderRequest::buy("EURUSD", 0.01).stop_loss(1.08))
+            .unwrap_err();
+        assert!(
+            matches!(err, Mt5Error::UnknownExecutionState { .. }),
+            "expected UnknownExecutionState, got {err:?}"
+        );
+        assert_eq!(attempts.load(Ordering::SeqCst), 1);
+        assert!(!client.is_alive());
+        server_thread.join().unwrap();
+    }
 }

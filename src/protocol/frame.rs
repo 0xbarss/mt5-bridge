@@ -331,4 +331,64 @@ mod tests {
         assert_eq!(req_id, 99);
         assert_eq!(frame.payload, b"hello");
     }
+
+    #[test]
+    fn encode_frame_bytes_rejects_oversized_payload() {
+        let oversized = vec![0u8; MT5_MAX_FRAME_BYTES + 1];
+        let err = encode_frame_bytes(
+            PacketKind::Request,
+            ProtocolCmd::Ping as u16,
+            0,
+            1,
+            &oversized,
+        )
+        .unwrap_err();
+        assert!(
+            err.to_string().contains("MT5_MAX_FRAME_BYTES"),
+            "unexpected error: {err}"
+        );
+    }
+
+    #[tokio::test]
+    async fn read_frame_rejects_oversized_header_without_allocating() {
+        for bad_len in [(MT5_MAX_FRAME_BYTES as u32) + 1, u32::MAX] {
+            let mut hdr = [0u8; HEADER_SIZE];
+            hdr[0..4].copy_from_slice(&bad_len.to_le_bytes());
+            hdr[4] = PacketKind::Response as u8;
+            let mut cursor = std::io::Cursor::new(hdr.to_vec());
+            let err = read_frame(&mut cursor).await.unwrap_err();
+            assert!(
+                err.to_string().contains("MT5_MAX_FRAME_BYTES"),
+                "unexpected error for len {bad_len}: {err}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn read_frame_rejects_partial_header_and_partial_payload() {
+        let mut partial_hdr = std::io::Cursor::new(vec![1u8, 2, 3, 4, 5]);
+        assert!(read_frame(&mut partial_hdr).await.is_err());
+
+        let mut hdr_and_short_payload = Vec::new();
+        hdr_and_short_payload.extend_from_slice(&16u32.to_le_bytes());
+        hdr_and_short_payload.push(PacketKind::Response as u8);
+        hdr_and_short_payload.extend_from_slice(&[0u8; 11]);
+        hdr_and_short_payload.extend_from_slice(&[0xAA; 5]);
+        let mut partial_payload = std::io::Cursor::new(hdr_and_short_payload);
+        assert!(read_frame(&mut partial_payload).await.is_err());
+    }
+
+    #[test]
+    fn payload_reader_rejects_underflow() {
+        let mut pr = PayloadReader::new(&[1u8, 2]);
+        assert!(pr.read_i32().is_err());
+        assert!(pr.read_i64().is_err());
+        assert!(pr.read_f64().is_err());
+        assert!(pr.read_bytes(3).is_err());
+        let res: Result<Mt5Tick> = unsafe { pr.read_struct() };
+        assert!(res.is_err());
+        assert_eq!(pr.read_u8().unwrap(), 1);
+        assert_eq!(pr.read_u8().unwrap(), 2);
+        assert!(pr.read_u8().is_err());
+    }
 }

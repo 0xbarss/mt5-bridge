@@ -215,6 +215,26 @@ mod tests {
         assert!(pipe_path_from_name("").is_err());
     }
 
+    #[test]
+    fn pipe_path_rejects_all_invalid_names() {
+        let max_len = "a".repeat(64);
+        assert_eq!(
+            pipe_path_from_name(&max_len).unwrap(),
+            format!(r"\\.\pipe\{max_len}")
+        );
+
+        let too_long = "a".repeat(65);
+        for bad in [
+            "", ".", "..", ".hidden", "foo/bar", r"foo\bar", "my pipe", "foo\0bar", "café",
+            &too_long,
+        ] {
+            assert!(
+                pipe_path_from_name(bad).is_err(),
+                "expected invalid pipe name error for {bad:?}"
+            );
+        }
+    }
+
     #[cfg(windows)]
     mod windows_iocp_tests {
         use super::*;
@@ -398,6 +418,12 @@ mod tests {
                 "unexpected error: {err}"
             );
             server_task.await.unwrap();
+        }
+
+        #[test]
+        fn wine_iocp_verify_pipe_server_fails_closed_on_invalid_handle() {
+            assert!(verify_pipe_server_same_user(INVALID_HANDLE_VALUE, false).is_err());
+            assert!(verify_pipe_server_same_user(std::ptr::null_mut(), false).is_err());
         }
     }
 }

@@ -69,6 +69,7 @@ pub mod journal;
 pub mod market;
 pub mod position_book;
 pub mod prelude;
+pub mod protocol;
 pub mod reconciliation;
 pub mod retry;
 pub mod risk;
@@ -77,6 +78,7 @@ pub mod schema;
 pub mod session;
 pub mod sync;
 pub mod trade;
+pub mod transport;
 pub mod types;
 
 #[cfg(feature = "serde_json")]

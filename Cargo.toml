@@ -17,7 +17,7 @@ thiserror = "1.0"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0", optional = true }
 chrono = { version = "0.4", features = ["serde"] }
-tokio = { version = "1.0", features = ["sync", "time", "rt", "macros"], optional = true }
+tokio = { version = "1.0", features = ["sync", "time", "rt", "rt-multi-thread", "macros", "net", "io-util"] }
 tracing = "0.1"
 static_assertions = "1.1"
 sha2 = "0.10"
@@ -28,9 +28,12 @@ prometheus = { version = "0.14", optional = true, default-features = true, featu
 clap = { version = "4.4", features = ["derive"], optional = true }
 schemars = { version = "1.2", optional = true }
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Pipes", "Win32_System_Threading"] }
+
 [features]
 default = ["async", "serde_json", "wal"]
-async = ["dep:tokio", "tokio/rt-multi-thread", "tokio/sync", "tokio/time", "tokio/macros"]
+async = []
 wal = []
 json-journal = ["dep:serde_json"]
 serde_json = ["json-journal"]

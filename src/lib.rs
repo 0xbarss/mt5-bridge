@@ -14,10 +14,6 @@
 //! │   Rust Application     │
 //! │  (mt5-bridge client)   │
 //! └───────────┬────────────┘
-//!             │ FFI (libloading)
-//! ┌───────────▼────────────┐
-//! │     mt5_bridge.dll     │  (C++ Named Pipe Client)
-//! └───────────┬────────────┘
 //!             │ Windows Named Pipe (\\.\pipe\mt5bridge)
 //! ┌───────────▼────────────┐
 //! │    mt5_bridge.mq5      │  (MQL5 Expert Advisor Pipe Server)

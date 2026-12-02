@@ -1,13 +1,13 @@
 # Python API Reference
 
-`mt5-bridge-py` provides PyO3 bindings for `mt5-bridge`, exposing a synchronous `Client` and an asynchronous `AsyncClient` (Tokio-backed) to Python. Both require `mt5_bridge.dll` and the `mt5_bridge.mq5` Expert Advisor running inside MetaTrader 5.
+`mt5-bridge-py` provides PyO3 bindings for `mt5-bridge`, exposing a synchronous `Client`, an asynchronous `AsyncClient` (Tokio-backed), and a multi-terminal `Mt5Manager` to Python. All connect directly over Windows Named Pipes to the `mt5_bridge.mq5` Expert Advisor running inside MetaTrader 5.
 
-Install under Wine Python 3.14:
+Install under Wine Python 3.11+:
 
 ```bash
 # Build the module (maturin) or use the prebuilt .pyd
 # Then:
-MT5_DLL_REQUIRE_HASH=true wine python.exe -m mt5_bridge_py
+wine python.exe -m mt5_bridge_py
 ```
 
 ---

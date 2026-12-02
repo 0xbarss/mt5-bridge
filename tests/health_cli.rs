@@ -34,7 +34,6 @@ fn doctor_help_lists_options() {
         .args(["doctor", "--help"])
         .assert()
         .success()
-        .stdout(predicate::str::contains("--dll"))
         .stdout(predicate::str::contains("--connect"))
         .stdout(predicate::str::contains("--wal"));
 }

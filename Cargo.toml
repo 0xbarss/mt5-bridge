@@ -12,7 +12,6 @@ keywords = ["metatrader", "mt5", "trading", "finance", "algorithmic-trading"]
 categories = ["api-bindings", "finance", "asynchronous"]
 
 [dependencies]
-libloading = "0.8"
 thiserror = "1.0"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0", optional = true }
@@ -20,9 +19,8 @@ chrono = { version = "0.4", features = ["serde"] }
 tokio = { version = "1.0", features = ["sync", "time", "rt", "rt-multi-thread", "macros", "net", "io-util"] }
 tracing = "0.1"
 static_assertions = "1.1"
-sha2 = "0.10"
-hex = "0.4"
-dunce = "1.0"
+sha2 = { version = "0.10", optional = true }
+hex = { version = "0.4", optional = true }
 arc-swap = "1.7"
 prometheus = { version = "0.14", optional = true, default-features = true, features = ["protobuf"] }
 clap = { version = "4.4", features = ["derive"], optional = true }
@@ -36,11 +34,10 @@ default = ["async", "serde_json", "wal"]
 async = []
 wal = []
 json-journal = ["dep:serde_json"]
-serde_json = ["json-journal"]
+serde_json = ["json-journal", "dep:sha2", "dep:hex"]
 metrics = ["dep:prometheus"]
 cli = ["dep:clap"]
 schema = ["dep:schemars"]
-allow-unpinned-dll = []
 
 [dev-dependencies]
 tokio = { version = "1.0", features = ["full", "test-util"] }

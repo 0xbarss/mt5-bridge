@@ -41,9 +41,8 @@ impl AsyncMt5Client {
     ///
     /// # Errors
     ///
-    /// Returns [`crate::Mt5Error::DllLoadError`] when no `mt5_bridge.dll` is available,
-    /// [`crate::Mt5Error::AlreadyConnected`] when a client is already connected in this
-    /// process, or any error from [`Mt5Client::connect_with_secret`].
+    /// Returns an error from [`Mt5Client::connect_with_secret`] when the named pipe
+    /// is unavailable or authentication fails.
     pub async fn connect_with_secret(secret: &str) -> Result<Self> {
         let pool = BlockingExecutor::default();
         let secret = secret.to_string();
@@ -96,19 +95,12 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn connect_with_secret_fails_without_dll() {
-        match AsyncMt5Client::connect_with_secret("test-secret").await {
-            Ok(_) => panic!("connect_with_secret must fail without a DLL"),
-            Err(err) => {
-                assert!(
-                    matches!(
-                        err,
-                        crate::error::Mt5Error::InvalidDllPath { .. }
-                            | crate::error::Mt5Error::DllLoadError { .. }
-                    ),
-                    "expected a connection error, got {err:?}"
-                );
-            }
-        }
+    async fn connect_with_secret_fails_without_pipe() {
+        assert!(
+            AsyncMt5Client::connect_with_secret("test-secret")
+                .await
+                .is_err(),
+            "connect_with_secret must fail without a live pipe"
+        );
     }
 }

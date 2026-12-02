@@ -40,9 +40,8 @@ MetaQuotes provides an official Python integration (`MetaTrader5`), but:
 `mt5-bridge` solves this with an ultra-low-latency, zero-dependency IPC architecture:
 
 1. An **MQL5 Expert Advisor** runs natively inside MetaTrader 5 as a local Named Pipe server.
-2. A **C++ Dynamic Library (`mt5_bridge.dll`)** connects to the named pipe and exports clean C ABI functions.
-3. A **safe, idiomatic Rust crate** provides typed models, async Tokio streams, retry stabilization loops, and full trade management.
-4. Optional **Python bindings** (`mt5-bridge-py`) expose a sync `Client` and async `AsyncClient` to Python.
+2. A **safe, idiomatic Rust crate** connects directly to the Windows Named Pipe (`\\.\pipe\mt5bridge`) and provides typed models, async Tokio streams, multi-terminal management, retry stabilization loops, and full trade management.
+3. Optional **Python bindings** (`mt5-bridge-py`) expose a sync `Client` and async `AsyncClient` to Python.
 
 ---
 
@@ -57,7 +56,7 @@ MetaQuotes provides an official Python integration (`MetaTrader5`), but:
 - **Position Book**: Deal-level order attribution, weighted-average fill tracking, partial/full close transitions, magic-number filtering, and broker snapshot reconciliation.
 - **Session Supervisor & Gateway**: Exponential-backoff reconnection supervisor with 3-tier priority scheduling (critical / normal / low) and tick conflation.
 - **Order Execution**: Instant market orders with slippage tolerance; pending orders with expiration control; close and modify by ticket with tick-aligned precision and retcode feedback.
-- **Security Hardening**: Absolute DLL path validation with SHA-256 hash verification, pipe name regex enforcement, and explicit pipe security descriptor (ACL).
+- **Security Hardening**: Pipe name validation, secret token authentication, and explicit pipe security descriptor (ACL).
 - **Headless Autostart**: Scripts for unattended terminal and Expert Advisor launch.
 - **Multi-Terminal Ready**: Custom named pipe parameters allow running multiple MT5 terminals or accounts concurrently on the same machine.
 - **Python Bindings**: Sync and async clients (Tokio-backed) with full event streaming.
@@ -75,16 +74,7 @@ MetaQuotes provides an official Python integration (`MetaTrader5`), but:
 5. Enable the **"Algo Trading"** button (green) in the MT5 toolbar.
 6. Drag `mt5_bridge` from the Navigator onto any active chart.
 
-### 2. Build `mt5_bridge.dll`
-
-```bash
-cd bridge_dll
-./build.sh          # Linux (MinGW cross-compile)
-# or on Windows (MSVC):
-# cl /O2 /LD /DMT5_BRIDGE_EXPORTS mt5_bridge.cpp /link kernel32.lib /OUT:mt5_bridge.dll
-```
-
-### 3. Add to Your Rust Project
+### 2. Add to Your Rust Project
 
 ```bash
 cargo add mt5-bridge
@@ -96,7 +86,7 @@ mt5-bridge = "0.5"
 tokio = { version = "1.0", features = ["full"] }
 ```
 
-### 4. Connect
+### 3. Connect
 
 ```rust,no_run
 use mt5_bridge::Mt5Client;

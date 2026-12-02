@@ -5,9 +5,8 @@
 It connects a client process to MetaTrader 5 through a local Windows Named Pipe:
 
 1. An **MQL5 Expert Advisor** (`mt5_bridge.mq5`) runs inside MT5 as a named-pipe server.
-2. A **C++ DLL** (`mt5_bridge.dll`) connects to the pipe and exports clean C ABI functions.
-3. A **safe, idiomatic Rust crate** (`mt5-bridge`) provides typed models, async Tokio streams, retry stabilization, and full trade management.
-4. Optional **Python bindings** (`mt5-bridge-py`) expose a sync `Client` and async `AsyncClient` to Python.
+2. A **safe, idiomatic Rust crate** (`mt5-bridge`) connects directly to the named pipe (`\\.\pipe\mt5bridge`) and provides typed models, async Tokio streams, multi-terminal management, retry stabilization, and full trade management.
+3. Optional **Python bindings** (`mt5-bridge-py`) expose a sync `Client`, async `AsyncClient`, and `Mt5Manager` to Python.
 
 ---
 
@@ -64,45 +63,7 @@ It connects a client process to MetaTrader 5 through a local Windows Named Pipe:
 
 ---
 
-## Step 2: Build and Deploy `mt5_bridge.dll`
-
-The Rust client dynamically loads `mt5_bridge.dll`. Compile it from source:
-
-### Linux (cross-compile via MinGW)
-
-```bash
-cd bridge_dll
-chmod +x build.sh
-./build.sh
-```
-
-This generates `mt5_bridge.dll` in `bridge_dll/build/` and synchronizes it to the project root.
-
-### Windows (MSVC)
-
-Open **x64 Native Tools Command Prompt for VS**:
-
-```cmd
-cd bridge_dll
-cl /O2 /LD /DMT5_BRIDGE_EXPORTS mt5_bridge.cpp /link kernel32.lib /OUT:..\mt5_bridge.dll
-```
-
-Place `mt5_bridge.dll` adjacent to your compiled binary, in your working directory, or set its exact location:
-
-```bash
-export MT5_DLL_PATH="/absolute/path/to/mt5_bridge.dll"
-```
-
-Optionally set the required SHA-256 hash for release builds:
-
-```bash
-export MT5_DLL_SHA256="<hash-of-dll>"
-export MT5_DLL_REQUIRE_HASH=true   # defaults to true in release
-```
-
----
-
-## Step 3: Running on Linux via Wine
+## Step 2: Running on Linux via Wine
 
 MetaTrader 5 runs under Wine on Linux:
 
@@ -148,7 +109,6 @@ mt5-bridge = { version = "0.5", features = ["async", "serde_json", "wal", "cli",
 | `wal` | ✅ | Write-ahead log (`WalOrderStore`) |
 | `cli` | ❌ | CLI binary (`mt5-bridge schema`, etc.) |
 | `schema` | ❌ | JSON Schema export |
-| `allow-unpinned-dll` | ❌ | Allow loading DLL without SHA-256 pin |
 | `metrics` | ❌ | Prometheus metrics |
 
 ---

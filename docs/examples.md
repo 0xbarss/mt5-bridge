@@ -23,7 +23,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-> **One client per process.** The bridge keeps its pipe connection and subscription state in process-global DLL variables, so at most one `Mt5Client` may be live per process. A second `connect*` call while a client is alive returns `Mt5Error::AlreadyConnected`. To use several MT5 terminals, run one process per terminal and select its pipe with `MT5_PIPE_NAME`.
+> **Multiple concurrent clients.** Direct named-pipe clients support multiple concurrent connections in the same process via `Mt5Client::connect_with_pipe` or `Mt5Manager`.
 
 *Zero-Config Environment Variables:*
 Instead of hardcoding credentials, the client can automatically read:
@@ -31,22 +31,7 @@ Instead of hardcoding credentials, the client can automatically read:
 - `MT5_DEMO_ACCOUNT` (set to `1` to confirm demo account for live order placement tests)
 - `MT5_LOGIN` (e.g. `12345678` or `0` for active account)
 - `MT5_SERVER` (broker server name)
-- `MT5_DLL_PATH` (explicit path to `mt5_bridge.dll`)
 - `MT5_PIPE_NAME` (custom named pipe name for multi-instance deployments)
-
-*Custom DLL Path:*
-```rust,no_run
-# use mt5_bridge::Mt5Client;
-# fn main() -> Result<(), Box<dyn std::error::Error>> {
-let client = Mt5Client::connect_with_dll(
-    "C:\\path\\to\\mt5_bridge.dll",
-    12345678,
-    "my_password",
-    "MetaQuotes-Demo",
-)?;
-# Ok(())
-# }
-```
 
 ---
 

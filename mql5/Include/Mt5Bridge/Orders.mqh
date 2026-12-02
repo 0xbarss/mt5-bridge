@@ -582,7 +582,7 @@ void HandleOrderSend(long h, const uchar &payload[], uint len) {
     // Returning 0 (pending/unknown) is strictly safer than returning the wrong ticket.
 
     // Serialise as packed wire format: u32 retcode + u64 deal + u64 order +
-    // u64 position + f64 volume + f64 price = 44 bytes (matches Mt5TradeResult in mt5_bridge.h).
+    // u64 position + f64 volume + f64 price = 44 bytes (matches Mt5TradeResult in src/ffi.rs).
     uchar data[];
     PackU32(data, res.retcode);
     PackU64(data, res.deal);

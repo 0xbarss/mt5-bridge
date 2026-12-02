@@ -6,7 +6,7 @@
 //! `live_integration.rs` they need no MetaTrader terminal, so they always run in CI.
 //!
 //! They cover the comprehensive failure matrix across recovery, reconciliation, and concurrency. What they do **not**
-//! cover is the DLL/named-pipe layer or the MQL5 EA itself; see `bridge_dll/tests/` for the
+//! cover is the named-pipe layer or the MQL5 EA itself; see the MQL5 EA tests for the
 //! pipe-level harness and the README for the EA verification status.
 
 mod common;

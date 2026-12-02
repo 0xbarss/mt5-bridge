@@ -6,20 +6,17 @@ Comprehensive reference for public structs, enums, methods, and functions in `mt
 
 ## `Mt5Client`
 
-`Mt5Client` is the primary thread-safe client managing dynamic DLL loading, named pipe IPC, market data queries, and trade execution.
+`Mt5Client` is the primary thread-safe client managing direct named pipe IPC, market data queries, and trade execution.
 
 ### Connection & Lifecycle
 
 | Method | Signature | Description |
 | :--- | :--- | :--- |
-| `connect` | `pub fn connect(login: i64, password: &str, server: &str) -> Result<Self>` | Connects to MT5. Resolves `mt5_bridge.dll` via `MT5_DLL_PATH` env var, or adjacent to executable / CWD. |
-| `connect_with_dll` | `pub fn connect_with_dll(dll_path: impl AsRef<Path>, login: i64, password: &str, server: &str) -> Result<Self>` | Connects by loading the bridge DLL from an explicit file path. |
+| `connect` | `pub fn connect(login: i64, password: &str, server: &str) -> Result<Self>` | Connects directly to MT5 over the configured named pipe (`MT5_PIPE_NAME` or `"mt5bridge"`). |
+| `connect_with_pipe` | `pub fn connect_with_pipe(pipe_name: &str, login: i64, password: &str, server: &str) -> Result<Self>` | Connects directly to an explicit named pipe (supports multiple concurrent clients per process). |
 | `connect_with_secret` | `pub fn connect_with_secret(secret: &str) -> Result<Self>` | Connects using only the pipe secret token (recommended; keeps broker credentials off IPC). |
-| `process_connection_count` | `pub fn process_connection_count() -> usize` | Returns the number of live clients in this process (0 or 1). Diagnostics / health checks. |
 | `set_symbol_cache_ttl` | `pub fn set_symbol_cache_ttl(&mut self, ttl: Duration)` | Overrides in-memory cache TTL for `symbol_info` lookups (default: 60 seconds). |
 | `shutdown` | `pub fn shutdown(&self) -> Result<()>` | Gracefully disconnects from the MT5 pipe server. Automatically called on `Drop`. |
-
-> **One client per process.** A second `connect*` call while a client is alive returns `Mt5Error::AlreadyConnected`. Run one process per MT5 terminal.
 
 ### Bridge Diagnostics & Observability
 

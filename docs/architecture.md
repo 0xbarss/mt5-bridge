@@ -8,13 +8,6 @@
 │                (mt5-bridge client crate)                │
 └────────────────────────────┬────────────────────────────┘
                              │
-                    Dynamic Linking (libloading)
-                             │
-┌────────────────────────────▼────────────────────────────┐
-│                     mt5_bridge.dll                      │
-│              (C++ Named Pipe Client DLL)                │
-└────────────────────────────┬────────────────────────────┘
-                             │
            Windows Named Pipe (\\.\pipe\mt5bridge)
                     Binary IPC Protocol
                              │

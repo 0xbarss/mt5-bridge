@@ -6,11 +6,7 @@
 lcov.info
 mql5-compile.log
 
-# C++ Build outputs
-bridge_dll/build/
-bridge_dll/bin/
-bridge_dll/tests/build/
-/mt5_bridge.dll
+# MQL5 / Windows Build outputs
 *.o
 *.obj
 *.exp

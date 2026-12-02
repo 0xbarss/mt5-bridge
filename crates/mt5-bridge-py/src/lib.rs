@@ -1,8 +1,9 @@
 //! Python bindings for mt5-bridge via PyO3.
 //!
-//! Exposes the MetaTrader 5 bridge client (sync) to Python through PyO3.
-//! Requires `mt5_bridge.dll` and the `mt5_bridge.mq5` Expert Advisor running
-//! inside MetaTrader 5.
+//! Exposes the MetaTrader 5 bridge clients (`Client`, `AsyncClient`, and
+//! multi-terminal `Mt5Manager`) to Python through PyO3.
+//! Communicates directly with the `mt5_bridge.mq5` Expert Advisor running
+//! inside MetaTrader 5 over Windows Named Pipes (no `mt5_bridge.dll` required).
 //!
 //! ```python
 //! import mt5_bridge_py
@@ -13,22 +14,25 @@
 
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyBytes, PyList, PyType};
+#[cfg(feature = "async")]
+use pyo3::types::PyBytes;
+use pyo3::types::{PyList, PyType};
 use pyo3::Py;
 
-use mt5_bridge::client::Mt5Client;
+use mt5_bridge::client::{Mt5Client, Mt5Manager, TerminalConfig, TerminalHandle, TerminalStatus};
 use mt5_bridge::error::Mt5Error;
 use mt5_bridge::types::{
     AccountInfo, Bar, BridgeStats, DealEntry, Level, OrderRequest, OrderType, PingResult,
     SymbolInfo, Tick, Timeframe, TradeResult,
 };
 use mt5_bridge::{CalendarEvent, Deal, Position, WorkingOrder};
+#[cfg(feature = "async")]
 use std::os::raw::c_int;
 use std::str::FromStr;
+use std::sync::Arc;
+#[cfg(feature = "async")]
 use std::sync::OnceLock;
 
-#[cfg(feature = "async")]
-use std::sync::Arc;
 #[cfg(feature = "async")]
 use tokio::runtime::Runtime;
 #[cfg(feature = "async")]
@@ -36,7 +40,8 @@ use tokio::sync::broadcast;
 
 /// Static storage for the registered Python event callback.
 /// `Py<PyAny>` is `Send` (it's just a raw pointer), so this is safe to access
-/// from the DLL's callback thread as long as the GIL is held when dereferencing.
+/// from the callback thread as long as the GIL is held when dereferencing.
+#[cfg(feature = "async")]
 static EVENT_CALLBACK: OnceLock<std::sync::Mutex<Option<Py<PyAny>>>> = OnceLock::new();
 
 #[pyclass]
@@ -532,7 +537,11 @@ impl PyEvent {
     }
 
     fn __repr__(&self) -> String {
-        format!("PyEvent(event_type={}, payload_len={})", self.event_type, self.payload.len())
+        format!(
+            "PyEvent(event_type={}, payload_len={})",
+            self.event_type,
+            self.payload.len()
+        )
     }
 }
 
@@ -811,8 +820,9 @@ impl From<CalendarEvent> for PyCalendarEvent {
 }
 
 #[pyclass]
+#[derive(Clone)]
 struct Client {
-    inner: Mt5Client,
+    inner: Arc<Mt5Client>,
 }
 
 #[pymethods]
@@ -820,13 +830,17 @@ impl Client {
     #[new]
     fn new() -> PyResult<Self> {
         let client = Mt5Client::connect_with_secret("").map_err(to_py_err)?;
-        Ok(Client { inner: client })
+        Ok(Client {
+            inner: Arc::new(client),
+        })
     }
 
     #[classmethod]
     fn connect_with_secret(_cls: &Bound<'_, PyType>, secret: &str) -> PyResult<Self> {
         let client = Mt5Client::connect_with_secret(secret).map_err(to_py_err)?;
-        Ok(Client { inner: client })
+        Ok(Client {
+            inner: Arc::new(client),
+        })
     }
 
     #[classmethod]
@@ -837,7 +851,34 @@ impl Client {
         server: &str,
     ) -> PyResult<Self> {
         let client = Mt5Client::connect(login, password, server).map_err(to_py_err)?;
-        Ok(Client { inner: client })
+        Ok(Client {
+            inner: Arc::new(client),
+        })
+    }
+
+    #[classmethod]
+    #[pyo3(signature = (pipe_name, secret=None, login=0, password="", server=""))]
+    fn connect_with_pipe(
+        _cls: &Bound<'_, PyType>,
+        pipe_name: &str,
+        secret: Option<&str>,
+        login: i64,
+        password: &str,
+        server: &str,
+    ) -> PyResult<Self> {
+        let effective_password = secret.unwrap_or(password);
+        let client = connect_direct_pipe(pipe_name, login, effective_password, server)?;
+        Ok(Client {
+            inner: Arc::new(client),
+        })
+    }
+
+    fn is_alive(&self) -> bool {
+        self.inner.is_alive()
+    }
+
+    fn pipe_name(&self) -> Option<String> {
+        self.inner.pipe_name().map(str::to_string)
     }
 
     fn shutdown(&mut self) -> PyResult<()> {
@@ -1102,9 +1143,10 @@ impl Client {
 
 #[cfg(feature = "async")]
 #[pyclass]
+#[derive(Clone)]
 pub struct AsyncClient {
     inner: Arc<Mt5Client>,
-    runtime: Runtime,
+    runtime: Arc<Runtime>,
     events_tx: broadcast::Sender<PyEvent>,
 }
 
@@ -1115,74 +1157,56 @@ impl AsyncClient {
     /// running the blocking connect on a Tokio worker thread.
     #[new]
     fn new() -> PyResult<Self> {
-        let runtime = Runtime::new()
-            .map_err(|e| PyRuntimeError::new_err(format!("failed to create Tokio runtime: {e}")))?;
-        let client = runtime
-            .block_on(async {
-                tokio::task::spawn_blocking(move || {
-                    Mt5Client::connect_with_secret("").map_err(to_py_err)
-                })
-                .await
-            })
-            .map_err(|e| PyRuntimeError::new_err(format!("async task join error: {e}")))??;
-        let (events_tx, _) = broadcast::channel(1024);
-        let client_arc = Arc::new(client);
-        let client_arc_struct = Arc::clone(&client_arc);
-        let tx = events_tx.clone();
-        runtime.spawn(async move {
-            loop {
-                let inner = Arc::clone(&client_arc);
-                let tx = tx.clone();
-                match tokio::task::spawn_blocking(move || inner.poll_event(100)).await {
-                    Ok(Ok(Some((event_type, payload)))) => {
-                        let _ = tx.send(PyEvent::new(event_type, payload));
-                    }
-                    _ => {}
-                }
-            }
-        });
-        Ok(AsyncClient {
-            inner: client_arc_struct,
-            runtime,
-            events_tx,
-        })
+        Self::connect_blocking(|| Mt5Client::connect_with_secret("").map_err(to_py_err))
     }
 
     /// Connect to MetaTrader 5 using a pipe authentication secret token.
     #[classmethod]
     fn connect_with_secret(_cls: &Bound<'_, PyType>, secret: &str) -> PyResult<Self> {
-        let runtime = Runtime::new()
-            .map_err(|e| PyRuntimeError::new_err(format!("failed to create Tokio runtime: {e}")))?;
-        let client = runtime
-            .block_on(async {
-                let secret = secret.to_string();
-                tokio::task::spawn_blocking(move || {
-                    Mt5Client::connect_with_secret(&secret).map_err(to_py_err)
-                })
-                .await
-            })
-            .map_err(|e| PyRuntimeError::new_err(format!("async task join error: {e}")))??;
-        let (events_tx, _) = broadcast::channel(1024);
-        let client_arc = Arc::new(client);
-        let client_arc_struct = Arc::clone(&client_arc);
-        let tx = events_tx.clone();
-        runtime.spawn(async move {
-            loop {
-                let inner = Arc::clone(&client_arc);
-                let tx = tx.clone();
-                match tokio::task::spawn_blocking(move || inner.poll_event(100)).await {
-                    Ok(Ok(Some((event_type, payload)))) => {
-                        let _ = tx.send(PyEvent::new(event_type, payload));
-                    }
-                    _ => {}
-                }
-            }
-        });
-        Ok(AsyncClient {
-            inner: client_arc_struct,
-            runtime,
-            events_tx,
+        let secret = secret.to_string();
+        Self::connect_blocking(move || Mt5Client::connect_with_secret(&secret).map_err(to_py_err))
+    }
+
+    /// Connect to MetaTrader 5 using account login, password/secret, and broker server.
+    #[classmethod]
+    fn connect(
+        _cls: &Bound<'_, PyType>,
+        login: i64,
+        password: &str,
+        server: &str,
+    ) -> PyResult<Self> {
+        let password = password.to_string();
+        let server = server.to_string();
+        Self::connect_blocking(move || {
+            Mt5Client::connect(login, &password, &server).map_err(to_py_err)
         })
+    }
+
+    /// Connect directly to a specific Named Pipe on Windows.
+    #[classmethod]
+    #[pyo3(signature = (pipe_name, secret=None, login=0, password="", server=""))]
+    fn connect_with_pipe(
+        _cls: &Bound<'_, PyType>,
+        pipe_name: &str,
+        secret: Option<&str>,
+        login: i64,
+        password: &str,
+        server: &str,
+    ) -> PyResult<Self> {
+        let pipe_name = pipe_name.to_string();
+        let effective_password = secret.unwrap_or(password).to_string();
+        let server = server.to_string();
+        Self::connect_blocking(move || {
+            connect_direct_pipe(&pipe_name, login, &effective_password, &server)
+        })
+    }
+
+    fn is_alive(&self) -> bool {
+        self.inner.is_alive()
+    }
+
+    fn pipe_name(&self) -> Option<String> {
+        self.inner.pipe_name().map(str::to_string)
     }
 
     /// Query current account balance, equity, and margin information.
@@ -1330,7 +1354,8 @@ impl AsyncClient {
             let Some(cb) = guard.as_ref() else {
                 return;
             };
-            let payload_slice = unsafe { std::slice::from_raw_parts(payload, payload_len as usize) };
+            let payload_slice =
+                unsafe { std::slice::from_raw_parts(payload, payload_len as usize) };
             let _ = pyo3::Python::try_attach(|py| {
                 let args = (event_type, PyBytes::new(py, payload_slice));
                 let _ = cb.call1(py, args);
@@ -1348,9 +1373,11 @@ impl AsyncClient {
     #[cfg(feature = "async")]
     fn poll_event(&self, py: Python<'_>, timeout_ms: u32) -> PyResult<Option<Py<PyEvent>>> {
         match self.inner.poll_event(timeout_ms).map_err(to_py_err)? {
-            Some((event_type, payload)) => {
-                Ok(Some(PyEvent::new(event_type, payload).into_pyobject(py)?.unbind()))
-            }
+            Some((event_type, payload)) => Ok(Some(
+                PyEvent::new(event_type, payload)
+                    .into_pyobject(py)?
+                    .unbind(),
+            )),
             None => Ok(None),
         }
     }
@@ -1370,6 +1397,43 @@ impl AsyncClient {
 
 #[cfg(feature = "async")]
 impl AsyncClient {
+    fn connect_blocking(
+        f: impl FnOnce() -> Result<Mt5Client, PyErr> + Send + 'static,
+    ) -> PyResult<Self> {
+        let runtime = Arc::new(Runtime::new().map_err(|e| {
+            PyRuntimeError::new_err(format!("failed to create Tokio runtime: {e}"))
+        })?);
+        let client = runtime
+            .block_on(async { tokio::task::spawn_blocking(f).await })
+            .map_err(|e| PyRuntimeError::new_err(format!("async task join error: {e}")))??;
+        Ok(Self::from_arc(Arc::new(client), runtime))
+    }
+
+    fn from_arc(inner: Arc<Mt5Client>, runtime: Arc<Runtime>) -> Self {
+        let (events_tx, _) = broadcast::channel(1024);
+        let client_arc = Arc::clone(&inner);
+        let tx = events_tx.clone();
+        runtime.spawn(async move {
+            loop {
+                let inner_poll = Arc::clone(&client_arc);
+                let tx = tx.clone();
+                if let Ok(Ok(Some((event_type, payload)))) =
+                    tokio::task::spawn_blocking(move || inner_poll.poll_event(100)).await
+                {
+                    let _ = tx.send(PyEvent::new(event_type, payload));
+                }
+                if !client_arc.is_alive() {
+                    break;
+                }
+            }
+        });
+        Self {
+            inner,
+            runtime,
+            events_tx,
+        }
+    }
+
     /// Run a blocking `Mt5Client` call off the Python thread on Tokio's
     /// `spawn_blocking` pool, awaiting the result without blocking the caller's
     /// async context beyond the `block_on` wait on this thread.
@@ -1409,10 +1473,7 @@ impl PyEventStream {
                     return Ok(Some(obj));
                 }
                 Err(broadcast::error::TryRecvError::Lagged(_)) => {
-                    let obj: Py<PyAny> = PyEvent::new(0, vec![])
-                        .into_pyobject(py)?
-                        .unbind()
-                        .into();
+                    let obj: Py<PyAny> = PyEvent::new(0, vec![]).into_pyobject(py)?.unbind().into();
                     return Ok(Some(obj));
                 }
                 Err(broadcast::error::TryRecvError::Closed) => return Ok(None),
@@ -1458,6 +1519,404 @@ fn parse_level_str(s: &str) -> PyResult<Level> {
     }
 }
 
+fn connect_direct_pipe(
+    pipe_name: &str,
+    login: i64,
+    password: &str,
+    server: &str,
+) -> PyResult<Mt5Client> {
+    #[cfg(windows)]
+    {
+        Mt5Client::connect_with_pipe(pipe_name, login, password, server).map_err(to_py_err)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (pipe_name, login, password, server);
+        Err(PyRuntimeError::new_err(
+            "Named Pipe transport is only supported on Windows",
+        ))
+    }
+}
+
+#[pyclass(name = "TerminalConfig")]
+#[derive(Clone)]
+pub struct PyTerminalConfig {
+    inner: TerminalConfig,
+}
+
+#[pymethods]
+impl PyTerminalConfig {
+    #[new]
+    #[pyo3(signature = (id, pipe_name="mt5bridge", secret=None, login=0, password="", server=""))]
+    fn new(
+        id: &str,
+        pipe_name: &str,
+        secret: Option<&str>,
+        login: i64,
+        password: &str,
+        server: &str,
+    ) -> Self {
+        let mut config =
+            TerminalConfig::new(id, pipe_name).with_credentials(login, password, server);
+        if let Some(s) = secret {
+            config = config.with_secret(s);
+        }
+        Self { inner: config }
+    }
+
+    #[getter]
+    fn id(&self) -> &str {
+        &self.inner.id
+    }
+
+    #[getter]
+    fn pipe_name(&self) -> &str {
+        &self.inner.pipe_name
+    }
+
+    #[getter]
+    fn login(&self) -> i64 {
+        self.inner.login
+    }
+
+    #[getter]
+    fn server(&self) -> &str {
+        &self.inner.server
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "TerminalConfig(id={:?}, pipe_name={:?}, login={}, server={:?})",
+            self.inner.id, self.inner.pipe_name, self.inner.login, self.inner.server
+        )
+    }
+}
+
+#[pyclass(name = "TerminalStatus")]
+#[derive(Clone)]
+pub struct PyTerminalStatus {
+    #[pyo3(get)]
+    pub id: String,
+    #[pyo3(get)]
+    pub pipe_name: String,
+    #[pyo3(get)]
+    pub alive: bool,
+    #[pyo3(get)]
+    pub connected_at_unix: i64,
+}
+
+impl From<TerminalStatus> for PyTerminalStatus {
+    fn from(s: TerminalStatus) -> Self {
+        Self {
+            id: s.id,
+            pipe_name: s.pipe_name,
+            alive: s.alive,
+            connected_at_unix: s.connected_at_unix,
+        }
+    }
+}
+
+#[pymethods]
+impl PyTerminalStatus {
+    fn __repr__(&self) -> String {
+        format!(
+            "TerminalStatus(id={:?}, pipe_name={:?}, alive={}, connected_at_unix={})",
+            self.id, self.pipe_name, self.alive, self.connected_at_unix
+        )
+    }
+}
+
+#[pyclass(name = "TerminalHandle")]
+#[derive(Clone)]
+pub struct PyTerminalHandle {
+    inner: TerminalHandle,
+}
+
+#[pymethods]
+impl PyTerminalHandle {
+    #[getter]
+    fn id(&self) -> &str {
+        self.inner.id()
+    }
+
+    #[getter]
+    fn pipe_name(&self) -> &str {
+        self.inner.pipe_name()
+    }
+
+    #[getter]
+    fn connected_at_unix(&self) -> i64 {
+        self.inner.connected_at_unix()
+    }
+
+    fn is_alive(&self) -> bool {
+        self.inner.is_alive()
+    }
+
+    fn status(&self) -> PyTerminalStatus {
+        PyTerminalStatus::from(self.inner.status())
+    }
+
+    fn client(&self) -> Client {
+        Client {
+            inner: Arc::clone(self.inner.client()),
+        }
+    }
+
+    fn __getattr__(&self, py: Python<'_>, name: &str) -> PyResult<Py<PyAny>> {
+        let client_obj = self.client().into_pyobject(py)?;
+        Ok(client_obj.getattr(name)?.unbind())
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "TerminalHandle(id={:?}, pipe_name={:?}, alive={})",
+            self.inner.id(),
+            self.inner.pipe_name(),
+            self.inner.is_alive()
+        )
+    }
+}
+
+#[cfg(feature = "async")]
+#[pyclass(name = "AsyncTerminalHandle")]
+#[derive(Clone)]
+pub struct PyAsyncTerminalHandle {
+    inner: TerminalHandle,
+    async_client: AsyncClient,
+}
+
+#[cfg(feature = "async")]
+#[pymethods]
+impl PyAsyncTerminalHandle {
+    #[getter]
+    fn id(&self) -> &str {
+        self.inner.id()
+    }
+
+    #[getter]
+    fn pipe_name(&self) -> &str {
+        self.inner.pipe_name()
+    }
+
+    #[getter]
+    fn connected_at_unix(&self) -> i64 {
+        self.inner.connected_at_unix()
+    }
+
+    fn is_alive(&self) -> bool {
+        self.inner.is_alive()
+    }
+
+    fn status(&self) -> PyTerminalStatus {
+        PyTerminalStatus::from(self.inner.status())
+    }
+
+    fn client(&self) -> AsyncClient {
+        self.async_client.clone()
+    }
+
+    fn __getattr__(&self, py: Python<'_>, name: &str) -> PyResult<Py<PyAny>> {
+        let client_obj = self.async_client.clone().into_pyobject(py)?;
+        Ok(client_obj.getattr(name)?.unbind())
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "AsyncTerminalHandle(id={:?}, pipe_name={:?}, alive={})",
+            self.inner.id(),
+            self.inner.pipe_name(),
+            self.inner.is_alive()
+        )
+    }
+}
+
+#[pyclass(name = "Mt5Manager")]
+#[derive(Clone)]
+pub struct PyMt5Manager {
+    inner: Arc<Mt5Manager>,
+    #[cfg(feature = "async")]
+    runtime: Arc<Runtime>,
+}
+
+fn build_terminal_config(
+    id: &str,
+    pipe_name: &str,
+    secret: Option<&str>,
+    login: i64,
+    password: &str,
+    server: &str,
+) -> TerminalConfig {
+    let mut config = TerminalConfig::new(id, pipe_name).with_credentials(login, password, server);
+    if let Some(s) = secret {
+        config = config.with_secret(s);
+    }
+    config
+}
+
+fn connect_manager_sync(manager: &Mt5Manager, config: TerminalConfig) -> PyResult<TerminalHandle> {
+    #[cfg(windows)]
+    {
+        manager.connect(config).map_err(to_py_err)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (manager, config);
+        Err(PyRuntimeError::new_err(
+            "Named Pipe transport is only supported on Windows",
+        ))
+    }
+}
+
+#[pymethods]
+impl PyMt5Manager {
+    #[new]
+    fn new() -> PyResult<Self> {
+        #[cfg(feature = "async")]
+        let runtime = Arc::new(Runtime::new().map_err(|e| {
+            PyRuntimeError::new_err(format!("failed to create Tokio runtime: {e}"))
+        })?);
+        Ok(Self {
+            inner: Arc::new(Mt5Manager::new()),
+            #[cfg(feature = "async")]
+            runtime,
+        })
+    }
+
+    #[pyo3(signature = (id, pipe_name="mt5bridge", secret=None, login=0, password="", server=""))]
+    fn connect(
+        &self,
+        id: &str,
+        pipe_name: &str,
+        secret: Option<&str>,
+        login: i64,
+        password: &str,
+        server: &str,
+    ) -> PyResult<PyTerminalHandle> {
+        let config = build_terminal_config(id, pipe_name, secret, login, password, server);
+        let handle = connect_manager_sync(&self.inner, config)?;
+        Ok(PyTerminalHandle { inner: handle })
+    }
+
+    fn connect_with_config(&self, config: &PyTerminalConfig) -> PyResult<PyTerminalHandle> {
+        let handle = connect_manager_sync(&self.inner, config.inner.clone())?;
+        Ok(PyTerminalHandle { inner: handle })
+    }
+
+    fn get(&self, id: &str) -> Option<PyTerminalHandle> {
+        self.inner.get(id).map(|inner| PyTerminalHandle { inner })
+    }
+
+    fn list(&self) -> Vec<String> {
+        self.inner.list()
+    }
+
+    fn statuses(&self) -> Vec<PyTerminalStatus> {
+        self.inner
+            .statuses()
+            .into_iter()
+            .map(PyTerminalStatus::from)
+            .collect()
+    }
+
+    fn __len__(&self) -> usize {
+        self.inner.len()
+    }
+
+    fn is_empty(&self) -> bool {
+        self.inner.is_empty()
+    }
+
+    fn disconnect(&self, id: &str) -> PyResult<bool> {
+        self.inner.disconnect(id).map_err(to_py_err)
+    }
+
+    fn disconnect_all(&self) -> PyResult<usize> {
+        self.inner.disconnect_all().map_err(to_py_err)
+    }
+
+    fn __repr__(&self) -> String {
+        format!("Mt5Manager(terminals={})", self.inner.len())
+    }
+}
+
+#[cfg(feature = "async")]
+#[pymethods]
+impl PyMt5Manager {
+    #[pyo3(signature = (id, pipe_name="mt5bridge", secret=None, login=0, password="", server=""))]
+    async fn connect_async(
+        &self,
+        id: &str,
+        pipe_name: &str,
+        secret: Option<&str>,
+        login: i64,
+        password: &str,
+        server: &str,
+    ) -> PyResult<PyAsyncTerminalHandle> {
+        let config = build_terminal_config(id, pipe_name, secret, login, password, server);
+        self.connect_config_async_impl(config).await
+    }
+
+    async fn connect_with_config_async(
+        &self,
+        config: &PyTerminalConfig,
+    ) -> PyResult<PyAsyncTerminalHandle> {
+        self.connect_config_async_impl(config.inner.clone()).await
+    }
+
+    fn get_async(&self, id: &str) -> Option<PyAsyncTerminalHandle> {
+        self.inner.get(id).map(|inner| {
+            let async_client =
+                AsyncClient::from_arc(Arc::clone(inner.client()), Arc::clone(&self.runtime));
+            PyAsyncTerminalHandle {
+                inner,
+                async_client,
+            }
+        })
+    }
+
+    async fn disconnect_async(&self, id: &str) -> PyResult<bool> {
+        let inner = Arc::clone(&self.inner);
+        let id = id.to_string();
+        let res = self
+            .runtime
+            .block_on(async { tokio::task::spawn_blocking(move || inner.disconnect(&id)).await })
+            .map_err(|e| PyRuntimeError::new_err(format!("async task join error: {e}")))?;
+        res.map_err(to_py_err)
+    }
+
+    async fn disconnect_all_async(&self) -> PyResult<usize> {
+        let inner = Arc::clone(&self.inner);
+        let res = self
+            .runtime
+            .block_on(async { tokio::task::spawn_blocking(move || inner.disconnect_all()).await })
+            .map_err(|e| PyRuntimeError::new_err(format!("async task join error: {e}")))?;
+        res.map_err(to_py_err)
+    }
+}
+
+#[cfg(feature = "async")]
+impl PyMt5Manager {
+    async fn connect_config_async_impl(
+        &self,
+        config: TerminalConfig,
+    ) -> PyResult<PyAsyncTerminalHandle> {
+        let inner = Arc::clone(&self.inner);
+        let handle = self
+            .runtime
+            .block_on(async {
+                tokio::task::spawn_blocking(move || connect_manager_sync(&inner, config)).await
+            })
+            .map_err(|e| PyRuntimeError::new_err(format!("async task join error: {e}")))??;
+        let async_client =
+            AsyncClient::from_arc(Arc::clone(handle.client()), Arc::clone(&self.runtime));
+        Ok(PyAsyncTerminalHandle {
+            inner: handle,
+            async_client,
+        })
+    }
+}
+
 #[pymodule]
 fn mt5_bridge_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Client>()?;
@@ -1465,6 +1924,12 @@ fn mt5_bridge_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<AsyncClient>()?;
     #[cfg(feature = "async")]
     m.add_class::<PyEventStream>()?;
+    m.add_class::<PyMt5Manager>()?;
+    m.add_class::<PyTerminalConfig>()?;
+    m.add_class::<PyTerminalStatus>()?;
+    m.add_class::<PyTerminalHandle>()?;
+    #[cfg(feature = "async")]
+    m.add_class::<PyAsyncTerminalHandle>()?;
     m.add_class::<PyAccountInfo>()?;
     m.add_class::<PySymbolInfo>()?;
     m.add_class::<PyTick>()?;

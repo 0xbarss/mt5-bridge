@@ -312,9 +312,7 @@ impl Mt5Client {
     #[cfg(feature = "async")]
     pub fn register_event_callback(&self, cb: Mt5EventCallback) -> Result<c_int> {
         let dll = match &self.transport {
-            ClientTransport::Direct(_) => {
-                return Err(Mt5Error::UnsupportedFeature("RegisterEventCallback"));
-            }
+            ClientTransport::Direct(direct) => return direct.register_event_callback(cb),
             ClientTransport::Dll(dll) => dll,
         };
         let f = dll
@@ -338,9 +336,7 @@ impl Mt5Client {
     #[cfg(feature = "async")]
     pub fn poll_event(&self, timeout_ms: u32) -> Result<Option<(u16, Vec<u8>)>> {
         let dll = match &self.transport {
-            ClientTransport::Direct(_) => {
-                return Err(Mt5Error::UnsupportedFeature("PollEvent"));
-            }
+            ClientTransport::Direct(direct) => return direct.poll_event(timeout_ms),
             ClientTransport::Dll(dll) => dll,
         };
         let f = dll

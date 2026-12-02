@@ -8,8 +8,12 @@ use crate::transport::{TransportEvent, DEFAULT_EVENT_QUEUE_CAPACITY};
 use crate::types::*;
 use crate::CalendarEvent;
 use std::mem::size_of;
+#[cfg(feature = "async")]
+use std::os::raw::c_int;
 use std::ptr::read_unaligned;
 use std::sync::Arc;
+#[cfg(feature = "async")]
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncRead, AsyncWrite};
 #[cfg(feature = "async")]
@@ -32,6 +36,10 @@ pub(crate) struct DirectAuth<'a> {
 pub(crate) struct DirectClient {
     runtime: TransportRuntime,
     conn: Arc<PipeConnection>,
+    #[cfg(feature = "async")]
+    event_callback: Arc<Mutex<Option<Mt5EventCallback>>>,
+    #[cfg(feature = "async")]
+    raw_event_rx: Arc<tokio::sync::Mutex<mpsc::Receiver<TransportEvent>>>,
 }
 
 enum TradeOp<'a> {
@@ -68,9 +76,31 @@ impl DirectClient {
         let conn = Arc::new(conn);
 
         #[cfg(feature = "async")]
-        Self::spawn_event_pump(&runtime, event_rx, event_bus, disconnect_tx);
+        let (event_callback, raw_event_rx) = {
+            let event_callback = Arc::new(Mutex::new(None));
+            let (raw_event_tx, raw_event_rx) = mpsc::channel(DEFAULT_EVENT_QUEUE_CAPACITY);
+            Self::spawn_event_pump(
+                &runtime,
+                event_rx,
+                event_bus,
+                disconnect_tx,
+                Arc::clone(&event_callback),
+                raw_event_tx,
+            );
+            (
+                event_callback,
+                Arc::new(tokio::sync::Mutex::new(raw_event_rx)),
+            )
+        };
 
-        let client = Self { runtime, conn };
+        let client = Self {
+            runtime,
+            conn,
+            #[cfg(feature = "async")]
+            event_callback,
+            #[cfg(feature = "async")]
+            raw_event_rx,
+        };
         client.handshake(auth)?;
         Ok(client)
     }
@@ -98,9 +128,31 @@ impl DirectClient {
         let conn = Arc::new(conn);
 
         #[cfg(feature = "async")]
-        Self::spawn_event_pump(&runtime, event_rx, event_bus, disconnect_tx);
+        let (event_callback, raw_event_rx) = {
+            let event_callback = Arc::new(Mutex::new(None));
+            let (raw_event_tx, raw_event_rx) = mpsc::channel(DEFAULT_EVENT_QUEUE_CAPACITY);
+            Self::spawn_event_pump(
+                &runtime,
+                event_rx,
+                event_bus,
+                disconnect_tx,
+                Arc::clone(&event_callback),
+                raw_event_tx,
+            );
+            (
+                event_callback,
+                Arc::new(tokio::sync::Mutex::new(raw_event_rx)),
+            )
+        };
 
-        let client = Self { runtime, conn };
+        let client = Self {
+            runtime,
+            conn,
+            #[cfg(feature = "async")]
+            event_callback,
+            #[cfg(feature = "async")]
+            raw_event_rx,
+        };
         if let Some(auth) = auth {
             client.handshake(auth)?;
         }
@@ -113,17 +165,30 @@ impl DirectClient {
         mut event_rx: mpsc::Receiver<TransportEvent>,
         event_bus: Arc<crate::stream::EventBus>,
         disconnect_tx: broadcast::Sender<()>,
+        event_callback: Arc<Mutex<Option<Mt5EventCallback>>>,
+        raw_event_tx: mpsc::Sender<TransportEvent>,
     ) {
         runtime.handle().spawn(async move {
             while let Some(ev) = event_rx.recv().await {
-                Self::dispatch_event(&event_bus, ev);
+                let cb = event_callback
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .as_ref()
+                    .copied();
+                if let Some(cb) = cb {
+                    unsafe {
+                        cb(ev.event_type, ev.payload.as_ptr(), ev.payload.len() as u32);
+                    }
+                }
+                Self::dispatch_event(&event_bus, &ev);
+                let _ = raw_event_tx.try_send(ev);
             }
             let _ = disconnect_tx.send(());
         });
     }
 
     #[cfg(feature = "async")]
-    fn dispatch_event(event_bus: &crate::stream::EventBus, ev: TransportEvent) {
+    fn dispatch_event(event_bus: &crate::stream::EventBus, ev: &TransportEvent) {
         match ev.event_type {
             1 if ev.payload.len() >= size_of::<Mt5TickEvent>() => {
                 let raw: Mt5TickEvent = unsafe { read_unaligned(ev.payload.as_ptr() as *const _) };
@@ -797,6 +862,30 @@ impl DirectClient {
     }
 
     #[cfg(feature = "async")]
+    pub(crate) fn register_event_callback(&self, cb: Mt5EventCallback) -> Result<c_int> {
+        let mut guard = self
+            .event_callback
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        *guard = Some(cb);
+        Ok(1)
+    }
+
+    #[cfg(feature = "async")]
+    pub(crate) fn poll_event(&self, timeout_ms: u32) -> Result<Option<(u16, Vec<u8>)>> {
+        let rx = Arc::clone(&self.raw_event_rx);
+        self.runtime.block_on(async move {
+            let mut guard = rx.lock().await;
+            match tokio::time::timeout(Duration::from_millis(u64::from(timeout_ms)), guard.recv())
+                .await
+            {
+                Ok(Some(ev)) => Some((ev.event_type, ev.payload)),
+                Ok(None) | Err(_) => None,
+            }
+        })
+    }
+
+    #[cfg(feature = "async")]
     pub(crate) fn events_dropped_total(&self) -> u64 {
         let s = self.conn.stats();
         s.tick_drops + s.trade_drops + s.book_drops + s.bar_drops
@@ -1390,10 +1479,10 @@ mod tests {
                 .unwrap();
             assert_eq!(tick.symbol, "EURUSD");
             assert!((tick.bid - 1.09).abs() < 1e-6);
-            assert!(matches!(
-                client.poll_event(10),
-                Err(Mt5Error::UnsupportedFeature("PollEvent"))
-            ));
+            extern "C" fn noop_cb(_event_type: u16, _payload: *const u8, _payload_len: u32) {}
+            assert_eq!(client.register_event_callback(noop_cb).unwrap(), 1);
+            assert!(matches!(client.poll_event(10).unwrap(), Some((1, _))));
+            assert!(client.poll_event(10).unwrap().is_none());
         }
 
         // Calling synchronous order_send directly inside #[tokio::test] must not panic

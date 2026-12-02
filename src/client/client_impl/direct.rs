@@ -807,6 +807,14 @@ impl DirectClient {
         self.conn.orphan_count()
     }
 
+    pub(crate) fn is_alive(&self) -> bool {
+        self.conn.is_alive()
+    }
+
+    pub(crate) fn pipe_name(&self) -> &str {
+        &self.conn.config().pipe_name
+    }
+
     fn decode_structs<T: Copy>(payload: &[u8], max_items: usize) -> Vec<T> {
         let item_size = size_of::<T>();
         if item_size == 0 {

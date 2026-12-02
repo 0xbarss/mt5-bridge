@@ -48,26 +48,43 @@ impl Mt5Client {
 
     /// Connect directly to the MetaTrader 5 Expert Advisor over a Windows Named Pipe
     /// without loading `mt5_bridge.dll`.
+    ///
+    /// Uses `MT5_PIPE_NAME` (or `"mt5bridge"` when unset) and supports multiple
+    /// concurrent direct clients in the same process.
     #[cfg(windows)]
     pub fn connect_direct(login: i64, password: &str, server: &str) -> Result<Self> {
-        if let Some(name) = std::env::var_os("MT5_PIPE_NAME") {
-            validate_pipe_name(&name.to_string_lossy())?;
-        }
-
-        if CLIENT_ACTIVE
-            .compare_exchange(
-                false,
-                true,
-                std::sync::atomic::Ordering::SeqCst,
-                std::sync::atomic::Ordering::SeqCst,
-            )
-            .is_err()
-        {
-            return Err(Mt5Error::AlreadyConnected);
-        }
-
-        let mut active = ActiveGuard::arm();
         let config = ConnectionConfig::default();
+        Self::connect_direct_with_config(config, login, password, server)
+    }
+
+    /// Connect directly to a specific named pipe (e.g. `"mt5bridge_account1"`).
+    ///
+    /// Supports multiple concurrent connections to different MT5 terminals in
+    /// the same process without mutating `MT5_PIPE_NAME`.
+    #[cfg(windows)]
+    pub fn connect_with_pipe(
+        pipe_name: &str,
+        login: i64,
+        password: &str,
+        server: &str,
+    ) -> Result<Self> {
+        let config = ConnectionConfig {
+            pipe_name: pipe_name.to_string(),
+            ..ConnectionConfig::default()
+        };
+        Self::connect_direct_with_config(config, login, password, server)
+    }
+
+    /// Connect directly to the MetaTrader 5 Expert Advisor using an explicit
+    /// [`ConnectionConfig`].
+    #[cfg(windows)]
+    pub fn connect_direct_with_config(
+        config: ConnectionConfig,
+        login: i64,
+        password: &str,
+        server: &str,
+    ) -> Result<Self> {
+        validate_pipe_name(&config.pipe_name)?;
 
         #[cfg(feature = "async")]
         let event_bus = Arc::new(crate::stream::EventBus::new(2048));
@@ -87,23 +104,20 @@ impl Mt5Client {
             disconnect_tx.clone(),
         )?;
 
-        let client = Mt5Client {
+        Ok(Mt5Client {
             transport: ClientTransport::Direct(Box::new(direct)),
             symbol_cache: Arc::new(Mutex::new(HashMap::new())),
             symbol_cache_ttl: super::cache::DEFAULT_SYMBOL_CACHE_TTL,
             #[cfg(feature = "async")]
             event_bus,
             is_shutdown: std::sync::atomic::AtomicBool::new(false),
-            tracks_active_slot: true,
+            tracks_active_slot: false,
             session: Arc::new(Mutex::new(crate::session::Mt5Session::new(
                 crate::session::SessionConfig::default(),
             ))),
             #[cfg(feature = "async")]
             disconnect_tx,
-        };
-
-        active.disarm();
-        Ok(client)
+        })
     }
 
     /// Connect an `Mt5Client` over an arbitrary async stream (e.g. `tokio::io::duplex`

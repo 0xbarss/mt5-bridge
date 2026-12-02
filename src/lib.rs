@@ -102,7 +102,9 @@ pub use backend::{
 };
 #[cfg(feature = "async")]
 pub use client::AsyncMt5Client;
-pub use client::Mt5Client;
+pub use client::{
+    Mt5Client, Mt5Manager, TerminalConfig, TerminalHandle, TerminalId, TerminalStatus,
+};
 pub use constants::*;
 pub use error::{classify_retcode, mt5_retcode_description, Mt5Error, Result, RetcodeClass};
 pub use ffi::PROTOCOL_VERSION;

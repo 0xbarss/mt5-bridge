@@ -312,4 +312,25 @@ impl Mt5Client {
     pub fn subscribe_disconnect(&self) -> tokio::sync::broadcast::Receiver<()> {
         self.disconnect_tx.subscribe()
     }
+
+    /// Returns `true` if the client has not been shut down and its underlying
+    /// transport reports an active connection.
+    pub fn is_alive(&self) -> bool {
+        if self.is_shutdown.load(std::sync::atomic::Ordering::SeqCst) {
+            return false;
+        }
+        match &self.transport {
+            ClientTransport::Direct(direct) => direct.is_alive(),
+            ClientTransport::Dll(_) => true,
+        }
+    }
+
+    /// Returns the configured pipe name for direct pipe connections, or `None`
+    /// for DLL-backed clients.
+    pub fn pipe_name(&self) -> Option<&str> {
+        match &self.transport {
+            ClientTransport::Direct(direct) => Some(direct.pipe_name()),
+            ClientTransport::Dll(_) => None,
+        }
+    }
 }

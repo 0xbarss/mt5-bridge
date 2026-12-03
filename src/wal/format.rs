@@ -603,7 +603,7 @@ pub(crate) fn decode_position_record(
     ))
 }
 
-/// Return type of [`WalOrderStore::load_from_disk`]: orders, the persisted
+/// Return type of `crate::WalOrderStore::load_from_disk`: orders, the persisted
 /// position-state transitions, and trade-management rules needed to rebuild
 /// bracket/trailing state after restart.
 pub type LoadResult = (
@@ -616,7 +616,7 @@ pub(crate) fn io_err(what: &str, path: &Path, e: std::io::Error) -> Mt5Error {
     Mt5Error::PersistenceError(format!("{what} '{}': {e}", path.display()))
 }
 
-/// Configuration options for [`WalOrderStore`].
+/// Configuration options for [`crate::WalOrderStore`].
 #[derive(Debug, Clone)]
 pub struct WalConfig {
     /// Maximum number of WAL entries before triggering an atomic snapshot and truncation.

@@ -24,7 +24,7 @@ Comprehensive reference for public structs, enums, methods, and functions in `mt
 | :--- | :--- | :--- |
 | `ping` | `pub fn ping(&self) -> Result<PingResult>` | Heartbeat returning server time, protocol version, and RTT. |
 | `stats` | `pub fn stats(&self) -> Result<BridgeStats>` | Bridge uptime, request/drop counters, queue depths, last error, protocol version. |
-| `process_connection_count` | `pub fn process_connection_count() -> usize` | Returns the number of live clients in this process (0 or 1). Diagnostics / health checks. |
+| `process_connection_count` | `pub fn process_connection_count() -> usize` | Legacy compatibility shim; always returns `0` because direct-pipe clients are not tracked in a process-wide slot. |
 
 ### Account & Symbol Data
 
@@ -36,7 +36,7 @@ Comprehensive reference for public structs, enums, methods, and functions in `mt
 | `symbols_total` | `pub fn symbols_total(&self) -> Result<u32>` | Total number of symbols available in the terminal (`CMD_SYMBOLS_TOTAL`). |
 | `symbols_page` | `pub fn symbols_page(&self, page: u32, page_size: u32) -> Result<Vec<SymbolInfo>>` | Paged symbol list (`CMD_SYMBOLS_GET`). |
 | `symbols` | `pub fn symbols(&self) -> Result<Vec<SymbolInfo>>` | Full symbol list, paging internally. |
-| `symbols_filtered` | `pub fn symbols_filtered(&self, ...) -> Result<Vec<SymbolInfo>>` | Symbol list with optional filters. |
+| `symbols_filtered` | `pub fn symbols_filtered(&self, f: impl Fn(&SymbolInfo) -> bool) -> Result<Vec<SymbolInfo>>` | Symbol list filtered by the predicate `f`. |
 | `symbol_select` | `pub fn symbol_select(&self, symbol: &str, enable: bool) -> Result<()>` | Select/deselect a symbol in Market Watch (`CMD_SYMBOL_SELECT`). |
 | `calendar_events` | `pub fn calendar_events(&self, from: u64, to: u64) -> Result<Vec<CalendarEvent>>` | Economic calendar events in a UTC time window (`CMD_CALENDAR_EVENTS`). |
 | `calendar_countries` | `pub fn calendar_countries(&self) -> Result<Vec<String>>` | Countries that have calendar events (`CMD_CALENDAR_COUNTRIES`). |
@@ -67,7 +67,7 @@ Comprehensive reference for public structs, enums, methods, and functions in `mt
 | `pending_orders_filtered` | `pub fn pending_orders_filtered(&self, magic: Option<u64>, symbol: Option<&str>) -> Result<Vec<WorkingOrder>>` | Queries working pending orders with optional filters. |
 | `deals` | `pub fn deals(&self, from: i64, to: i64) -> Result<Vec<Deal>>` | Queries completed trade execution history within UTC range `[from, to]`. |
 | `deals_filtered` | `pub fn deals_filtered(&self, from: i64, to: i64, magic: Option<u64>, symbol: Option<&str>) -> Result<Vec<Deal>>` | Deal history with optional magic and/or symbol filters. |
-| `events_dropped_total` | `pub fn events_dropped_total(&self) -> u64` | Total dropped push-streaming events in the C++ ring buffer. |
+| `events_dropped_total` | `pub fn events_dropped_total(&self) -> u64` | Total dropped push-streaming events across the bounded transport and client event queues. |
 
 ---
 
@@ -95,14 +95,14 @@ Event-driven streaming directly fed from MT5's `OnTick()`, `OnBookEvent()`, `OnT
 
 | Function | Signature | Description |
 | :--- | :--- | :--- |
-| `stream_ticks` | `pub fn stream_ticks(client: Arc<Mt5Client>, symbol: &str, poll_interval: Duration) -> mpsc::Receiver<Tick>` | Spawns background task polling `symbol_tick()`, deduplicates identical ticks. |
-| `stream_ticks_with_config` | `pub fn stream_ticks_with_config(client, symbol, config: StreamConfig) -> mpsc::Receiver<Tick>` | Tick streaming with explicit buffer size, interval, and backpressure policy. |
+| `stream_ticks` | `pub fn stream_ticks(client: Arc<Mt5Client>, symbol: &str, poll_interval: Duration) -> mpsc::Receiver<Result<Tick, StreamError>>` | Spawns background task polling `symbol_tick()`, deduplicates identical ticks. |
+| `stream_ticks_with_config` | `pub fn stream_ticks_with_config(client: Arc<Mt5Client>, symbol: &str, config: StreamConfig) -> mpsc::Receiver<Result<Tick, StreamError>>` | Tick streaming with explicit buffer size, interval, and backpressure policy. |
 | `stream_bars` | `pub fn stream_bars(client, symbol, timeframe, poll_interval, include_incomplete) -> mpsc::Receiver<Result<Bar, StreamError>>` | Emits completed `Bar` on candle close. Extended lookback for calendar intervals (W1, MN1). |
 
 ### Stream Backpressure & Loss Semantics
 
-- **`BackpressurePolicy::DropLatest`** (default): When the receiver buffer is full, newly arrived quotes are discarded. Guarantees low latency — consumers always process the latest sampled market state.
-- **`BackpressurePolicy::Block`**: When the buffer is full, the background poller awaits channel capacity. Zero message loss — suitable for telemetry, logging, data recording.
+- **`BackpressurePolicy::DropLatest`** (default): When the receiver buffer is full, the newest incoming quote is discarded while the buffered backlog is retained. The poller never blocks, but a lagging consumer sees stale quotes first and then a gap — it does **not** guarantee “latest value wins”.
+- **`BackpressurePolicy::Block`**: When the buffer is full, the background poller awaits channel capacity. No polled quote is discarded, but quotes arriving while the poller is stalled are skipped rather than queued.
 
 ---
 
@@ -206,12 +206,19 @@ pub struct Rate {
 
 Returned from `copy_rates_chunked_detailed`:
 ```rust
+# use mt5_bridge::{HistoryState, Rate};
 pub struct HistoryResult {
     pub rates: Vec<Rate>,
-    pub complete: bool,
+    pub state: HistoryState,
     pub missing_ranges: Vec<(i64, i64)>,
 }
 ```
+
+- `is_complete(&self) -> bool`: True when `state == HistoryState::Complete`.
+- `is_cancelled(&self) -> bool`: True when the download was cancelled.
+- `is_terminal(&self) -> bool`: True when the download reached a terminal state.
+
+`HistoryState` is one of `Pending`, `Partial`, `Complete`, or `Cancelled`.
 
 ### `Timeframe`
 
@@ -226,6 +233,7 @@ Standard chart intervals: M1, M2, M3, M5, M6, M10, M12, M15, M20, M30, H1, H2, H
 
 Fluent builder for trades:
 ```rust
+# use mt5_bridge::{OrderRequest, OrderType, EA_DEFAULT_MAGIC};
 let req = OrderRequest::buy("EURUSD", 0.1)
     .stop_loss(1.0800)
     .take_profit(1.0950)
@@ -275,6 +283,7 @@ pub struct TradeResult {
 ### `Position`
 
 ```rust
+# use mt5_bridge::OrderType;
 pub struct Position {
     pub ticket: u64,
     pub time: i64,
@@ -297,6 +306,7 @@ pub struct Position {
 ### `WorkingOrder`
 
 ```rust
+# use mt5_bridge::OrderType;
 pub struct WorkingOrder {
     pub ticket: u64,
     pub time_setup: i64,
@@ -317,16 +327,19 @@ pub struct WorkingOrder {
 
 Completed trade execution from MT5 trade history:
 ```rust
+# use mt5_bridge::{DealEntry, OrderType};
 pub struct Deal {
     pub ticket: u64, pub order: u64, pub position_id: u64, pub time: i64,
-    pub deal_type: OrderType, pub entry: i32, pub magic: u64,
+    pub direction: OrderType, pub entry: DealEntry, pub magic: u64,
     pub volume: f64, pub price: f64, pub commission: f64, pub swap: f64,
     pub profit: f64, pub symbol: String, pub comment: String,
 }
 ```
 
-- `is_in(&self) -> bool`: `entry == 0` (position opening/adding).
-- `is_out(&self) -> bool`: `entry == 1` (position closing/reducing).
+`DealEntry` is one of `In`, `Out`, `InOut`, `OutBy`, or `Other`.
+
+- `DealEntry::is_entry(self) -> bool`: True for `In` and `InOut` (position opening/adding).
+- `DealEntry::is_exit(self) -> bool`: True for `Out`, `OutBy`, and other closing entries.
 
 ---
 

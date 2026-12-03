@@ -90,8 +90,10 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 | `Client()` | Connect with empty secret (convenience) |
 | `Client.connect_with_secret(secret: str)` | Class method — connect with pipe secret token |
 | `Client.connect(login, password, server)` | Class method — connect with login/password/server |
+| `Client.connect_with_pipe(pipe_name, secret=None, login=0, password="", server="")` | Class method — connect directly to a named pipe |
+| `client.is_alive()` | Returns `True` if the transport pipe is connected |
+| `client.pipe_name()` | Returns the active named pipe name (or `None`) |
 | `client.shutdown()` | Gracefully disconnect |
-| `client.process_connection_count()` | Returns 0 or 1 (process slot occupancy) |
 
 ### Market Data
 
@@ -221,6 +223,11 @@ async def main():
 
 asyncio.run(main())
 ```
+
+### Concurrent Multi-Terminal Dispatch
+
+- **Sync (`Client` / `TerminalHandle` / `Mt5Manager`):** Blocking Named Pipe I/O methods release the Python GIL (`py.detach`), so `concurrent.futures.ThreadPoolExecutor` calls against separate terminals execute in parallel.
+- **Async (`AsyncClient` / `AsyncTerminalHandle` / `Mt5Manager.*_async`):** Async methods offload blocking Named Pipe I/O onto Tokio's `spawn_blocking` pool and `.await` completion, so `asyncio.gather(...)` dispatches across multiple terminals concurrently without blocking the Python event loop.
 
 ---
 

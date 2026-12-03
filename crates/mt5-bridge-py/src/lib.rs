@@ -30,19 +30,11 @@ use mt5_bridge::{CalendarEvent, Deal, Position, WorkingOrder};
 use std::os::raw::c_int;
 use std::str::FromStr;
 use std::sync::Arc;
-#[cfg(feature = "async")]
-use std::sync::OnceLock;
 
 #[cfg(feature = "async")]
 use tokio::runtime::Runtime;
 #[cfg(feature = "async")]
 use tokio::sync::broadcast;
-
-/// Static storage for the registered Python event callback.
-/// `Py<PyAny>` is `Send` (it's just a raw pointer), so this is safe to access
-/// from the callback thread as long as the GIL is held when dereferencing.
-#[cfg(feature = "async")]
-static EVENT_CALLBACK: OnceLock<std::sync::Mutex<Option<Py<PyAny>>>> = OnceLock::new();
 
 #[pyclass]
 #[derive(Clone)]
@@ -1182,6 +1174,9 @@ pub struct AsyncClient {
     inner: Arc<Mt5Client>,
     runtime: Arc<Runtime>,
     events_tx: broadcast::Sender<PyEvent>,
+    /// Per-client Python callback slot. Keeping this on the client (instead of a
+    /// process-global static) preserves callback isolation across terminals.
+    event_callback: Arc<std::sync::Mutex<Option<Py<PyAny>>>>,
 }
 
 #[cfg(feature = "async")]
@@ -1363,47 +1358,24 @@ impl AsyncClient {
 
     /// Return an async event stream: `async for event in client.events(): ...`.
     /// Yields `PyEvent(event_type, payload)` for each streamed tick/bar/trade
-    /// event delivered by the DLL.
+    /// event delivered by the client's event pump.
     fn events(&self) -> PyResult<PyEventStream> {
         let rx = self.events_tx.subscribe();
         Ok(PyEventStream { rx })
     }
 
     /// Register a Python callable `(event_type: int, payload: bytes) -> None`
-    /// invoked by the DLL whenever a streamed event arrives.
+    /// invoked by this client's event pump whenever a streamed event arrives.
     #[cfg(feature = "async")]
     fn register_event_callback(&self, callback: Py<PyAny>) -> PyResult<c_int> {
-        let slot = EVENT_CALLBACK.get_or_init(|| std::sync::Mutex::new(None));
-        let Ok(mut guard) = slot.lock() else {
+        let Ok(mut guard) = self.event_callback.lock() else {
             return Err(PyRuntimeError::new_err("event callback lock poisoned"));
         };
         *guard = Some(callback);
-
-        extern "C" fn trampoline(event_type: u16, payload: *const u8, payload_len: u32) {
-            let slot = match EVENT_CALLBACK.get() {
-                Some(s) => s,
-                None => return,
-            };
-            let Ok(guard) = slot.lock() else {
-                return;
-            };
-            let Some(cb) = guard.as_ref() else {
-                return;
-            };
-            let payload_slice =
-                unsafe { std::slice::from_raw_parts(payload, payload_len as usize) };
-            let _ = pyo3::Python::try_attach(|py| {
-                let args = (event_type, PyBytes::new(py, payload_slice));
-                let _ = cb.call1(py, args);
-            });
-        }
-
-        self.inner
-            .register_event_callback(trampoline)
-            .map_err(to_py_err)
+        Ok(1)
     }
 
-    /// Poll the DLL for the next available event.
+    /// Poll the client event queue for the next available event.
     ///
     /// Returns `(event_type, payload)` or `None` on timeout.
     #[cfg(feature = "async")]
@@ -1418,13 +1390,13 @@ impl AsyncClient {
         }
     }
 
-    /// Total events dropped by the DLL buffer queue due to overflow.
+    /// Total events dropped by the bounded transport event queue due to overflow.
     #[cfg(feature = "async")]
     fn events_dropped_total(&self) -> PyResult<u64> {
         Ok(self.inner.events_dropped_total())
     }
 
-    /// Total orphaned events currently held by the DLL event queue.
+    /// Total orphaned events currently held by the client event queue.
     #[cfg(feature = "async")]
     fn get_orphan_count(&self) -> PyResult<u64> {
         Ok(self.inner.get_orphan_count())
@@ -1447,6 +1419,12 @@ impl AsyncClient {
 
     fn from_arc(inner: Arc<Mt5Client>, runtime: Arc<Runtime>) -> Self {
         let (events_tx, _) = broadcast::channel(1024);
+        let event_callback: Arc<std::sync::Mutex<Option<Py<PyAny>>>> =
+            Arc::new(std::sync::Mutex::new(None));
+        // The pump only holds a weak reference to the callback slot so the
+        // `Py<PyAny>` is dropped on a Python thread (with the GIL held) when the
+        // `AsyncClient` is released, never on a Tokio worker.
+        let callback_slot = Arc::downgrade(&event_callback);
         let client_arc = Arc::clone(&inner);
         let tx = events_tx.clone();
         runtime.spawn(async move {
@@ -1456,6 +1434,16 @@ impl AsyncClient {
                 if let Ok(Ok(Some((event_type, payload)))) =
                     tokio::task::spawn_blocking(move || inner_poll.poll_event(100)).await
                 {
+                    if let Some(slot) = callback_slot.upgrade() {
+                        if let Ok(guard) = slot.lock() {
+                            if let Some(cb) = guard.as_ref() {
+                                let _ = pyo3::Python::try_attach(|py| {
+                                    let args = (event_type, PyBytes::new(py, &payload));
+                                    let _ = cb.call1(py, args);
+                                });
+                            }
+                        }
+                    }
                     let _ = tx.send(PyEvent::new(event_type, payload));
                 }
                 if !client_arc.is_alive() {
@@ -1467,6 +1455,7 @@ impl AsyncClient {
             inner,
             runtime,
             events_tx,
+            event_callback,
         }
     }
 
@@ -1842,6 +1831,18 @@ impl PyMt5Manager {
         Ok(PyTerminalHandle { inner: handle })
     }
 
+    /// Connect a terminal using a [`TerminalConfig`].
+    ///
+    /// Alias of `connect_with_config`; matches the Rust `Mt5Manager::connect`
+    /// naming.
+    fn connect_config(
+        &self,
+        py: Python<'_>,
+        config: &PyTerminalConfig,
+    ) -> PyResult<PyTerminalHandle> {
+        self.connect_with_config(py, config)
+    }
+
     fn connect_with_config(
         &self,
         py: Python<'_>,
@@ -1904,6 +1905,15 @@ impl PyMt5Manager {
     ) -> PyResult<PyAsyncTerminalHandle> {
         let config = build_terminal_config(id, pipe_name, secret, login, password, server);
         self.connect_config_async_impl(config).await
+    }
+
+    /// Async alias of `connect_with_config_async`; matches the Rust
+    /// `Mt5Manager::connect_async` naming.
+    async fn connect_config_async(
+        &self,
+        config: &PyTerminalConfig,
+    ) -> PyResult<PyAsyncTerminalHandle> {
+        self.connect_with_config_async(config).await
     }
 
     async fn connect_with_config_async(

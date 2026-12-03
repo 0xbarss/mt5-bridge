@@ -326,8 +326,9 @@ def test_sync_trading(client, symbol="EURUSD"):
             check("order_send retcode is int", isinstance(result.retcode, int))
             check("order_send.deal is int", isinstance(result.deal, int))
             check("order_send.order is int", isinstance(result.order, int))
-            ticket = result.order
-            print(f"    order_send(buy): retcode={result.retcode} order={result.order} deal={result.deal}")
+            # Close by position ticket if filled, otherwise by order ticket
+            ticket = result.position if result.position > 0 else result.order
+            print(f"    order_send(buy): retcode={result.retcode} order={result.order} deal={result.deal} position={result.position}")
     except Exception as e:
         check("order_send(buy) works", False, f"raised {e}")
 

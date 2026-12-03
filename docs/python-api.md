@@ -224,10 +224,52 @@ async def main():
 asyncio.run(main())
 ```
 
-### Concurrent Multi-Terminal Dispatch
+### Concurrent Multi-Terminal Dispatch (`Mt5Manager`)
 
 - **Sync (`Client` / `TerminalHandle` / `Mt5Manager`):** Blocking Named Pipe I/O methods release the Python GIL (`py.detach`), so `concurrent.futures.ThreadPoolExecutor` calls against separate terminals execute in parallel.
 - **Async (`AsyncClient` / `AsyncTerminalHandle` / `Mt5Manager.*_async`):** Async methods offload blocking Named Pipe I/O onto Tokio's `spawn_blocking` pool and `.await` completion, so `asyncio.gather(...)` dispatches across multiple terminals concurrently without blocking the Python event loop.
+
+| Method | Returns | Description |
+| :--- | :--- | :--- |
+| `Mt5Manager()` | `Mt5Manager` | Create an empty multi-terminal manager |
+| `mgr.connect(id, pipe_name="mt5bridge", secret=None, login=0, password="", server="")` | `TerminalHandle` | Connect to a terminal synchronously |
+| `mgr.connect_with_config(TerminalConfig(id, pipe_name, secret=None, ...))` | `TerminalHandle` | Connect using a `TerminalConfig` |
+| `await mgr.connect_async(id, pipe_name="mt5bridge", secret=None, ...)` | `AsyncTerminalHandle` | Connect asynchronously (with `async` feature) |
+| `mgr.get(id)` / `mgr.get_async(id)` | `Optional[Handle]` | Look up a connected terminal handle |
+| `mgr.list()` / `mgr.statuses()` | `list[str]` / `list[PyTerminalStatus]` | Connected IDs and live statuses |
+| `mgr.disconnect(id)` / `mgr.disconnect_all()` | `bool` / `int` | Disconnect one or all terminals (also `*_async`) |
+
+```python
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
+import mt5_bridge_py as mb
+
+# Async: concurrent multi-terminal order dispatch via asyncio.gather
+async def trade_both_async():
+    mgr = mb.Mt5Manager()
+    h1, h2 = await asyncio.gather(
+        mgr.connect_async("term1", pipe_name="mt5bridge", secret="test"),
+        mgr.connect_async("term2", pipe_name="mt5bridge_2", secret="test"),
+    )
+    t1, t2 = await asyncio.gather(h1.symbol_tick("EURUSD"), h2.symbol_tick("EURUSD"))
+    r1, r2 = await asyncio.gather(
+        h1.order_send("EURUSD", "buy", 0.01, t1.ask, sl=round(t1.ask - 0.005, 5), comment="t1"),
+        h2.order_send("EURUSD", "buy", 0.01, t2.ask, sl=round(t2.ask - 0.005, 5), comment="t2"),
+    )
+    await asyncio.gather(h1.order_close(r1.order), h2.order_close(r2.order))
+    await mgr.disconnect_all_async()
+
+# Sync: concurrent multi-terminal calls via ThreadPoolExecutor (GIL released)
+def trade_both_sync():
+    mgr = mb.Mt5Manager()
+    h1 = mgr.connect("term1", pipe_name="mt5bridge", secret="test")
+    h2 = mgr.connect("term2", pipe_name="mt5bridge_2", secret="test")
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f1 = pool.submit(h1.account_info)
+        f2 = pool.submit(h2.account_info)
+        print(f1.result(), f2.result())
+    mgr.disconnect_all()
+```
 
 ---
 

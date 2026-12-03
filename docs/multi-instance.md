@@ -30,4 +30,23 @@ manager.disconnect_all()?;
 # }
 ```
 
+And in Python (both `asyncio.gather` and `ThreadPoolExecutor` run concurrently):
+
+```python
+import asyncio
+import mt5_bridge_py as mb
+
+async def main():
+    mgr = mb.Mt5Manager()
+    acct1, acct2 = await asyncio.gather(
+        mgr.connect_async("acct1", pipe_name="mt5bridge_account1", secret="secret1"),
+        mgr.connect_async("acct2", pipe_name="mt5bridge_account2", secret="secret2"),
+    )
+    info1, info2 = await asyncio.gather(acct1.account_info(), acct2.account_info())
+    print(f"Account 1: {info1.balance} {info1.currency}, Account 2: {info2.balance} {info2.currency}")
+    await mgr.disconnect_all_async()
+
+asyncio.run(main())
+```
+
 Each `Mt5Client` and `TerminalHandle` owns an isolated Windows Named Pipe connection and per-instance event bus with no process-global DLL state. `MT5_PIPE_NAME` is read at connect time when using `Mt5Client::connect` or `Mt5Client::connect_with_secret`.

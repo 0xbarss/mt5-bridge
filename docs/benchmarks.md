@@ -123,7 +123,7 @@ Measured in release profile across in-process duplex transport and live Wine Nam
 
 ## 6. Python Bindings & Live Multi-Terminal Dispatch
 
-Measured under Wine Python 3.11.9 (`mt5_bridge_py 0.5.0`) against two live MT5 terminals (`mt5bridge` and `mt5bridge_2`, `secret='test'`):
+Measured under Wine Python 3.11.9 (`mt5_bridge_py 0.6.0`) against two live MT5 terminals (`mt5bridge` and `mt5bridge_2`, `secret='test'`):
 
 | Metric | Value | Notes |
 | :--- | :--- | :--- |
@@ -144,7 +144,7 @@ Measured under Wine Python 3.11.9 (`mt5_bridge_py 0.5.0`) against two live MT5 t
 - **MSRV pinned at 1.81** for CI; `clap` pinned to 4.4.18 (clap_lex 0.6.0) for MSRV compatibility
 - **Transport**: Direct Rust Windows Named Pipe transport (`tokio::net::windows::named_pipe`)
 - **MQL5 EA**: compiled under Wine MetaEditor, 0 errors / 0 warnings
-- **Python**: 3.11.9 under Wine, `mt5_bridge_py 0.5.0`
+- **Python**: 3.11.9 under Wine, `mt5_bridge_py 0.6.0`
 
 ---
 

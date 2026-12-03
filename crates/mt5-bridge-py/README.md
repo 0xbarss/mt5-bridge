@@ -2,6 +2,11 @@
 
 [![PyPI](https://img.shields.io/pypi/v/mt5-bridge-py.svg)](https://pypi.org/project/mt5-bridge-py/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Author](https://img.shields.io/badge/author-0xbarss-purple.svg)](https://github.com/0xbarss)
+[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Wine-lightgrey.svg)]()
+[![Python](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org)
+[![Rust](https://img.shields.io/badge/rust-1.81%2B-orange.svg)](https://www.rust-lang.org)
+[![MetaTrader 5](https://img.shields.io/badge/MetaTrader-5-green.svg)](https://www.metatrader5.com)
 
 Python bindings (PyO3) for **mt5-bridge** — a fast, lightweight, unofficial native API bridge for MetaTrader 5.
 
@@ -11,42 +16,104 @@ Python bindings (PyO3) for **mt5-bridge** — a fast, lightweight, unofficial na
 
 ## Table of Contents
 
-- [Installation](#installation)
-- [Prerequisites](#prerequisites)
-- [Quick Start](#quick-start)
-- **API Reference**
-  - [Data classes](#data-classes)
-  - [Sync Client](#sync-client)
-  - [Async Client](#async-client)
-  - [Multi-Terminal Manager](#multi-terminal-manager)
-- [Examples](#examples)
-- [Building from Source](#building-from-source)
-- [Running the Test Suite](#running-the-test-suite)
-- [License](#license)
+- [Why mt5-bridge-py?](#why-mt5-bridge-py)
+- [Architecture & Design](#architecture--design)
+- [Key Features](#key-features)
+- [Repository Structure](#repository-structure)
+- [Prerequisites & Installation](#prerequisites--installation)
+- [Usage & Code Examples](#usage--code-examples)
+- [API Reference](#api-reference)
+- [Testing & Quality Assurance](#testing--quality-assurance)
+- [Troubleshooting & FAQ](#troubleshooting--faq)
+- [Author & Contributions](#author--contributions)
+- [License & Disclaimer](#license--disclaimer)
 
 ---
 
-## Installation
+## Why mt5-bridge-py?
 
-### From PyPI
+MetaQuotes provides an official Python integration (`MetaTrader5`), but:
 
-```bash
-pip install mt5-bridge-py
+- It is **closed-source** with no public repository.
+- It is **Windows-only** and depends on precompiled C extensions.
+- It offers **no async client**, no multi-terminal manager, and no event streaming model suitable for production bots.
+
+`mt5-bridge-py` solves this by binding the Rust `mt5-bridge` client directly to Python via PyO3:
+
+1. A **synchronous `Client`** for simple scripts and blocking workflows.
+2. An **asynchronous `AsyncClient`** (Tokio-backed) that never blocks the Python asyncio event loop.
+3. A **multi-terminal `Mt5Manager`** for running multiple MT5 terminals/accounts concurrently in one process.
+4. Direct Named Pipe IPC to the MQL5 Expert Advisor — no bridge DLL, no web-sockets, no paid gateway.
+
+---
+
+## Architecture & Design
+
+```text
++---------------------+      Windows Named Pipe      +----------------------+
+|   Python Process    | <==========================> |  mt5_bridge.mq5 EA   |
+|                     |   (\\.\pipe\mt5bridge)       |   (inside MT5)       |
+|                     |                              |                      |
+|  mt5_bridge_py.so   |                              |  OnTick()            |
+|                     |                              |  OnTradeTransaction()|
+|  +---------------+  |                              |  OnBookEvent()       |
+|  |   Client      |  |                              |  Bar close events    |
+|  |   AsyncClient |  |                              |                      |
+|  |   Mt5Manager  |  |                              +----------+-----------+
+|  +---------------+  |                                         |
++---------+-----------+                                         |
+        |                                                       v
+        |                                                 +-----+------+
+        |                                                 |MT5 Terminal|
+        |                                                 |(live data) |
+        +-------------------------------------------------+------------+
 ```
 
-### From source (maturin)
+- **IPC**: Windows Named Pipes (`\\.\pipe\mt5bridge`), implemented over Unix domain sockets under Wine on Linux.
+- **Transport**: PyO3 extension module (`mt5_bridge_py`) calling into Rust `mt5-bridge` over FFI.
+- **Threading**: Blocking pipe I/O runs under `py.detach` so the Python GIL is released during native calls; async methods offload to Tokio's `spawn_blocking`.
+- **Security**: Pipe secret token authentication; pipe name validation; no broker credentials transmitted over IPC when using `connect_with_secret`.
 
-```bash
-# Requires Rust 1.81+ and maturin
-pip install maturin
-maturin develop --release
+---
+
+## Key Features
+
+| Domain | Capability |
+|--------|------------|
+| **Connection** | Sync `Client`, async `AsyncClient`, multi-terminal `Mt5Manager`; secret-token or login/password/server auth |
+| **Market Data** | `account_info`, `symbol_info`, `symbol_tick`, `copy_bars`, `ping`, `stats`, symbol page/total |
+| **History & Calendar** | `positions`, `pending_orders`, `deals`, `calendar_events`, `calendar_countries` |
+| **Trading** | `order_send` (market/pending), `order_close`, `order_close_with_magic`, `order_modify`, `order_modify_with_magic` |
+| **Subscriptions** | `subscribe_ticks`, `subscribe_trade`, `subscribe_book`, `subscribe_bars` and unsubscribe counterparts |
+| **Event Streaming** | `register_event_callback`, `poll_event`, `events_dropped_total`, `get_orphan_count`, `async for event in client.events()` |
+| **Data Classes** | `PyAccountInfo`, `PySymbolInfo`, `PyTick`, `PyBar`, `PyTradeResult`, `PyPosition`, `PyWorkingOrder`, `PyDeal`, `PyCalendarEvent`, `PyPingResult`, `PyBridgeStats`, `PyEvent` |
+| **Platforms** | Windows natively; Linux via Wine (Named Pipes over Unix domain sockets) |
+
+---
+
+## Repository Structure
+
+```
+crates/mt5-bridge-py/
+├── Cargo.toml              # Rust package manifest (PyO3 cdylib)
+├── pyproject.toml          # Python project metadata (maturin build)
+├── README.md               # This file
+├── LICENSE                 # MIT License
+├── src/
+│   └── lib.rs              # PyO3 bindings: Client, AsyncClient, Mt5Manager, data classes
+└── tests/
+    ├── test_all_features.py   # Sync client end-to-end suite (live MT5)
+    ├── test_async_only.py     # Async client suite (live MT5)
+    └── test_import.py         # Module import smoke test
 ```
 
 ---
 
-## Prerequisites
+## Prerequisites & Installation
 
-1. **MetaTrader 5 terminal** running (Windows natively, or under Wine on Linux).
+### Prerequisites
+
+1. **MetaTrader 5 Terminal** running (Windows natively, or under Wine on Linux).
 2. The **`mt5_bridge.mq5` Expert Advisor** compiled and attached to a chart in MT5:
    - Copy `mql5/Experts/mt5_bridge.mq5` to MT5's `MQL5/Experts/` folder.
    - Compile in MetaEditor (F7) — expect `0 errors, 0 warnings`.
@@ -58,9 +125,44 @@ maturin develop --release
 
 > **Linux/Wine:** Wine implements Windows Named Pipes through Unix domain sockets (`\\.\pipe\mt5bridge`), so the Python client runs natively under Wine Python against the Wine MT5 terminal.
 
+### Installation
+
+#### From PyPI
+
+```bash
+pip install mt5-bridge-py
+```
+
+#### From source (maturin)
+
+```bash
+# Requires Rust 1.81+ and maturin
+pip install maturin
+maturin develop --release
+```
+
+#### From source (cross-compile for Wine on Linux)
+
+```bash
+cd crates/mt5-bridge-py
+
+# Build the Windows cdylib for Wine Python
+PYO3_CROSS_PYTHON_VERSION=3.14 \
+PYO3_CROSS_PYTHON_IMPLEMENTATION=CPython \
+cargo build --release --target x86_64-pc-windows-gnu --features async
+
+# Install the .pyd into your Wine Python
+cp target/x86_64-pc-windows-gnu/release/mt5_bridge_py.dll \
+   ~/.wine/drive_c/Python314/mt5_bridge_py.pyd
+```
+
+Or use `maturin` with a native Windows Python interpreter.
+
 ---
 
-## Quick Start
+## Usage & Code Examples
+
+### Quick Start
 
 ```python
 import mt5_bridge_py as mb
@@ -86,46 +188,9 @@ print(f"Fetched {len(bars)} bars")
 client.shutdown()
 ```
 
----
+### Sync Client
 
-## Data classes
-
-All data classes are constructible directly and also returned by the client.
-
-| Class | Key fields |
-|-------|------------|
-| `PyAccountInfo` | `balance`, `equity`, `margin`, `free_margin`, `leverage`, `currency` |
-| `PySymbolInfo` | `symbol`, `point`, `tick_value`, `tick_size`, `lot_step`, `min_lot`, `max_lot`, `spread`, `digits`, `bid`, `ask` |
-| `PyTick` | `symbol`, `time_msc`, `time`, `bid`, `ask`, `last`, `volume`, `flags`, `event_seq` |
-| `PyBar` | `time`, `open`, `high`, `low`, `close`, `volume` |
-| `PyPingResult` | `server_time_secs`, `protocol`, `monotonic_microseconds`, `rtt_us` |
-| `PyBridgeStats` | `uptime_secs`, `requests_total`, `tick_drops`, `trade_drops`, `book_drops`, `bar_drops`, `tick_queue_depth`, `trade_queue_depth`, `last_error`, `protocol`, `latency_p50_us`, `latency_p95_us`, `latency_p99_us` |
-| `PyTradeResult` | `retcode`, `deal`, `order`, `position`, `volume`, `price` |
-| `PyPosition` | `ticket`, `time`, `position_type`, `magic`, `volume`, `price_open`, `stop_loss`, `take_profit`, `price_current`, `profit`, `swap`, `symbol`, `comment` |
-| `PyWorkingOrder` | `ticket`, `time_setup`, `order_type`, `magic`, `volume_initial`, `volume_current`, `price_open`, `stop_loss`, `take_profit`, `price_current`, `symbol`, `comment` |
-| `PyDeal` | `ticket`, `order`, `position_id`, `time`, `direction`, `entry`, `magic`, `volume`, `price`, `commission`, `swap`, `profit`, `symbol`, `comment` |
-| `PyCalendarEvent` | `id`, `time`, `country`, `currency`, `importance`, `title`, `actual`, `forecast`, `previous` |
-| `PyEvent` | `event_type`, `payload` |
-
-### Helper methods
-
-- `PyAccountInfo.profit()` → `equity - balance`
-- `PyAccountInfo.margin_level()` → `(equity / margin) * 100` or `None` if no margin
-- `PyTick.spread()` → `ask - bid`
-- `PyTick.mid()` → `(ask + bid) / 2`
-- `PyBar.mid()` → `(high + low) / 2`
-- `PyBar.typical_price()` → `(high + low + close) / 3`
-- `PyBar.range()` → `high - low`
-- `PyBar.is_bullish()` → `close > open`
-- `PyTradeResult.is_success()` / `.is_filled()` / `.is_placed()` → `bool`
-- `PyTradeResult.description()` → human-readable retcode string
-- `PyCalendarEvent.is_released()` → `True` if `actual` is set
-
----
-
-## Sync Client
-
-### Connection
+**Connection**
 
 ```python
 client = mb.Client.connect_with_secret("test")
@@ -139,7 +204,7 @@ client = mb.Client.connect_with_pipe("mt5bridge", secret="test")
 | `client.pipe_name()` | The named pipe name in use |
 | `client.shutdown()` | Disconnect from MT5 |
 
-### Market data
+**Market data**
 
 ```python
 ping = client.ping()                    # PyPingResult
@@ -152,7 +217,7 @@ total = client.symbols_total()          # int
 page = client.symbols_page(0, 100)      # list[PySymbolInfo]
 ```
 
-### History & calendar
+**History & calendar**
 
 ```python
 positions = client.positions()          # list[PyPosition]
@@ -162,14 +227,14 @@ events = client.calendar_events(from_ts, to_ts)  # list[PyCalendarEvent]
 countries = client.calendar_countries() # list[str]
 ```
 
-### Symbol selection
+**Symbol selection**
 
 ```python
 client.symbol_select("EURUSD", True)   # add to Market Watch
 client.symbol_select("EURUSD", False)  # remove from Market Watch
 ```
 
-### Trading
+**Trading**
 
 Order types: `"buy"`, `"sell"`, `"buy_limit"`, `"sell_limit"`, `"buy_stop"`, `"sell_stop"`
 
@@ -201,7 +266,7 @@ client.order_modify_with_magic(ticket, magic=20240101, sl_level="set:1.07800", t
 
 > **Note:** The EA requires a stop loss on every order (`stop_loss > 0`). Sending `sl=0.0` raises an error.
 
-### Subscriptions (async feature; available on sync `Client` too)
+**Subscriptions** (available on sync `Client` too)
 
 ```python
 ok = client.subscribe_ticks("EURUSD")      # True
@@ -215,9 +280,7 @@ client.unsubscribe_book("EURUSD")
 client.unsubscribe_bars("EURUSD", "M5")
 ```
 
----
-
-## Async Client
+### Async Client
 
 `AsyncClient` wraps every blocking call in Tokio `spawn_blocking`, so it never blocks the Python asyncio event loop. The underlying pipe is still serialized (one request at a time).
 
@@ -254,7 +317,7 @@ asyncio.run(main())
 | `await client.order_close(ticket)` | `client.order_close(ticket)` |
 | `await client.shutdown()` | `client.shutdown()` |
 
-### Event system
+**Event system**
 
 ```python
 async def main():
@@ -277,11 +340,11 @@ async def main():
     print("orphans:", client.get_orphan_count())
 
     await client.shutdown()
+
+asyncio.run(main())
 ```
 
----
-
-## Multi-Terminal Manager
+### Multi-Terminal Manager
 
 Manage multiple MT5 terminals/accounts concurrently in the same process. Each terminal owns an independent named-pipe connection.
 
@@ -316,7 +379,7 @@ direct.shutdown()
 | `mgr.disconnect(id)` | Disconnect one terminal → `bool` |
 | `mgr.disconnect_all()` | Disconnect all → `int` count |
 
-### Async manager
+**Async manager**
 
 ```python
 async def main():
@@ -330,16 +393,140 @@ async def main():
     # Async direct client
     ac = mb.AsyncClient.connect_with_pipe("mt5bridge", secret="test")
     await ac.shutdown()
+
+asyncio.run(main())
 ```
 
 ---
 
-## Examples
+## API Reference
 
-The full end-to-end test suite lives in `tests/`:
+### Data Classes
+
+All data classes are constructible directly and also returned by the client.
+
+| Class | Constructor | Key Fields |
+|-------|-------------|------------|
+| `PyAccountInfo` | `PyAccountInfo(balance, equity, margin, free_margin, leverage, currency)` | `balance`, `equity`, `margin`, `free_margin`, `leverage`, `currency` |
+| `PySymbolInfo` | `PySymbolInfo()` | `symbol`, `point`, `tick_value`, `tick_size`, `lot_step`, `min_lot`, `max_lot`, `spread`, `digits`, `bid`, `ask` |
+| `PyTick` | `PyTick()` | `symbol`, `time_msc`, `time`, `bid`, `ask`, `last`, `volume`, `flags`, `event_seq` |
+| `PyBar` | `PyBar(time, open, high, low, close, volume)` | `time`, `open`, `high`, `low`, `close`, `volume` |
+| `PyPingResult` | `PyPingResult(server_time_secs, protocol, monotonic_microseconds, rtt_us)` | `server_time_secs`, `protocol`, `monotonic_microseconds`, `rtt_us` |
+| `PyBridgeStats` | `PyBridgeStats()` | `uptime_secs`, `requests_total`, `tick_drops`, `trade_drops`, `book_drops`, `bar_drops`, `tick_queue_depth`, `trade_queue_depth`, `last_error`, `protocol`, `latency_p50_us`, `latency_p95_us`, `latency_p99_us` |
+| `PyTradeResult` | `PyTradeResult(retcode, deal, order, position, volume, price)` | `retcode`, `deal`, `order`, `position`, `volume`, `price` |
+| `PyPosition` | `PyPosition()` | `ticket`, `time`, `position_type`, `magic`, `volume`, `price_open`, `stop_loss`, `take_profit`, `price_current`, `profit`, `swap`, `symbol`, `comment` |
+| `PyWorkingOrder` | `PyWorkingOrder()` | `ticket`, `time_setup`, `order_type`, `magic`, `volume_initial`, `volume_current`, `price_open`, `stop_loss`, `take_profit`, `price_current`, `symbol`, `comment` |
+| `PyDeal` | `PyDeal()` | `ticket`, `order`, `position_id`, `time`, `direction`, `entry`, `magic`, `volume`, `price`, `commission`, `swap`, `profit`, `symbol`, `comment` |
+| `PyCalendarEvent` | `PyCalendarEvent()` | `id`, `time`, `country`, `currency`, `importance`, `title`, `actual`, `forecast`, `previous` |
+| `PyEvent` | `PyEvent(event_type, payload)` | `event_type` (u16), `payload` (bytes) |
+
+**Data class methods**
+
+- `PyAccountInfo.profit()` → float (`equity - balance`)
+- `PyAccountInfo.margin_level()` → Optional[float] (`(equity / margin) * 100` or `None` if no margin)
+- `PyTick.spread()` → float (`ask - bid`)
+- `PyTick.mid()` → float (`(ask + bid) / 2`)
+- `PyBar.mid()` → float (`(high + low) / 2`)
+- `PyBar.typical_price()` → float (`(high + low + close) / 3`)
+- `PyBar.range()` → float (`high - low`)
+- `PyBar.is_bullish()` → bool (`close > open`)
+- `PyTradeResult.is_success()` → bool
+- `PyTradeResult.is_filled()` → bool
+- `PyTradeResult.is_placed()` → bool
+- `PyTradeResult.description()` → str (human-readable retcode string)
+- `PyCalendarEvent.is_released()` → bool (`True` if `actual` is set)
+- `PyEvent.__repr__` → str
+
+### Sync Client
+
+| Method | Returns | Description |
+|--------|---------|-------------|
+| `Client.connect_with_secret(secret)` | `Client` | Class method — connect with pipe secret token |
+| `Client.connect(login, password, server)` | `Client` | Class method — connect with login/password/server |
+| `Client.connect_with_pipe(pipe_name, secret=None, login=0, password="", server="")` | `Client` | Class method — connect directly to a named pipe |
+| `client.is_alive()` | bool | True if the transport pipe is connected |
+| `client.pipe_name()` | Optional[str] | The named pipe name in use |
+| `client.shutdown()` | None | Gracefully disconnect |
+| `client.ping()` | `PyPingResult` | Server time, protocol, RTT |
+| `client.stats()` | `PyBridgeStats` | Bridge uptime, requests, drops, latency |
+| `client.account_info()` | `PyAccountInfo` | Balance, equity, margin |
+| `client.symbol_info(symbol)` | `PySymbolInfo` | Contract specs |
+| `client.symbol_tick(symbol)` | `PyTick` | Latest quote |
+| `client.symbols_total()` | int | Total symbols |
+| `client.symbols_page(page, page_size)` | list[PySymbolInfo] | Paged symbol list |
+| `client.copy_bars(symbol, timeframe, from, to)` | list[PyBar] | OHLCV bars |
+| `client.positions()` | list[PyPosition] | Open positions |
+| `client.pending_orders()` | list[PyWorkingOrder] | Working pending orders |
+| `client.deals(from, to)` | list[PyDeal] | Deal history in time range |
+| `client.calendar_events(from, to)` | list[PyCalendarEvent] | Economic calendar events |
+| `client.calendar_countries()` | list[str] | Calendar countries |
+| `client.symbol_select(symbol, enable)` | None | Select/deselect symbol in Market Watch |
+| `client.order_send(symbol, order_type, volume, price, sl=0.0, tp=0.0, comment="", deviation=None, expiration=None, magic=None)` | `PyTradeResult` | Market or pending order |
+| `client.order_close(ticket)` | `PyTradeResult` | Close position / cancel pending order |
+| `client.order_close_with_magic(ticket, magic)` | `PyTradeResult` | Close with magic-number ownership check |
+| `client.order_modify(ticket, sl_mode, sl, tp_mode, tp)` | `PyTradeResult` | Modify SL/TP (modes: keep, clear, set) |
+| `client.order_modify_with_magic(ticket, magic, sl_level, tp_level)` | `PyTradeResult` | Modify with magic check (keep, clear, set:<price>) |
+| `client.subscribe_ticks(symbol)` | bool | Subscribe to push ticks |
+| `client.unsubscribe_ticks(symbol)` | None | Unsubscribe ticks |
+| `client.subscribe_trade()` | bool | Subscribe to trade transactions |
+| `client.unsubscribe_trade()` | None | Unsubscribe trades |
+| `client.subscribe_book(symbol)` | bool | Subscribe to Level II depth |
+| `client.unsubscribe_book(symbol)` | None | Unsubscribe book |
+| `client.subscribe_bars(symbol, timeframe)` | bool | Subscribe to closed-bar push |
+| `client.unsubscribe_bars(symbol, timeframe)` | None | Unsubscribe bars |
+
+### Async Client
+
+| Method | Returns | Description |
+|--------|---------|-------------|
+| `AsyncClient.connect_with_secret(secret)` | `AsyncClient` | Class method — connect with pipe secret |
+| `AsyncClient.connect_with_pipe(pipe_name, secret=None, login=0, password="", server="")` | `AsyncClient` | Class method — connect directly to a named pipe |
+| `await client.account_info()` | `PyAccountInfo` | Account info |
+| `await client.symbol_info(symbol)` | `PySymbolInfo` | Contract specs |
+| `await client.symbol_tick(symbol)` | `PyTick` | Latest quote |
+| `await client.copy_bars(symbol, timeframe, from, to)` | list[PyBar] | OHLCV bars |
+| `await client.ping()` | `PyPingResult` | Server time, RTT |
+| `await client.stats()` | `PyBridgeStats` | Bridge stats |
+| `await client.order_send(...)` | `PyTradeResult` | Place order (same params as sync) |
+| `await client.order_close(ticket)` | `PyTradeResult` | Close position |
+| `await client.shutdown()` | None | Disconnect |
+| `client.register_event_callback(cb)` | int | Register Python callable `(event_type, payload) -> None` |
+| `client.poll_event(timeout_ms)` | Optional[PyEvent] | Poll for next event; None on timeout |
+| `client.events_dropped_total()` | int | Client event queue dropped-event count |
+| `client.get_orphan_count()` | int | Orphaned events held in the client queue |
+| `async for event in client.events():` | `PyEvent` | Async event stream yielding PyEvent |
+
+### Multi-Terminal Manager
+
+| Method | Returns | Description |
+|--------|---------|-------------|
+| `Mt5Manager()` | `Mt5Manager` | Create an empty multi-terminal manager |
+| `mgr.connect(id, pipe_name="mt5bridge", secret=None, login=0, password="", server="")` | `TerminalHandle` | Connect to a terminal synchronously |
+| `mgr.connect_with_config(TerminalConfig(id, pipe_name, secret=None, ...))` | `TerminalHandle` | Connect using a `TerminalConfig` |
+| `await mgr.connect_async(id, pipe_name="mt5bridge", secret=None, ...)` | `AsyncTerminalHandle` | Connect asynchronously (async feature) |
+| `await mgr.connect_with_config_async(TerminalConfig(...))` | `AsyncTerminalHandle` | Async `TerminalConfig` connect |
+| `mgr.get(id)` / `mgr.get_async(id)` | Optional[Handle] | Look up a connected terminal handle |
+| `mgr.list()` | list[str] | Connected terminal ids |
+| `mgr.statuses()` | list[TerminalStatus] | Live terminal statuses |
+| `mgr.disconnect(id)` / `mgr.disconnect_all()` | bool / int | Disconnect one or all terminals |
+| `mgr.disconnect_async(id)` / `mgr.disconnect_all_async()` | bool / int | Async disconnect one or all terminals |
+| `len(mgr)` / `mgr.is_empty()` | int / bool | Connection count / empty check |
+
+### TerminalConfig
+
+`TerminalConfig(id, pipe_name="mt5bridge", secret=None, login=0, password="", server="")`
+
+Fields: `id`, `pipe_name`, `secret`, `login`, `password`, `server`.
+
+---
+
+## Testing & Quality Assurance
+
+A comprehensive Python test suite is committed at `crates/mt5-bridge-py/tests/`:
 
 - `test_all_features.py` — sync client: all data classes, connection, market data, history, subscriptions, trading, multi-terminal manager
 - `test_async_only.py` — async client: connection, market data, trading, event system, async manager
+- `test_import.py` — module import smoke test
 
 Run under Wine Python against live MT5:
 
@@ -347,33 +534,63 @@ Run under Wine Python against live MT5:
 # From crates/mt5-bridge-py/
 cp tests/test_all_features.py ~/.wine/drive_c/Python314/
 wine ~/.wine/drive_c/Python314/python.exe test_all_features.py
+
+# Async-only test suite
+wine ~/.wine/drive_c/Python314/python.exe test_async_only.py
 ```
 
 Expected output: all checks `PASS`.
 
----
+### Rust-side quality gates
 
-## Building from Source
+The parent `mt5-bridge` crate enforces:
 
-```bash
-cd crates/mt5-bridge-py
-
-# Build the Windows cdylib for Wine
-PYO3_CROSS_PYTHON_VERSION=3.14 \
-PYO3_CROSS_PYTHON_IMPLEMENTATION=CPython \
-cargo build --release --target x86_64-pc-windows-gnu --features async
-
-# Install the .pyd into your Wine Python
-cp target/x86_64-pc-windows-gnu/release/mt5_bridge_py.dll \
-   ~/.wine/drive_c/Python314/mt5_bridge_py.pyd
-```
-
-Or use `maturin` with a native Windows Python interpreter.
+- `cargo fmt --check`
+- `cargo clippy --all-targets --all-features -- -D warnings`
+- `cargo test --all-features`
+- `cargo doc --all-features --no-deps`
 
 ---
 
-## License
+## Troubleshooting & FAQ
 
-MIT. See [LICENSE](../LICENSE).
+**1. `ImportError: DLL load failed` when importing `mt5_bridge_py`**
 
-> **Disclaimer:** This is an unofficial open-source project and is not affiliated with MetaQuotes Ltd. or MetaTrader 5. Trading carries risk — always test on a Demo account before running live strategies.
+- Cause: The `.pyd` was built for a different Python version than your Wine Python.
+- Fix: Rebuild with `PYO3_CROSS_PYTHON_VERSION` matching your Wine Python (e.g. `3.14`) and copy the new `.pyd` into the Wine Python directory.
+
+**2. `InitFailed` / pipe not found**
+
+- Cause: MT5 is not running, the EA is not attached to a chart, or `InpPipeSecret` does not match the secret passed from Python.
+- Fix: Confirm MT5 shows `MT5Bridge: pipe server ready — waiting for Rust client` in the Experts tab, and that the secret matches.
+
+**3. `AlreadyConnected`**
+
+- Cause: Another client already holds the named pipe.
+- Fix: Shut down the existing client before connecting a new one, or use `Mt5Manager` / `connect_with_pipe` with a distinct pipe name for multiple terminals.
+
+**4. Order rejected: "a stop loss is required for every order"**
+
+- Cause: The EA requires `sl > 0` on every order.
+- Fix: Always supply a positive stop loss in `order_send`.
+
+**5. Connection hangs under Wine**
+
+- Cause: Wine Named Pipe implementation over Unix domain sockets can be slow on first connect.
+- Fix: Allow up to 30 seconds for the handshake; verify the EA is running and the pipe name matches.
+
+---
+
+## Author & Contributions
+
+Created and maintained by [**0xbarss**](https://github.com/0xbarss).
+
+Contributions, bug reports, and feature suggestions are welcome! Please check out [**CONTRIBUTING.md**](../CONTRIBUTING.md) for development guidelines, testing instructions, and commit conventions before submitting pull requests. Feel free to open an issue or pull request at [**github.com/0xbarss/mt5-bridge**](https://github.com/0xbarss/mt5-bridge).
+
+---
+
+## License & Disclaimer
+
+This project is licensed under the **[MIT License](../LICENSE)**.
+
+> **Disclaimer**: This is an **unofficial** open-source project and is not affiliated, associated, authorized, endorsed by, or in any way officially connected with MetaQuotes Ltd. or MetaTrader 5. Trading foreign exchange, CFDs, and cryptocurrencies carries a high level of risk. Always test your code on a Demo account before running live strategies.

@@ -828,16 +828,21 @@ struct Client {
 #[pymethods]
 impl Client {
     #[new]
-    fn new() -> PyResult<Self> {
-        let client = Mt5Client::connect_with_secret("").map_err(to_py_err)?;
+    fn new(py: Python<'_>) -> PyResult<Self> {
+        let client = py
+            .detach(|| Mt5Client::connect_with_secret(""))
+            .map_err(to_py_err)?;
         Ok(Client {
             inner: Arc::new(client),
         })
     }
 
     #[classmethod]
-    fn connect_with_secret(_cls: &Bound<'_, PyType>, secret: &str) -> PyResult<Self> {
-        let client = Mt5Client::connect_with_secret(secret).map_err(to_py_err)?;
+    fn connect_with_secret(cls: &Bound<'_, PyType>, secret: &str) -> PyResult<Self> {
+        let client = cls
+            .py()
+            .detach(|| Mt5Client::connect_with_secret(secret))
+            .map_err(to_py_err)?;
         Ok(Client {
             inner: Arc::new(client),
         })
@@ -845,12 +850,15 @@ impl Client {
 
     #[classmethod]
     fn connect(
-        _cls: &Bound<'_, PyType>,
+        cls: &Bound<'_, PyType>,
         login: i64,
         password: &str,
         server: &str,
     ) -> PyResult<Self> {
-        let client = Mt5Client::connect(login, password, server).map_err(to_py_err)?;
+        let client = cls
+            .py()
+            .detach(|| Mt5Client::connect(login, password, server))
+            .map_err(to_py_err)?;
         Ok(Client {
             inner: Arc::new(client),
         })
@@ -859,7 +867,7 @@ impl Client {
     #[classmethod]
     #[pyo3(signature = (pipe_name, secret=None, login=0, password="", server=""))]
     fn connect_with_pipe(
-        _cls: &Bound<'_, PyType>,
+        cls: &Bound<'_, PyType>,
         pipe_name: &str,
         secret: Option<&str>,
         login: i64,
@@ -867,7 +875,9 @@ impl Client {
         server: &str,
     ) -> PyResult<Self> {
         let effective_password = secret.unwrap_or(password);
-        let client = connect_direct_pipe(pipe_name, login, effective_password, server)?;
+        let client = cls
+            .py()
+            .detach(|| connect_direct_pipe(pipe_name, login, effective_password, server))?;
         Ok(Client {
             inner: Arc::new(client),
         })
@@ -881,22 +891,27 @@ impl Client {
         self.inner.pipe_name().map(str::to_string)
     }
 
-    fn shutdown(&mut self) -> PyResult<()> {
-        self.inner.shutdown().map_err(to_py_err)
+    fn shutdown(&mut self, py: Python<'_>) -> PyResult<()> {
+        let inner = &self.inner;
+        py.detach(|| inner.shutdown()).map_err(to_py_err)
     }
 
     fn account_info<'py>(&self, py: Python<'py>) -> PyResult<Py<PyAccountInfo>> {
-        let info = self.inner.account_info().map_err(to_py_err)?;
+        let info = py.detach(|| self.inner.account_info()).map_err(to_py_err)?;
         Ok(PyAccountInfo::from(info).into_pyobject(py)?.unbind())
     }
 
     fn symbol_info<'py>(&self, py: Python<'py>, symbol: &str) -> PyResult<Py<PySymbolInfo>> {
-        let info = self.inner.symbol_info(symbol).map_err(to_py_err)?;
+        let info = py
+            .detach(|| self.inner.symbol_info(symbol))
+            .map_err(to_py_err)?;
         Ok(PySymbolInfo::from(info).into_pyobject(py)?.unbind())
     }
 
     fn symbol_tick<'py>(&self, py: Python<'py>, symbol: &str) -> PyResult<Py<PyTick>> {
-        let tick = self.inner.symbol_tick(symbol).map_err(to_py_err)?;
+        let tick = py
+            .detach(|| self.inner.symbol_tick(symbol))
+            .map_err(to_py_err)?;
         Ok(PyTick::from(tick).into_pyobject(py)?.unbind())
     }
 
@@ -909,9 +924,8 @@ impl Client {
         to: i64,
     ) -> PyResult<Py<PyAny>> {
         let tf = Timeframe::from_str(timeframe).map_err(PyValueError::new_err)?;
-        let bars = self
-            .inner
-            .copy_bars(symbol, tf, from, to)
+        let bars = py
+            .detach(|| self.inner.copy_bars(symbol, tf, from, to))
             .map_err(to_py_err)?;
         let py_list = PyList::empty(py);
         for b in bars {
@@ -921,12 +935,12 @@ impl Client {
     }
 
     fn ping<'py>(&self, py: Python<'py>) -> PyResult<Py<PyPingResult>> {
-        let result = self.inner.ping().map_err(to_py_err)?;
+        let result = py.detach(|| self.inner.ping()).map_err(to_py_err)?;
         Ok(PyPingResult::from(result).into_pyobject(py)?.unbind())
     }
 
     fn stats<'py>(&self, py: Python<'py>) -> PyResult<Py<PyBridgeStats>> {
-        let stats = self.inner.stats().map_err(to_py_err)?;
+        let stats = py.detach(|| self.inner.stats()).map_err(to_py_err)?;
         Ok(PyBridgeStats::from(stats).into_pyobject(py)?.unbind())
     }
 
@@ -972,12 +986,16 @@ impl Client {
             magic,
             client_order_id: None,
         };
-        let result = self.inner.order_send(&req).map_err(to_py_err)?;
+        let result = py
+            .detach(|| self.inner.order_send(&req))
+            .map_err(to_py_err)?;
         Ok(PyTradeResult::from(result).into_pyobject(py)?.unbind())
     }
 
     fn order_close<'py>(&self, py: Python<'py>, ticket: u64) -> PyResult<Py<PyTradeResult>> {
-        let result = self.inner.order_close(ticket).map_err(to_py_err)?;
+        let result = py
+            .detach(|| self.inner.order_close(ticket))
+            .map_err(to_py_err)?;
         Ok(PyTradeResult::from(result).into_pyobject(py)?.unbind())
     }
 
@@ -987,9 +1005,8 @@ impl Client {
         ticket: u64,
         magic: u64,
     ) -> PyResult<Py<PyTradeResult>> {
-        let result = self
-            .inner
-            .order_close_with_magic(ticket, magic)
+        let result = py
+            .detach(|| self.inner.order_close_with_magic(ticket, magic))
             .map_err(to_py_err)?;
         Ok(PyTradeResult::from(result).into_pyobject(py)?.unbind())
     }
@@ -1005,9 +1022,8 @@ impl Client {
     ) -> PyResult<Py<PyTradeResult>> {
         let stop_loss = parse_level(sl_mode, sl)?;
         let take_profit = parse_level(tp_mode, tp)?;
-        let result = self
-            .inner
-            .order_modify(ticket, stop_loss, take_profit)
+        let result = py
+            .detach(|| self.inner.order_modify(ticket, stop_loss, take_profit))
             .map_err(to_py_err)?;
         Ok(PyTradeResult::from(result).into_pyobject(py)?.unbind())
     }
@@ -1022,15 +1038,17 @@ impl Client {
     ) -> PyResult<Py<PyTradeResult>> {
         let stop_loss = parse_level_str(sl_level)?;
         let take_profit = parse_level_str(tp_level)?;
-        let result = self
-            .inner
-            .order_modify_with_magic(ticket, magic, stop_loss, take_profit)
+        let result = py
+            .detach(|| {
+                self.inner
+                    .order_modify_with_magic(ticket, magic, stop_loss, take_profit)
+            })
             .map_err(to_py_err)?;
         Ok(PyTradeResult::from(result).into_pyobject(py)?.unbind())
     }
 
     fn positions<'py>(&self, py: Python<'py>) -> PyResult<Py<PyAny>> {
-        let list = self.inner.positions().map_err(to_py_err)?;
+        let list = py.detach(|| self.inner.positions()).map_err(to_py_err)?;
         let py_list = PyList::empty(py);
         for p in list {
             py_list.append(PyPosition::from(p))?;
@@ -1039,7 +1057,9 @@ impl Client {
     }
 
     fn pending_orders<'py>(&self, py: Python<'py>) -> PyResult<Py<PyAny>> {
-        let list = self.inner.pending_orders().map_err(to_py_err)?;
+        let list = py
+            .detach(|| self.inner.pending_orders())
+            .map_err(to_py_err)?;
         let py_list = PyList::empty(py);
         for w in list {
             py_list.append(PyWorkingOrder::from(w))?;
@@ -1048,7 +1068,9 @@ impl Client {
     }
 
     fn deals<'py>(&self, py: Python<'py>, from: i64, to: i64) -> PyResult<Py<PyAny>> {
-        let list = self.inner.deals(from, to).map_err(to_py_err)?;
+        let list = py
+            .detach(|| self.inner.deals(from, to))
+            .map_err(to_py_err)?;
         let py_list = PyList::empty(py);
         for d in list {
             py_list.append(PyDeal::from(d))?;
@@ -1056,14 +1078,13 @@ impl Client {
         Ok(py_list.into_any().unbind())
     }
 
-    fn symbols_total(&self) -> PyResult<u32> {
-        self.inner.symbols_total().map_err(to_py_err)
+    fn symbols_total(&self, py: Python<'_>) -> PyResult<u32> {
+        py.detach(|| self.inner.symbols_total()).map_err(to_py_err)
     }
 
     fn symbols_page<'py>(&self, py: Python<'py>, page: u32, page_size: u32) -> PyResult<Py<PyAny>> {
-        let list = self
-            .inner
-            .symbols_page(page, page_size)
+        let list = py
+            .detach(|| self.inner.symbols_page(page, page_size))
             .map_err(to_py_err)?;
         let py_list = PyList::empty(py);
         for s in list {
@@ -1072,12 +1093,15 @@ impl Client {
         Ok(py_list.into_any().unbind())
     }
 
-    fn symbol_select(&self, symbol: &str, enable: bool) -> PyResult<()> {
-        self.inner.symbol_select(symbol, enable).map_err(to_py_err)
+    fn symbol_select(&self, py: Python<'_>, symbol: &str, enable: bool) -> PyResult<()> {
+        py.detach(|| self.inner.symbol_select(symbol, enable))
+            .map_err(to_py_err)
     }
 
     fn calendar_events<'py>(&self, py: Python<'py>, from: u64, to: u64) -> PyResult<Py<PyAny>> {
-        let list = self.inner.calendar_events(from, to).map_err(to_py_err)?;
+        let list = py
+            .detach(|| self.inner.calendar_events(from, to))
+            .map_err(to_py_err)?;
         let py_list = PyList::empty(py);
         for c in list {
             py_list.append(PyCalendarEvent::from(c))?;
@@ -1086,7 +1110,9 @@ impl Client {
     }
 
     fn calendar_countries<'py>(&self, py: Python<'py>) -> PyResult<Py<PyAny>> {
-        let list = self.inner.calendar_countries().map_err(to_py_err)?;
+        let list = py
+            .detach(|| self.inner.calendar_countries())
+            .map_err(to_py_err)?;
         let py_list = PyList::empty(py);
         for c in list {
             py_list.append(c.as_str())?;
@@ -1095,49 +1121,57 @@ impl Client {
     }
 
     #[cfg(feature = "async")]
-    fn subscribe_ticks(&self, symbol: &str) -> PyResult<bool> {
-        self.inner.subscribe_ticks(symbol).map_err(to_py_err)?;
+    fn subscribe_ticks(&self, py: Python<'_>, symbol: &str) -> PyResult<bool> {
+        py.detach(|| self.inner.subscribe_ticks(symbol))
+            .map_err(to_py_err)?;
         Ok(true)
     }
 
     #[cfg(feature = "async")]
-    fn unsubscribe_ticks(&self, symbol: &str) -> PyResult<()> {
-        self.inner.unsubscribe_ticks(symbol).map_err(to_py_err)
+    fn unsubscribe_ticks(&self, py: Python<'_>, symbol: &str) -> PyResult<()> {
+        py.detach(|| self.inner.unsubscribe_ticks(symbol))
+            .map_err(to_py_err)
     }
 
     #[cfg(feature = "async")]
-    fn subscribe_trade(&self) -> PyResult<bool> {
-        self.inner.subscribe_trade().map_err(to_py_err)?;
+    fn subscribe_trade(&self, py: Python<'_>) -> PyResult<bool> {
+        py.detach(|| self.inner.subscribe_trade())
+            .map_err(to_py_err)?;
         Ok(true)
     }
 
     #[cfg(feature = "async")]
-    fn unsubscribe_trade(&self) -> PyResult<()> {
-        self.inner.unsubscribe_trade().map_err(to_py_err)
+    fn unsubscribe_trade(&self, py: Python<'_>) -> PyResult<()> {
+        py.detach(|| self.inner.unsubscribe_trade())
+            .map_err(to_py_err)
     }
 
     #[cfg(feature = "async")]
-    fn subscribe_book(&self, symbol: &str) -> PyResult<bool> {
-        self.inner.subscribe_book(symbol).map_err(to_py_err)?;
+    fn subscribe_book(&self, py: Python<'_>, symbol: &str) -> PyResult<bool> {
+        py.detach(|| self.inner.subscribe_book(symbol))
+            .map_err(to_py_err)?;
         Ok(true)
     }
 
     #[cfg(feature = "async")]
-    fn unsubscribe_book(&self, symbol: &str) -> PyResult<()> {
-        self.inner.unsubscribe_book(symbol).map_err(to_py_err)
+    fn unsubscribe_book(&self, py: Python<'_>, symbol: &str) -> PyResult<()> {
+        py.detach(|| self.inner.unsubscribe_book(symbol))
+            .map_err(to_py_err)
     }
 
     #[cfg(feature = "async")]
-    fn subscribe_bars(&self, symbol: &str, timeframe: &str) -> PyResult<bool> {
+    fn subscribe_bars(&self, py: Python<'_>, symbol: &str, timeframe: &str) -> PyResult<bool> {
         let tf = Timeframe::from_str(timeframe).map_err(PyValueError::new_err)?;
-        self.inner.subscribe_bars(symbol, tf).map_err(to_py_err)?;
+        py.detach(|| self.inner.subscribe_bars(symbol, tf))
+            .map_err(to_py_err)?;
         Ok(true)
     }
 
     #[cfg(feature = "async")]
-    fn unsubscribe_bars(&self, symbol: &str, timeframe: &str) -> PyResult<()> {
+    fn unsubscribe_bars(&self, py: Python<'_>, symbol: &str, timeframe: &str) -> PyResult<()> {
         let tf = Timeframe::from_str(timeframe).map_err(PyValueError::new_err)?;
-        self.inner.unsubscribe_bars(symbol, tf).map_err(to_py_err)
+        py.detach(|| self.inner.unsubscribe_bars(symbol, tf))
+            .map_err(to_py_err)
     }
 }
 
@@ -1212,7 +1246,7 @@ impl AsyncClient {
     /// Query current account balance, equity, and margin information.
     async fn account_info(&self) -> PyResult<PyAccountInfo> {
         let inner = Arc::clone(&self.inner);
-        let info = self.run_blocking(move || inner.account_info())?;
+        let info = self.run_blocking(move || inner.account_info()).await?;
         Ok(PyAccountInfo::from(info))
     }
 
@@ -1220,7 +1254,7 @@ impl AsyncClient {
     async fn symbol_info(&self, symbol: &str) -> PyResult<PySymbolInfo> {
         let inner = Arc::clone(&self.inner);
         let symbol = symbol.to_string();
-        let info = self.run_blocking(move || inner.symbol_info(&symbol))?;
+        let info = self.run_blocking(move || inner.symbol_info(&symbol)).await?;
         Ok(PySymbolInfo::from(info))
     }
 
@@ -1228,7 +1262,7 @@ impl AsyncClient {
     async fn symbol_tick(&self, symbol: &str) -> PyResult<PyTick> {
         let inner = Arc::clone(&self.inner);
         let symbol = symbol.to_string();
-        let tick = self.run_blocking(move || inner.symbol_tick(&symbol))?;
+        let tick = self.run_blocking(move || inner.symbol_tick(&symbol)).await?;
         Ok(PyTick::from(tick))
     }
 
@@ -1243,21 +1277,21 @@ impl AsyncClient {
         let inner = Arc::clone(&self.inner);
         let symbol = symbol.to_string();
         let tf = Timeframe::from_str(timeframe).map_err(PyValueError::new_err)?;
-        let bars = self.run_blocking(move || inner.copy_bars(&symbol, tf, from, to))?;
+        let bars = self.run_blocking(move || inner.copy_bars(&symbol, tf, from, to)).await?;
         Ok(bars.into_iter().map(PyBar::from).collect())
     }
 
     /// Heartbeat ping returning MT5 server time, monotonic microsecond counter, and protocol version.
     async fn ping(&self) -> PyResult<PyPingResult> {
         let inner = Arc::clone(&self.inner);
-        let result = self.run_blocking(move || inner.ping())?;
+        let result = self.run_blocking(move || inner.ping()).await?;
         Ok(PyPingResult::from(result))
     }
 
     /// Bridge statistics snapshot.
     async fn stats(&self) -> PyResult<PyBridgeStats> {
         let inner = Arc::clone(&self.inner);
-        let stats = self.run_blocking(move || inner.stats())?;
+        let stats = self.run_blocking(move || inner.stats()).await?;
         Ok(PyBridgeStats::from(stats))
     }
 
@@ -1293,36 +1327,38 @@ impl AsyncClient {
         };
         let symbol = symbol.to_string();
         let comment = comment.to_string();
-        let result = self.run_blocking(move || {
-            let req = OrderRequest {
-                symbol,
-                order_type: ot,
-                volume,
-                price,
-                stop_loss: sl,
-                take_profit: tp,
-                comment,
-                deviation,
-                expiration,
-                magic,
-                client_order_id: None,
-            };
-            inner.order_send(&req)
-        })?;
+        let result = self
+            .run_blocking(move || {
+                let req = OrderRequest {
+                    symbol,
+                    order_type: ot,
+                    volume,
+                    price,
+                    stop_loss: sl,
+                    take_profit: tp,
+                    comment,
+                    deviation,
+                    expiration,
+                    magic,
+                    client_order_id: None,
+                };
+                inner.order_send(&req)
+            })
+            .await?;
         Ok(PyTradeResult::from(result))
     }
 
     /// Close position by ticket.
     async fn order_close(&self, ticket: u64) -> PyResult<PyTradeResult> {
         let inner = Arc::clone(&self.inner);
-        let result = self.run_blocking(move || inner.order_close(ticket))?;
+        let result = self.run_blocking(move || inner.order_close(ticket)).await?;
         Ok(PyTradeResult::from(result))
     }
 
     /// Disconnect and clean up.
     async fn shutdown(&mut self) -> PyResult<()> {
         let inner = Arc::clone(&self.inner);
-        self.run_blocking(move || inner.shutdown())
+        self.run_blocking(move || inner.shutdown()).await
     }
 
     /// Return an async event stream: `async for event in client.events(): ...`.
@@ -1434,19 +1470,25 @@ impl AsyncClient {
         }
     }
 
-    /// Run a blocking `Mt5Client` call off the Python thread on Tokio's
-    /// `spawn_blocking` pool, awaiting the result without blocking the caller's
-    /// async context beyond the `block_on` wait on this thread.
-    fn run_blocking<T: Send + 'static>(
+    /// Run a blocking `Mt5Client` call on Tokio's `spawn_blocking` pool and
+    /// await completion without blocking the Python asyncio event loop.
+    async fn run_blocking<T: Send + 'static>(
         &self,
         f: impl FnOnce() -> Result<T, Mt5Error> + Send + 'static,
     ) -> Result<T, PyErr> {
-        let res = self
-            .runtime
-            .block_on(async { tokio::task::spawn_blocking(f).await })
-            .map_err(|e| PyRuntimeError::new_err(format!("async task join error: {e}")))?;
-        res.map_err(to_py_err)
+        run_on_runtime(&self.runtime, move || f().map_err(to_py_err)).await
     }
+}
+
+#[cfg(feature = "async")]
+async fn run_on_runtime<T: Send + 'static>(
+    runtime: &Runtime,
+    f: impl FnOnce() -> Result<T, PyErr> + Send + 'static,
+) -> Result<T, PyErr> {
+    runtime
+        .spawn_blocking(f)
+        .await
+        .map_err(|e| PyRuntimeError::new_err(format!("async task join error: {e}")))?
 }
 
 /// Async event stream returned by [`AsyncClient::events`]. Supports
@@ -1783,9 +1825,11 @@ impl PyMt5Manager {
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     #[pyo3(signature = (id, pipe_name="mt5bridge", secret=None, login=0, password="", server=""))]
     fn connect(
         &self,
+        py: Python<'_>,
         id: &str,
         pipe_name: &str,
         secret: Option<&str>,
@@ -1794,12 +1838,17 @@ impl PyMt5Manager {
         server: &str,
     ) -> PyResult<PyTerminalHandle> {
         let config = build_terminal_config(id, pipe_name, secret, login, password, server);
-        let handle = connect_manager_sync(&self.inner, config)?;
+        let handle = py.detach(|| connect_manager_sync(&self.inner, config))?;
         Ok(PyTerminalHandle { inner: handle })
     }
 
-    fn connect_with_config(&self, config: &PyTerminalConfig) -> PyResult<PyTerminalHandle> {
-        let handle = connect_manager_sync(&self.inner, config.inner.clone())?;
+    fn connect_with_config(
+        &self,
+        py: Python<'_>,
+        config: &PyTerminalConfig,
+    ) -> PyResult<PyTerminalHandle> {
+        let cfg = config.inner.clone();
+        let handle = py.detach(|| connect_manager_sync(&self.inner, cfg))?;
         Ok(PyTerminalHandle { inner: handle })
     }
 
@@ -1827,12 +1876,12 @@ impl PyMt5Manager {
         self.inner.is_empty()
     }
 
-    fn disconnect(&self, id: &str) -> PyResult<bool> {
-        self.inner.disconnect(id).map_err(to_py_err)
+    fn disconnect(&self, py: Python<'_>, id: &str) -> PyResult<bool> {
+        py.detach(|| self.inner.disconnect(id)).map_err(to_py_err)
     }
 
-    fn disconnect_all(&self) -> PyResult<usize> {
-        self.inner.disconnect_all().map_err(to_py_err)
+    fn disconnect_all(&self, py: Python<'_>) -> PyResult<usize> {
+        py.detach(|| self.inner.disconnect_all()).map_err(to_py_err)
     }
 
     fn __repr__(&self) -> String {
@@ -1878,20 +1927,12 @@ impl PyMt5Manager {
     async fn disconnect_async(&self, id: &str) -> PyResult<bool> {
         let inner = Arc::clone(&self.inner);
         let id = id.to_string();
-        let res = self
-            .runtime
-            .block_on(async { tokio::task::spawn_blocking(move || inner.disconnect(&id)).await })
-            .map_err(|e| PyRuntimeError::new_err(format!("async task join error: {e}")))?;
-        res.map_err(to_py_err)
+        run_on_runtime(&self.runtime, move || inner.disconnect(&id).map_err(to_py_err)).await
     }
 
     async fn disconnect_all_async(&self) -> PyResult<usize> {
         let inner = Arc::clone(&self.inner);
-        let res = self
-            .runtime
-            .block_on(async { tokio::task::spawn_blocking(move || inner.disconnect_all()).await })
-            .map_err(|e| PyRuntimeError::new_err(format!("async task join error: {e}")))?;
-        res.map_err(to_py_err)
+        run_on_runtime(&self.runtime, move || inner.disconnect_all().map_err(to_py_err)).await
     }
 }
 
@@ -1902,12 +1943,8 @@ impl PyMt5Manager {
         config: TerminalConfig,
     ) -> PyResult<PyAsyncTerminalHandle> {
         let inner = Arc::clone(&self.inner);
-        let handle = self
-            .runtime
-            .block_on(async {
-                tokio::task::spawn_blocking(move || connect_manager_sync(&inner, config)).await
-            })
-            .map_err(|e| PyRuntimeError::new_err(format!("async task join error: {e}")))??;
+        let handle =
+            run_on_runtime(&self.runtime, move || connect_manager_sync(&inner, config)).await?;
         let async_client =
             AsyncClient::from_arc(Arc::clone(handle.client()), Arc::clone(&self.runtime));
         Ok(PyAsyncTerminalHandle {

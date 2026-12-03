@@ -5,7 +5,35 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.6.0] - 2026-12-03
+
+### Added
+
+- **Two-layer Rust transport**: Migrated from a 3-layer architecture (Rust/Python -> C++ DLL -> MQL5 EA) to a 2-layer architecture (Rust Multi-Terminal Client -> Windows Named Pipe -> MQL5 EA), preserving PyO3 Python support, trading safety (`UnknownExecutionState`), and protocol v8 compatibility.
+- **Direct Rust Named Pipe transport**: Implemented direct Windows Named Pipe connectivity with framing, asynchronous reading and writing, timeouts, request correlation, and connection shutdown. Server identity verification uses `SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION` flags and fail-closed SID checks.
+- **Single-terminal feature parity**: All market data, positions, orders, deals, calendar, subscriptions, and trading operations work over the direct pipe transport. A dedicated Tokio runtime thread backs synchronous callers.
+- **Multi-terminal support**: `Mt5Manager` connects multiple MT5 terminals concurrently in one process. Each terminal has independent pipe handles, reader tasks, pending requests, event queues, subscriptions, and drop counters. The process-global single-client restriction is removed.
+- **Python migration**: Python bindings depend only on the Rust implementation and MQL5 EA — no C++ DLL required. Exposes direct pipe helpers and multi-terminal manager on `Client`, `AsyncClient`, and `Mt5Manager`.
+- **Security & reliability tests**: Frame bounds and overflow tests, invalid pipe name handling, fail-closed SID checks, timeout and cleanup orphan counting, event queue overflow drop metrics, handshake rejection, and single-attempt `UnknownExecutionState` on order-send disconnect.
+- **Performance benchmarks**: Added benchmark suite measuring offline duplex latency, concurrent throughput, multi-terminal scaling and isolation, and live Wine Named Pipe to MT5 EA end-to-end benchmarks.
+- **New examples**: Five examples covering ping/stats, symbols paging/filtering/select, calendar events/countries, subscriptions, and filtered queries.
+- **Python crate README**: Added production README for the Python crate.
+
+### Changed
+
+- **Publish CI**: Removed the step that copied the root README into the Python crate; the Python crate now has its own README.
+- **Version bump**: Bumped crate version from `0.5.0` to `0.6.0`.
+- **Async concurrency**: `AsyncClient` and `Mt5Manager` async methods no longer serialize under `asyncio.gather`; GIL is released on blocking sync I/O methods.
+
+### Removed
+
+- **C++ bridge DLL**: Removed the C++ DLL, dynamic loader, DLL build scripts, DLL hash verification, CI C++ build jobs, and DLL documentation references. No C++ DLL is required to run Rust clients or Python bindings.
+
+### Fixed
+
+- **Pending order example**: The pending order example now includes mandatory stop loss and take profit, which the EA requires for every order.
+- **Python test**: Filled market orders are now closed by position ticket instead of order ticket.
+- **Doc links**: Resolved intra-doc link warnings for `WalOrderStore` and other public items.
 
 ## [0.5.0] - 2026-11-24
 

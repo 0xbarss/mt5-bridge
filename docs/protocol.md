@@ -12,7 +12,7 @@ Communication between the Rust client and the MetaTrader 5 Expert Advisor (`mt5_
 
 - **Framing:** Little-endian packed binary frames. Every packet begins with a fixed 16-byte `PacketHdr`.
 - **Request Serialization:** The Rust transport actor serializes outbound requests per pipe connection, ensuring one request/response exchange is matched by `request_id` on each pipe handle.
-- **Asynchronous Event Pump:** High-frequency pushed events (ticks, book updates, trade transactions, closed bars) are dispatched by the EA into the pipe and received by the Rust background reader into a bounded event ring buffer (default 8,192 slots) before being drained by client consumers.
+- **Asynchronous Event Pump:** High-frequency pushed events (ticks, book updates, trade transactions, closed bars) are dispatched by the EA into the pipe and received by the Rust background reader into bounded event queues (default 8,192 slots per lane). Trade and bar events use a priority lane so tick floods cannot evict them.
 - **Multi-Terminal Support:** Each `Mt5Client` owns an independent pipe connection with no process-global state. Multi-account or multi-terminal deployments can run in a single process via `Mt5Manager` / `Mt5Client::connect_with_pipe` or across separate processes.
 
 ---
@@ -40,18 +40,30 @@ Every binary packet across the pipe starts with a 16-byte header (`#pragma pack(
 
 | Field | Type | Size | Description |
 | :--- | :--- | :---: | :--- |
-| `length` | `uint32_t` | 4 B | Total packet length including the 16-byte header. |
+| `length` | `uint32_t` | 4 B | Payload length in bytes (excludes the 16-byte header). |
 | `kind` | `uint8_t` | 1 B | Packet class: `PKT_REQUEST = 0`, `PKT_RESPONSE = 1`, `PKT_EVENT = 2`. |
 | `_pad` | `uint8_t` | 1 B | Explicit byte alignment padding (must be 0). |
 | `id` | `uint16_t` | 2 B | Command ID for requests/responses, or Event Type for events. |
-| `status` | `int32_t` | 4 B | Execution status code (`0` for success; `< 0` for error). |
+| `status` | `int32_t` | 4 B | Execution status. `< 0` = error, `0` = success with empty payload, `1` = success with payload, `> 1` = `CMD_RATES` bar count. |
 | `request_id` | `uint32_t` | 4 B | Unique monotonic correlation identifier for request-response matching. |
 
 ### Status Codes
 
+The `status` field is command-specific:
+
+| Code | Meaning |
+| :---: | :--- |
+| `< 0` | Error; see the error-code table below. |
+| `0` | Success with an empty payload (for example, no rates or no data). |
+| `1` | Success with a payload (`SendOk` / `SendOkData`). |
+| `> 1` | `CMD_RATES` only: number of `Mt5Rate` records in the payload (bar count). |
+
+> **Note:** For `CMD_RATES`, any non-negative `status` is the number of returned bars, so `0` means “no bars” and `1` means “one bar”. For every other command, `1` is the generic success value and `0` means success with no data.
+
+Error codes (`status < 0`):
+
 | Code | Constant | Meaning |
 | :---: | :--- | :--- |
-| `0` | `SUCCESS` | Request succeeded; valid payload follows. |
 | `-1` | `MT5_ERR_SEND_FAILED` | Transmission over pipe failed or timed out. |
 | `-2` | `MT5_ERR_UNKNOWN_EXECUTION` | Network/pipe dropped after send; order state is ambiguous. |
 | `-3` | `MT5_ERR_PIPE_DISCONNECTED` | Named pipe disconnected or handle broken. |
@@ -114,11 +126,11 @@ All structs are packed with 1-byte alignment. Struct sizes are compile-time asse
 ### `PacketHdr` (16 bytes)
 ```c
 typedef struct {
-    uint32_t length;      // [0..3] Total packet size in bytes
+    uint32_t length;      // [0..3] Payload length in bytes (excludes this header)
     uint8_t  kind;        // [4]    0=Request, 1=Response, 2=Event
     uint8_t  _pad;        // [5]    Reserved padding
     uint16_t id;          // [6..7] Command ID or Event Type
-    int32_t  status;      // [8..11] Status code (0 = success)
+    int32_t  status;      // [8..11] <0 error, 0 empty success, 1 success, >1 rates count
     uint32_t request_id;  // [12..15] Request correlation ID
 } PacketHdr;
 ```
@@ -320,7 +332,7 @@ To achieve idempotent order submissions without exceeding the 31-character limit
 | Parameter | Value | Location | Description |
 | :--- | :---: | :--- | :--- |
 | `MAX_FRAME_BYTES` | 1,048,576 B (1 MB) | Rust & EA | Upper bound on single framed packet size. |
-| `MAX_EVENT_QUEUE` | 8,192 | Rust client | Ring buffer capacity for push events before dropping oldest unread. |
+| `MAX_EVENT_QUEUE` | 8,192 | Rust client | Per-lane bounded queue capacity (bulk: ticks/book; priority: trades/bars). New events are dropped when a lane is full. |
 | `TICK_QUEUE_CAPACITY` | 2,048 | EA | Internal tick queue capacity. |
 | `TRADE_QUEUE_CAPACITY` | 512 | EA | Internal trade transaction queue capacity. |
 | `InpTimerIntervalMs` | 1 ms | EA default | EA timer loop polling frequency. |

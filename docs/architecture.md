@@ -146,7 +146,7 @@ A production-grade algorithmic trading architecture strictly separates **transpo
 
 In high-volatility market conditions (e.g. major news releases), quote or transaction generation can outpace consumer processing. `mt5-bridge` ensures pipeline backpressure and event loss are strictly observable:
 
-- **Bounded Event Ring Buffer with Overwrite Protection**: Each `Mt5Client` maintains an internal bounded ring buffer (default 8,192 slots) in its event dispatcher. When downstream consumers fail to drain events before the buffer cycles, older unread events are overwritten safely without memory leaks, and the atomic `events_dropped_total` counter is incremented.
+- **Bounded Event Queues with Priority Lane**: Each `Mt5Client` uses a bounded bulk queue (ticks and book updates) and a separate bounded priority queue (trades and bars), both defaulting to 8,192 slots. Trade/bar events are drained first so a tick flood cannot evict them. When a consumer falls behind, new events are dropped (never overwritten in place) and the atomic `events_dropped_total` counter is incremented.
 - **Client Drop Counter Inspection**: Call `Mt5Client::events_dropped_total(&self) -> u64` at any time to monitor dropped events across all active subscriptions.
 - **MQL5 EA Drops Alerting**: The EA maintains independent queue counters (`g_ticks_dropped_total`, `g_trades_dropped_total`) and emits periodic warning alerts to the MT5 Experts log whenever queue capacity thresholds are exceeded.
 - **Dual Stream Modes**:

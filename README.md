@@ -11,7 +11,7 @@
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Wine-lightgrey.svg)]()
 [![MetaTrader 5](https://img.shields.io/badge/MetaTrader-5-green.svg)](https://www.metatrader5.com)
 
-A fast, lightweight, and unofficial native API bridge and client for **MetaTrader 5**, enabling high-performance algorithmic trading and data extraction in **Rust** (and any language supporting C ABI or Python).
+A fast, lightweight, and unofficial native API bridge and client for **MetaTrader 5**, enabling high-performance algorithmic trading and data extraction in **Rust** and **Python**. (A C ABI was available in versions `<= 0.5.0`.)
 
 ---
 
@@ -82,7 +82,7 @@ cargo add mt5-bridge
 
 ```toml
 [dependencies]
-mt5-bridge = "0.5"
+mt5-bridge = "0.6"
 tokio = { version = "1.0", features = ["full"] }
 ```
 

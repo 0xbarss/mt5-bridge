@@ -35,22 +35,22 @@
 - **Cause**: Each `Mt5Client` connects to one named pipe (`MT5_PIPE_NAME`, defaulting to `mt5bridge`).
 - **Fix**: Use `Mt5Client::connect_with_pipe` or `Mt5Manager` to connect to multiple MT5 terminals concurrently in the same process.
 
-## 10. Python `order_send` rejected: "a stop loss is required for every order"
+## 8. Python `order_send` rejected: "a stop loss is required for every order"
 
 - **Cause**: Bridge safety policy requires `sl > 0` on every order submission.
 - **Fix**: Always pass a non-zero `sl` (stop loss) when calling `order_send`. Orders without SL are intentionally rejected.
 
-## 11. Wheel build fails with `maturin build`
+## 9. Wheel build fails with `maturin build`
 
 - **Cause**: `maturin.toml` is not a valid maturin config; maturin reads `pyproject.toml`.
 - **Fix**: Use `crates/mt5-bridge-py/pyproject.toml` (with `[tool.maturin] module-name = "mt5_bridge_py"`), not `maturin.toml`.
 
-## 12. MSRV check fails on `clap_lex` edition2024
+## 10. MSRV check fails on `clap_lex` edition2024
 
 - **Cause**: `--all-features` enables `cli` → `clap` → `clap_lex 1.1.2`, which requires edition2024 unavailable in Cargo 1.81.
 - **Fix**: `clap` is pinned to 4.4.18 (clap_lex 0.6.0) in `Cargo.lock` for MSRV compatibility. CI uses `cargo +1.81.0 check --all-features`.
 
-## 10. Fuzz targets not discoverable
+## 11. Fuzz targets not discoverable
 
 - **Cause**: `fuzz/fuzz_targets/` exists with `[[bin]]` entries and `[package.metadata] cargo-fuzz = true`, but `cargo fuzz` was run from the wrong directory or the fuzz crate is not a workspace member.
 - **Fix**: Run `cargo fuzz` from the repo root (not `fuzz/`). Targets are defined in `fuzz/Cargo.toml` under `fuzz/fuzz_targets/`.

@@ -131,7 +131,7 @@ Measured under Wine Python 3.11.9 (`mt5_bridge_py 0.6.0`) against two live MT5 t
 | `asyncio.gather` 2-terminal `order_send` | **0.05–0.12 ms** dispatch skew | Non-blocking `spawn_blocking` `.await`; wall = `max(t1, t2)` (~212–236 ms broker execution) |
 | `ThreadPoolExecutor` 2-terminal `order_send` | **0.09–0.56 ms** dispatch skew | Sync `py.detach` GIL release; wall = `max(t1, t2)` (~209–222 ms broker execution) |
 | `register_event_callback(cb)` / `poll_event(ms)` | Live `PyEvent(event_type=1, payload_len=88)` | Streamed ticks delivered via per-client event bus |
-| `events_dropped_total()` / `get_orphan_count()` | `u64` counters | Event ring-buffer drop & orphan telemetry |
+| `events_dropped_total()` / `get_orphan_count()` | `u64` counters | Event queue drop & orphan telemetry |
 | `async for event in client.events(): ...` | `PyEvent(event_type, payload)` | Async broadcast channel iterator |
 | Python test suites | **111/111** (`test_all_features.py`), **70/70** (`test_async_only.py`) | Zero failures against live MT5 |
 

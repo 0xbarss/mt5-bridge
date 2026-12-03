@@ -16,7 +16,7 @@ This document details protocol evolution across versions and provides migration 
 
 ---
 
-## 2. Migrating to Protocol v8 / Crate 0.5.0
+## 2. Migrating to Protocol v8 (Crate 0.5.0+)
 
 ### Wire Protocol Updates
 1. **`PacketHdr` is 16 bytes:**
@@ -31,11 +31,11 @@ This document details protocol evolution across versions and provides migration 
 
 ### Rust API Renames & Adjustments
 1. **Streaming Method Names:**
-   - `subscribe_trades()` → [`Mt5Client::subscribe_trade()`](file:///mnt/data6/MyFiles/Projects/mt5-bridge/src/client/mod.rs)
-   - `unsubscribe_trades()` → [`Mt5Client::unsubscribe_trade()`](file:///mnt/data6/MyFiles/Projects/mt5-bridge/src/client/mod.rs)
-   - `subscribe_depth()` → [`Mt5Client::subscribe_book()`](file:///mnt/data6/MyFiles/Projects/mt5-bridge/src/client/mod.rs)
-   - `unsubscribe_depth()` → [`Mt5Client::unsubscribe_book()`](file:///mnt/data6/MyFiles/Projects/mt5-bridge/src/client/mod.rs)
-   - Added: [`Mt5Client::subscribe_bars()`](file:///mnt/data6/MyFiles/Projects/mt5-bridge/src/client/mod.rs) / [`unsubscribe_bars()`](file:///mnt/data6/MyFiles/Projects/mt5-bridge/src/client/mod.rs)
+   - `subscribe_trades()` → [`Mt5Client::subscribe_trade()`](../src/client/client_impl/streaming.rs)
+   - `unsubscribe_trades()` → [`Mt5Client::unsubscribe_trade()`](../src/client/client_impl/streaming.rs)
+   - `subscribe_depth()` → [`Mt5Client::subscribe_book()`](../src/client/client_impl/streaming.rs)
+   - `unsubscribe_depth()` → [`Mt5Client::unsubscribe_book()`](../src/client/client_impl/streaming.rs)
+   - Added: [`Mt5Client::subscribe_bars()`](../src/client/client_impl/streaming.rs) / [`unsubscribe_bars()`](../src/client/client_impl/streaming.rs)
 2. **Channel Types:**
    - `subscribe_book` returns `BookSubscription` (with `recv_checked()` sequence gap detection and drop pruning).
    - `subscribe_trade` returns `tokio::sync::broadcast::Receiver<TradeEvent>`.

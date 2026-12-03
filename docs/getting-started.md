@@ -1,6 +1,6 @@
 # Getting Started
 
-`mt5-bridge` is a fast, lightweight, unofficial native API bridge and client for **MetaTrader 5**, enabling high-performance algorithmic trading and data extraction in **Rust** (and any language supporting C ABI or Python).
+`mt5-bridge` is a fast, lightweight, unofficial native API bridge and client for **MetaTrader 5**, enabling high-performance algorithmic trading and data extraction in **Rust** and **Python**. (A C ABI was available in versions `<= 0.5.0`.)
 
 It connects a client process to MetaTrader 5 through a local Windows Named Pipe:
 
@@ -88,14 +88,14 @@ Or in `Cargo.toml`:
 
 ```toml
 [dependencies]
-mt5-bridge = "0.5"
+mt5-bridge = "0.6"
 tokio = { version = "1.0", features = ["full"] }
 ```
 
 Enable features as needed:
 
 ```toml
-mt5-bridge = { version = "0.5", features = ["async", "serde_json", "wal", "cli", "schema"] }
+mt5-bridge = { version = "0.6", features = ["async", "serde_json", "wal", "cli", "schema"] }
 ```
 
 | Feature | Default? | Description |

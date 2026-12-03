@@ -87,8 +87,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 | Function | Signature | Description |
 | :--- | :--- | :--- |
-| `stream_ticks` | `pub fn stream_ticks(client: Arc<Mt5Client>, symbol: &str, poll_interval: Duration) -> mpsc::Receiver<Tick>` | Spawns background task polling `symbol_tick()`, deduplicates identical ticks. |
-| `stream_ticks_with_config` | `pub fn stream_ticks_with_config(client, symbol, config: StreamConfig) -> mpsc::Receiver<Tick>` | Tick streaming with explicit buffer size, interval, and backpressure policy. |
+| `stream_ticks` | `pub fn stream_ticks(client: Arc<Mt5Client>, symbol: &str, poll_interval: Duration) -> mpsc::Receiver<Result<Tick, StreamError>>` | Spawns background task polling `symbol_tick()`, deduplicates identical ticks. |
+| `stream_ticks_with_config` | `pub fn stream_ticks_with_config(client: Arc<Mt5Client>, symbol: &str, config: StreamConfig) -> mpsc::Receiver<Result<Tick, StreamError>>` | Tick streaming with explicit buffer size, interval, and backpressure policy. |
 | `stream_bars` | `pub fn stream_bars(client, symbol, timeframe, poll_interval, include_incomplete) -> mpsc::Receiver<Result<Bar, StreamError>>` | Emits completed `Bar` on candle close. Extended lookback for calendar intervals (W1, MN1). |
 
 ---
@@ -97,7 +97,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ### `BackpressurePolicy::DropLatest` (default)
 
-When the receiver channel buffer is full, newly arrived quotes are discarded (`try_send` fails). This prevents queue lag accumulation and guarantees low latency for execution algorithms: consumers always process the latest sampled market state rather than a stale backlog. Note that the buffer retains previously queued quotes and discards the newest incoming quote until the consumer catches up.
+When the receiver channel buffer is full, newly arrived quotes are discarded (`try_send` fails). This prevents the poller from blocking and bounds memory, but it is **not** “latest value wins”: the buffer retains previously queued quotes and discards the newest incoming quote, so a lagging consumer processes a stale backlog first and then sees a gap. Use `StreamMode::Latest` on the push path when you want the freshest quote after lag.
 
 ### `BackpressurePolicy::Block`
 
@@ -148,7 +148,7 @@ asyncio.run(main())
 | :--- | :--- |
 | `register_event_callback(cb)` | Register Python callable `(event_type: int, payload: bytes) -> None` invoked on each event |
 | `poll_event(timeout_ms)` | Poll for next event; `None` on timeout |
-| `events_dropped_total()` | Client event ring-buffer dropped-event count (`int`) |
+| `events_dropped_total()` | Client event queue dropped-event count (`int`) |
 | `get_orphan_count()` | Orphaned events held in the client queue (`int`) |
 | `async for event in client.events():` | Async event stream yielding `PyEvent` |
 

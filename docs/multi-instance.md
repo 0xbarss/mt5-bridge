@@ -9,14 +9,16 @@ To connect to multiple MT5 terminals simultaneously on the same machine:
 3. In Rust or Python, either connect to each pipe from a single process using `Mt5Manager` (or `Mt5Client::connect_with_pipe`), or run separate processes with `MT5_PIPE_NAME`:
 
 ```rust,no_run
+# #[cfg(windows)]
+# #[allow(dead_code)]
+# fn demo() -> Result<(), mt5_bridge::Mt5Error> {
 use mt5_bridge::{Mt5Manager, TerminalConfig};
 
-# fn main() -> Result<(), mt5_bridge::Mt5Error> {
 let manager = Mt5Manager::new();
-let acct1 = manager.connect_with_config(
+let acct1 = manager.connect(
     TerminalConfig::new("acct1", "mt5bridge_account1").with_credentials(0, "secret1", ""),
 )?;
-let acct2 = manager.connect_with_config(
+let acct2 = manager.connect(
     TerminalConfig::new("acct2", "mt5bridge_account2").with_credentials(0, "secret2", ""),
 )?;
 
@@ -28,6 +30,7 @@ println!("Account 1 balance: {}, Account 2 balance: {}", info1.balance, info2.ba
 manager.disconnect_all()?;
 # Ok(())
 # }
+# fn main() {}
 ```
 
 And in Python (both `asyncio.gather` and `ThreadPoolExecutor` run concurrently):
@@ -49,4 +52,4 @@ async def main():
 asyncio.run(main())
 ```
 
-Each `Mt5Client` and `TerminalHandle` owns an isolated Windows Named Pipe connection and per-instance event bus with no process-global DLL state. `MT5_PIPE_NAME` is read at connect time when using `Mt5Client::connect` or `Mt5Client::connect_with_secret`.
+Each `Mt5Client` and `TerminalHandle` owns an isolated Windows Named Pipe connection and per-instance event bus with no process-global connection state. `MT5_PIPE_NAME` is read at connect time when using `Mt5Client::connect` or `Mt5Client::connect_with_secret`.

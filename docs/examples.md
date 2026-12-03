@@ -565,7 +565,69 @@ let tp_price = calculate_tp_ticks(entry_price, 100, true, tick_size, digits);
 
 ---
 
-## Python Examples
+## 14. Subscription Bookkeeping
+
+Track the tick, trade, book, and bar subscriptions that should be restored after a reconnect:
+
+```rust,no_run
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+use mt5_bridge::{Mt5Client, Timeframe};
+
+let client = Mt5Client::connect(0, "secret", "")?;
+
+// Register each subscription kind so the session supervisor can restore it.
+client.register_tick_subscription("EURUSD");
+client.register_trade_subscription();
+client.register_book_subscription("EURUSD");
+client.register_bars_subscription("EURUSD", Timeframe::M1);
+
+// Duplicate registration is idempotent; unregister removes the bookkeeping entry.
+client.register_tick_subscription("GBPUSD");
+client.unregister_tick_subscription("GBPUSD");
+# Ok(())
+# }
+```
+
+These calls update the session's subscription set; the corresponding
+`subscribe_ticks` / `subscribe_trade` / `subscribe_book` / `subscribe_bars`
+calls perform the actual EA subscription.
+
+---
+
+## 15. Filtered Queries (Magic + Symbol)
+
+Query only the positions, pending orders, and deals that belong to one strategy:
+
+```rust,no_run
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+use chrono::Utc;
+use mt5_bridge::Mt5Client;
+
+let client = Mt5Client::connect(0, "secret", "")?;
+const MAGIC: u64 = 20240101;
+
+let positions = client.positions_filtered(Some(MAGIC), Some("EURUSD"))?;
+let orders = client.pending_orders_filtered(Some(MAGIC), Some("EURUSD"))?;
+
+let now = Utc::now().timestamp();
+let deals = client.deals_filtered(now - 30 * 86_400, now, Some(MAGIC), Some("EURUSD"))?;
+
+println!(
+    "positions={} orders={} deals={}",
+    positions.len(),
+    orders.len(),
+    deals.len()
+);
+# Ok(())
+# }
+```
+
+Pass `None` for either filter to match all values, or use the unfiltered
+`positions()`, `pending_orders()`, and `deals(from, to)` convenience wrappers.
+
+---
+
+## 16. Python Examples
 
 Sync client:
 

@@ -68,7 +68,6 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 - `PyBar.typical_price()` -> float
 - `PyBar.range()` -> float
 - `PyBar.is_bullish()` -> bool
-- `PyBar.is_bearish()` -> bool
 - `PyPingResult.__repr__` -> str
 - `PyTradeResult.is_success()` -> bool
 - `PyTradeResult.is_filled()` -> bool
@@ -183,7 +182,7 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 | :--- | :--- | :--- |
 | `client.register_event_callback(cb)` | `int` | Register Python callable (event_type: int, payload: bytes) -> None invoked on each streamed event |
 | `client.poll_event(timeout_ms)` | `Optional[PyEvent]` | Poll for next event; None on timeout |
-| `client.events_dropped_total()` | `int` | Client event ring-buffer dropped-event count |
+| `client.events_dropped_total()` | `int` | Client event queue dropped-event count |
 | `client.get_orphan_count()` | `int` | Orphaned events held in the client queue |
 | `async for event in client.events(): ...` | `PyEvent` | Async event stream (yields PyEvent) |
 
@@ -235,8 +234,9 @@ asyncio.run(main())
 | `mgr.connect(id, pipe_name="mt5bridge", secret=None, login=0, password="", server="")` | `TerminalHandle` | Connect to a terminal synchronously |
 | `mgr.connect_with_config(TerminalConfig(id, pipe_name, secret=None, ...))` | `TerminalHandle` | Connect using a `TerminalConfig` |
 | `await mgr.connect_async(id, pipe_name="mt5bridge", secret=None, ...)` | `AsyncTerminalHandle` | Connect asynchronously (with `async` feature) |
+| `await mgr.connect_with_config_async(TerminalConfig(...))` | `AsyncTerminalHandle` | Async `TerminalConfig` connect |
 | `mgr.get(id)` / `mgr.get_async(id)` | `Optional[Handle]` | Look up a connected terminal handle |
-| `mgr.list()` / `mgr.statuses()` | `list[str]` / `list[PyTerminalStatus]` | Connected IDs and live statuses |
+| `mgr.list()` / `mgr.statuses()` | `list[str]` / `list[TerminalStatus]` | Connected IDs and live statuses |
 | `mgr.disconnect(id)` / `mgr.disconnect_all()` | `bool` / `int` | Disconnect one or all terminals (also `*_async`) |
 
 ```python
@@ -277,7 +277,7 @@ def trade_both_sync():
 
 A comprehensive Python test suite (111 tests) is committed at:
 
-```
+```text
 crates/mt5-bridge-py/tests/test_all_features.py
 ```
 

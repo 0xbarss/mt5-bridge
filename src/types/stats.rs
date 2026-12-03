@@ -3,10 +3,10 @@ use crate::ffi::Mt5Stats;
 /// High-level bridge statistics snapshot returned by [`crate::Mt5Client::stats`].
 ///
 /// Mirrors the wire-packed [`Mt5Stats`] struct returned by
-/// `CMD_STATS` (27). All counters are monotonic since the bridge DLL was loaded.
+/// `CMD_STATS` (27). All counters are monotonic since the client connected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BridgeStats {
-    /// Seconds since the bridge DLL was loaded.
+    /// Seconds since the client connected.
     pub uptime_secs: u64,
     /// Total number of requests sent to the MT5 EA.
     pub requests_total: u64,
@@ -18,9 +18,9 @@ pub struct BridgeStats {
     pub book_drops: u64,
     /// Bar events dropped due to a full event queue.
     pub bar_drops: u64,
-    /// Current number of queued tick events awaiting dispatch.
+    /// Current number of queued bulk-lane events (ticks and book updates) awaiting dispatch.
     pub tick_queue_depth: u32,
-    /// Current number of queued trade events awaiting dispatch.
+    /// Current number of queued priority-lane events (trades and bars) awaiting dispatch.
     pub trade_queue_depth: u32,
     /// Last error status code reported by the bridge (0 when no error).
     pub last_error: i32,

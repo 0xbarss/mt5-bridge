@@ -26,7 +26,7 @@ const BREAK_EVEN_BUFFER_PCT: f64 = 1e-6;
 ///
 /// All methods are `&self` and safe to call from any thread. Rule state is guarded by a
 /// `Mutex`; backend modify calls are made while holding the rule lock, which matches the
-/// serialized pipe I/O of the underlying DLL.
+/// serialized pipe I/O of the underlying transport.
 pub struct TradeManager {
     manager: SharedOrderManager,
     backend: Arc<dyn TradingBackend + Send + Sync>,

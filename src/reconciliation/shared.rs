@@ -45,7 +45,7 @@ impl OrderSnapshot {
 /// exactly one broker request; the others receive the existing tracked order.
 ///
 /// Because the lock is held across the broker call, submissions are serialized. That matches
-/// the underlying DLL, which already serializes all pipe I/O behind one critical section.
+/// the transport, which serializes pipe I/O per connection.
 ///
 /// # Lock-free reads
 ///

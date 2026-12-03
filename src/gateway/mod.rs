@@ -1,7 +1,7 @@
 //! MT5 Gateway Actor with priority queues, bounded blocking execution, and event streaming.
 //!
 //! Separates execution commands from market data streams:
-//! - Execution commands run via a bounded [`BlockingExecutor`], ensuring the Tokio runtime is never blocked by synchronous DLL pipe I/O.
+//! - Execution commands run via a bounded [`BlockingExecutor`], ensuring the Tokio runtime is never blocked by synchronous pipe I/O.
 //! - Three-tier priority message scheduling:
 //!   - Priority 1 (Latency-Critical): Market orders, order modifications, emergency closes. High-priority commands preempt in-flight P3 bulk downloads.
 //!   - Priority 2 (Transactional): Account info, positions, pending orders, deals, manual reconciliation, and responsiveness pings.

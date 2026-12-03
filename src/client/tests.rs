@@ -15,12 +15,12 @@ fn process_connection_count_is_zero() {
 fn already_connected_error_names_the_workaround() {
     let message = Mt5Error::AlreadyConnected.to_string();
     assert!(
-        message.contains("one process per terminal"),
+        message.contains("distinct pipe name"),
         "error message must name the supported workaround, got: {message}"
     );
     assert!(
-        message.contains("router (planned)"),
-        "error message must mention the planned router, got: {message}"
+        message.contains("Mt5Manager"),
+        "error message must point multi-terminal users at Mt5Manager, got: {message}"
     );
 }
 

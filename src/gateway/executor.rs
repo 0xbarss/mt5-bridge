@@ -1,14 +1,15 @@
 //! Bounded blocking executor for MT5 gateway operations.
 //!
-//! Offloads blocking I/O and DLL calls onto Tokio's blocking threadpool (`spawn_blocking`)
-//! with concurrency bounded by a semaphore and deadlined by an explicit timeout.
+//! Offloads blocking I/O and synchronous transport calls onto Tokio's blocking
+//! threadpool (`spawn_blocking`) with concurrency bounded by a semaphore and
+//! deadlined by an explicit timeout.
 
 use crate::error::{Mt5Error, Result};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::Semaphore;
 
-/// Bounded blocking executor that runs synchronous backend/DLL operations on Tokio's blocking threadpool.
+/// Bounded blocking executor that runs synchronous backend/transport operations on Tokio's blocking threadpool.
 #[derive(Clone, Debug)]
 pub struct BlockingExecutor {
     permits: Arc<Semaphore>,

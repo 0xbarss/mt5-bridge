@@ -15,8 +15,14 @@ use crate::error::Result;
 #[cfg(windows)]
 use crate::transport::named_pipe::connect_named_pipe;
 
-/// Default bounded event channel capacity, matching the C++ DLL's `MAX_EVENT_QUEUE`.
+/// Default bounded event channel capacity for the bulk (tick/book) lane.
 pub const DEFAULT_EVENT_QUEUE_CAPACITY: usize = 8192;
+
+/// Default bounded event channel capacity for the priority (trade/bar) lane.
+///
+/// Trade and bar events are safety-critical, so they get a dedicated queue that
+/// tick floods cannot fill. The value matches the bulk lane for simplicity.
+pub const DEFAULT_PRIORITY_EVENT_QUEUE_CAPACITY: usize = 8192;
 
 fn env_timeout_secs(name: &str, fallback: u64) -> Duration {
     let secs = std::env::var(name)
@@ -25,6 +31,13 @@ fn env_timeout_secs(name: &str, fallback: u64) -> Duration {
         .filter(|&v| v > 0 && v <= 3600)
         .unwrap_or(fallback);
     Duration::from_secs(secs)
+}
+
+/// Current number of queued events for a bounded channel sender.
+fn queue_depth(tx: &Option<mpsc::Sender<TransportEvent>>) -> u32 {
+    tx.as_ref()
+        .map(|tx| tx.max_capacity().saturating_sub(tx.capacity()) as u32)
+        .unwrap_or(0)
 }
 
 /// Configuration for a single-terminal Named Pipe transport connection.
@@ -125,14 +138,31 @@ pub struct PipeConnection {
     shared: Arc<ConnectionShared>,
     reader_task: Mutex<Option<JoinHandle<()>>>,
     config: ConnectionConfig,
+    /// Bulk lane sender (ticks and book updates), kept for queue-depth stats.
+    event_tx: Option<mpsc::Sender<TransportEvent>>,
+    /// Priority lane sender (trade and bar events), kept for queue-depth stats.
+    priority_tx: Option<mpsc::Sender<TransportEvent>>,
 }
 
 #[cfg(windows)]
 impl PipeConnection {
     /// Connect to a Windows Named Pipe server and start the background reader task.
+    ///
+    /// Events are delivered over a single bulk lane. Use
+    /// [`connect_with_priority`](Self::connect_with_priority) to route trade and
+    /// bar events to a separate, tick-flood-proof lane.
     pub async fn connect(
         config: ConnectionConfig,
         event_tx: Option<mpsc::Sender<TransportEvent>>,
+    ) -> Result<Self> {
+        Self::connect_with_priority(config, event_tx, None).await
+    }
+
+    /// Connect to a Windows Named Pipe server with separate bulk and priority lanes.
+    pub async fn connect_with_priority(
+        config: ConnectionConfig,
+        event_tx: Option<mpsc::Sender<TransportEvent>>,
+        priority_tx: Option<mpsc::Sender<TransportEvent>>,
     ) -> Result<Self> {
         let client = connect_named_pipe(
             &config.pipe_name,
@@ -140,17 +170,36 @@ impl PipeConnection {
             config.connect_retry_delay,
         )
         .await?;
-        Ok(Self::from_stream(client, config, event_tx))
+        Ok(Self::from_stream_with_priority(
+            client,
+            config,
+            event_tx,
+            priority_tx,
+        ))
     }
 }
 
 impl PipeConnection {
     /// Wrap an already-connected async stream and spawn its reader task.
+    ///
+    /// Events are delivered over a single bulk lane.
     pub fn from_stream<S: AsyncRead + AsyncWrite + Send + Unpin + 'static>(
         stream: S,
         config: ConnectionConfig,
         event_tx: Option<mpsc::Sender<TransportEvent>>,
     ) -> Self {
+        Self::from_stream_with_priority(stream, config, event_tx, None)
+    }
+
+    /// Wrap an already-connected async stream with separate bulk and priority lanes.
+    pub fn from_stream_with_priority<S: AsyncRead + AsyncWrite + Send + Unpin + 'static>(
+        stream: S,
+        config: ConnectionConfig,
+        event_tx: Option<mpsc::Sender<TransportEvent>>,
+        priority_tx: Option<mpsc::Sender<TransportEvent>>,
+    ) -> Self {
+        let depth_event_tx = event_tx.clone();
+        let depth_priority_tx = priority_tx.clone();
         let (mut reader, writer) = split(stream);
         let shared = Arc::new(ConnectionShared {
             alive: AtomicBool::new(true),
@@ -185,7 +234,15 @@ impl PipeConnection {
                         task_shared.metrics.orphans.fetch_add(1, Ordering::Relaxed);
                     }
                 } else if kind == PacketKind::Event as u8 {
-                    if let Some(ref tx) = event_tx {
+                    // Trade and bar events use the priority lane so a tick flood
+                    // cannot evict them. Everything else uses the bulk lane.
+                    let is_priority = id == EventType::Trade as u16 || id == EventType::Bar as u16;
+                    let tx = if is_priority {
+                        priority_tx.as_ref().or(event_tx.as_ref())
+                    } else {
+                        event_tx.as_ref()
+                    };
+                    if let Some(tx) = tx {
                         let ev = TransportEvent {
                             event_type: id,
                             payload: frame.payload,
@@ -233,6 +290,8 @@ impl PipeConnection {
             shared,
             reader_task: Mutex::new(Some(reader_task)),
             config,
+            event_tx: depth_event_tx,
+            priority_tx: depth_priority_tx,
         }
     }
 
@@ -278,8 +337,10 @@ impl PipeConnection {
             trade_drops: self.shared.metrics.trade_drops.load(Ordering::Relaxed),
             book_drops: self.shared.metrics.book_drops.load(Ordering::Relaxed),
             bar_drops: self.shared.metrics.bar_drops.load(Ordering::Relaxed),
-            tick_queue_depth: 0,
-            trade_queue_depth: 0,
+            // Bulk lane carries ticks and book updates; priority lane carries
+            // trade and bar events.
+            tick_queue_depth: queue_depth(&self.event_tx),
+            trade_queue_depth: queue_depth(&self.priority_tx),
             last_error: self.shared.metrics.last_error.load(Ordering::Relaxed),
             protocol: PROTOCOL_VERSION,
         }

@@ -4,7 +4,7 @@
 //!
 //! This library provides a clean, safe, and idiomatic Rust interface to interact with
 //! an active MetaTrader 5 terminal. Because MetaQuotes only provides an official
-//! Python API (with Windows-only DLL limitations), `mt5-bridge` fills the gap by providing
+//! Windows-only Python API, `mt5-bridge` fills the gap by providing
 //! high-performance native integration for Rust and other systems languages.
 //!
 //! ## Architecture Overview

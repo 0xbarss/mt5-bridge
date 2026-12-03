@@ -6,10 +6,10 @@
 //!
 //! # Serialized pipe
 //!
-//! The underlying pipe is serialized: even though this facade is async, concurrent
-//! async calls are offloaded to the blocking pool and still serialize on the
-//! single global pipe mutex inside the DLL. This facade improves responsiveness,
-//! not throughput.
+//! The underlying pipe is serialized per connection: even though this facade is
+//! async, concurrent async calls are offloaded to the blocking pool and still
+//! serialize on the transport's per-connection request lock. This facade improves
+//! responsiveness, not throughput.
 
 use crate::client::Mt5Client;
 use crate::error::Result;
@@ -26,9 +26,9 @@ use std::time::Duration;
 ///
 /// # Serialized pipe
 ///
-/// The pipe itself remains serialized: all async calls serialize on the single
-/// global pipe mutex in the underlying DLL. This facade improves responsiveness,
-/// not throughput.
+/// The pipe itself remains serialized per connection: all async calls serialize
+/// on the transport's per-connection request lock. This facade improves
+/// responsiveness, not throughput.
 pub struct AsyncMt5Client {
     inner: Arc<Mt5Client>,
     pool: BlockingExecutor,

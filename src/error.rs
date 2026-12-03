@@ -137,23 +137,23 @@ pub enum Mt5Error {
     #[error("Server authentication failed or pipe peer verification failed")]
     ServerAuthFailed,
 
-    /// Another [`Mt5Client`](crate::Mt5Client) is already connected in this process.
+    /// A client is already attached to the requested terminal pipe.
     ///
-    /// The bridge keeps its pipe connection, subscriptions, and event state in
-    /// process-global DLL variables, so at most one client may be live per
-    /// process. Run one process per MetaTrader terminal and select each
-    /// terminal's pipe with the `MT5_PIPE_NAME` environment variable (read at
-    /// connect time). A multiplexing router is planned.
+    /// Each [`Mt5Client`](crate::Mt5Client) owns an independent pipe connection,
+    /// subscription set, and event queue, so multiple terminals can be used from
+    /// one process via [`crate::Mt5Manager`]. A single MT5 terminal still exposes
+    /// one named-pipe server, so connect a second client to a different pipe name
+    /// rather than the same one.
     ///
     /// ```
     /// use mt5_bridge::Mt5Error;
     ///
     /// assert_eq!(
     ///     Mt5Error::AlreadyConnected.to_string(),
-    ///     "a client is already connected in this process; use one process per terminal or the router (planned)"
+    ///     "a client is already attached to this terminal pipe; use a distinct pipe name per terminal or Mt5Manager"
     /// );
     /// ```
-    #[error("a client is already connected in this process; use one process per terminal or the router (planned)")]
+    #[error("a client is already attached to this terminal pipe; use a distinct pipe name per terminal or Mt5Manager")]
     AlreadyConnected,
 
     #[error("Positions query snapshot truncated: received {returned} items out of {total} total matching positions")]

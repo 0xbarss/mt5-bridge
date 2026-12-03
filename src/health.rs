@@ -269,8 +269,8 @@ mod tests {
     fn health_report_is_healthy_when_all_checks_ok() {
         let report = HealthReport {
             checks: vec![
-                HealthCheck::ok("dll", "mt5_bridge.dll"),
-                HealthCheck::ok("pipe", "connection slot held"),
+                HealthCheck::ok("transport", "named pipe connected"),
+                HealthCheck::ok("pipe", "pipe handle open"),
             ],
             overall: HealthStatus::Ok,
         };
@@ -281,7 +281,7 @@ mod tests {
     fn health_report_is_not_healthy_when_any_check_fails() {
         let report = HealthReport {
             checks: vec![
-                HealthCheck::ok("dll", "mt5_bridge.dll"),
+                HealthCheck::ok("transport", "named pipe connected"),
                 HealthCheck::fail("pipe", "connection refused"),
             ],
             overall: HealthStatus::Fail,

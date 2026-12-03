@@ -455,8 +455,6 @@ void HandleSymbolsGet(long h, const uchar &payload[], uint len) {
         PackI32(data, digits);
         PackF64(data, bid);
         PackF64(data, ask);
-
-        PackU64(data, ++g_event_seq);
     }
 
     SendResponse(h, total, data, (uint)ArraySize(data));

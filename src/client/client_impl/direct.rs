@@ -715,7 +715,9 @@ impl DirectClient {
             if off + entry_size > payload.len() {
                 break;
             }
-            let name = String::from_utf8_lossy(&payload[off + 4..off + 4 + name_len]).to_string();
+            let name = String::from_utf8_lossy(&payload[off + 4..off + 4 + name_len])
+                .trim_end_matches('\0')
+                .to_string();
             let info_raw = unsafe {
                 read_unaligned(payload[off + 4 + name_len..].as_ptr() as *const Mt5SymInfo)
             };
@@ -772,7 +774,11 @@ impl DirectClient {
             if len == 0 || off + 4 + len > payload.len() {
                 break;
             }
-            countries.push(String::from_utf8_lossy(&payload[off + 4..off + 4 + len]).to_string());
+            countries.push(
+                String::from_utf8_lossy(&payload[off + 4..off + 4 + len])
+                    .trim_end_matches('\0')
+                    .to_string(),
+            );
             off += 4 + len;
         }
         Ok(countries)

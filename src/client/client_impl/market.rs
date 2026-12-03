@@ -1,9 +1,7 @@
 use crate::error::{Mt5Error, Result};
-use crate::ffi::*;
 use crate::types::*;
 use chrono::{Datelike, TimeZone, Utc};
 use std::ffi::CString;
-use std::os::raw::c_int;
 use std::thread;
 use std::time::Duration;
 use tracing::warn;
@@ -36,19 +34,7 @@ fn range_overlaps_weekday(start: i64, end: i64) -> bool {
 impl Mt5Client {
     /// Query the latest price tick for a symbol.
     pub fn symbol_tick(&self, symbol: &str) -> Result<Tick> {
-        let fn_sym_tick = self
-            .fn_sym_tick
-            .ok_or(Mt5Error::UnsupportedFeature("SymbolInfoTick"))?;
-
-        let sym_c = CString::new(symbol)?;
-        let mut raw = Mt5Tick::default();
-
-        let ret = unsafe { fn_sym_tick(sym_c.as_ptr(), &mut raw) };
-        if ret != 1 {
-            return Err(Mt5Error::SymbolTickFailed(symbol.to_string()));
-        }
-
-        Ok(Tick::from_raw(symbol, raw))
+        self.direct.symbol_tick(symbol)
     }
 
     /// Fetch historical rates (OHLCV bars) within a UTC timestamp range `[from, to]`.
@@ -66,7 +52,7 @@ impl Mt5Client {
             });
         }
 
-        let sym_c = CString::new(symbol)?;
+        let _ = CString::new(symbol)?;
         let tf_const = timeframe.to_mt5_const();
         let tf_secs = timeframe.seconds().max(1);
 
@@ -80,29 +66,12 @@ impl Mt5Client {
         }
 
         let estimated_bars = ((to - from) / tf_secs + 100).max(100) as usize;
-        let mut buf = vec![Mt5Rate::default(); estimated_bars];
-
-        let filled = unsafe {
-            (self.fn_rates)(
-                sym_c.as_ptr(),
-                tf_const,
-                from,
-                to,
-                buf.as_mut_ptr(),
-                buf.len() as c_int,
-            )
-        };
-
-        if filled < 0 {
-            return Err(Mt5Error::CopyRatesFailed {
+        self.direct
+            .fetch_rates_raw(symbol, tf_const, from, to, estimated_bars)
+            .map_err(|status| Mt5Error::CopyRatesFailed {
                 symbol: symbol.to_string(),
-                status: filled,
-            });
-        }
-
-        let n = (filled as usize).min(buf.len());
-        let rates = buf[..n].iter().copied().map(Rate::from).collect();
-        Ok(rates)
+                status,
+            })
     }
 
     /// Robust, chunked historical data downloader with completeness and missing range tracking.
@@ -131,7 +100,7 @@ impl Mt5Client {
             return Err(Mt5Error::InvalidTimeRange { start, end });
         }
 
-        let sym_c = CString::new(symbol)?;
+        let _ = CString::new(symbol)?;
         let tf_const = timeframe.to_mt5_const();
         let tf_secs = timeframe.seconds().max(1);
 
@@ -166,55 +135,52 @@ impl Mt5Client {
             let mut chunk_failed = false;
 
             while attempts < max_attempts {
-                let mut buf = vec![Mt5Rate::default(); max_bars];
-                let filled = unsafe {
-                    (self.fn_rates)(
-                        sym_c.as_ptr(),
-                        tf_const,
-                        current_start,
-                        current_end,
-                        buf.as_mut_ptr(),
-                        buf.len() as c_int,
-                    )
-                };
+                let fetched = self.direct.fetch_rates_raw(
+                    symbol,
+                    tf_const,
+                    current_start,
+                    current_end,
+                    max_bars,
+                );
 
-                if filled > 0 {
-                    if filled > last_count {
-                        last_count = filled;
-                        chunk_result = buf[..filled as usize]
-                            .iter()
-                            .copied()
-                            .map(Rate::from)
-                            .collect();
-                    } else {
-                        // Rate count stabilized
-                        break;
+                match fetched {
+                    Ok(rates) if !rates.is_empty() => {
+                        let filled = rates.len() as i32;
+                        if filled > last_count {
+                            last_count = filled;
+                            chunk_result = rates;
+                        } else {
+                            // Rate count stabilized
+                            break;
+                        }
                     }
-                } else if filled == 0 {
-                    last_count = 0;
-                    chunk_result.clear();
-                    if attempts >= 5 {
-                        if range_overlaps_weekday(current_start, current_end) {
+                    Ok(_) => {
+                        last_count = 0;
+                        chunk_result.clear();
+                        if attempts >= 5 {
+                            if range_overlaps_weekday(current_start, current_end) {
+                                warn!(
+                                    symbol = symbol,
+                                    start = current_start,
+                                    end = current_end,
+                                    "CopyRates returned no bars during a weekday range; tracking as missing"
+                                );
+                                chunk_failed = true;
+                            }
+                            break;
+                        }
+                    }
+                    Err(_) => {
+                        // status < 0 (server still loading or error)
+                        if attempts >= 10 {
                             warn!(
                                 symbol = symbol,
                                 start = current_start,
-                                end = current_end,
-                                "CopyRates returned no bars during a weekday range; tracking as missing"
+                                "CopyRates returned error multiple times; tracking as missing range"
                             );
                             chunk_failed = true;
+                            break;
                         }
-                        break;
-                    }
-                } else {
-                    // status < 0 (server still loading or error)
-                    if attempts >= 10 {
-                        warn!(
-                            symbol = symbol,
-                            start = current_start,
-                            "CopyRates returned error multiple times; tracking as missing range"
-                        );
-                        chunk_failed = true;
-                        break;
                     }
                 }
 

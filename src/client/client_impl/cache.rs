@@ -1,8 +1,5 @@
-use crate::error::{Mt5Error, Result};
-use crate::ffi::*;
+use crate::error::Result;
 use crate::types::*;
-use std::ffi::{CStr, CString};
-use std::os::raw::c_int;
 use std::time::{Duration, Instant};
 
 use super::client::Mt5Client;
@@ -18,39 +15,7 @@ impl Mt5Client {
 
     /// Query current account balance, equity, and margin information.
     pub fn account_info(&self) -> Result<AccountInfo> {
-        let (mut balance, mut equity, mut margin, mut free_margin, mut leverage) =
-            (0.0, 0.0, 0.0, 0.0, 0.0);
-        let mut currency = [0i8; 32];
-        let ret = unsafe {
-            (self.fn_acct)(
-                &mut balance,
-                &mut equity,
-                &mut margin,
-                &mut free_margin,
-                &mut leverage,
-                currency.as_mut_ptr(),
-                currency.len() as c_int,
-            )
-        };
-
-        if ret != 1 {
-            return Err(Mt5Error::AccountInfoFailed(ret));
-        }
-
-        // The currency is a NUL-terminated, fixed-size field.
-        let currency = unsafe { CStr::from_ptr(currency.as_ptr()) }
-            .to_string_lossy()
-            .trim()
-            .to_string();
-
-        Ok(AccountInfo {
-            balance,
-            equity,
-            margin,
-            free_margin,
-            leverage,
-            currency,
-        })
+        self.direct.account_info()
     }
 
     /// Query symbol specifications (point size, tick value, lot sizes, spread, digits).
@@ -71,19 +36,7 @@ impl Mt5Client {
             }
         }
 
-        let fn_sym = self
-            .fn_sym_info
-            .ok_or(Mt5Error::UnsupportedFeature("SymbolInfoFull"))?;
-
-        let sym_c = CString::new(symbol)?;
-        let mut raw = Mt5SymInfo::default();
-
-        let ret = unsafe { fn_sym(sym_c.as_ptr(), &mut raw) };
-        if ret != 1 {
-            return Err(Mt5Error::SymbolInfoFailed(symbol.to_string()));
-        }
-
-        let info = SymbolInfo::from_raw(symbol, raw);
+        let info = self.direct.symbol_info(symbol)?;
         self.symbol_cache
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -96,19 +49,7 @@ impl Mt5Client {
     /// and update the cache with fresh values.
     pub fn symbol_info_fresh(&self, symbol: &str) -> Result<SymbolInfo> {
         let upper = symbol.to_uppercase();
-        let fn_sym = self
-            .fn_sym_info
-            .ok_or(Mt5Error::UnsupportedFeature("SymbolInfoFull"))?;
-
-        let sym_c = CString::new(symbol)?;
-        let mut raw = Mt5SymInfo::default();
-
-        let ret = unsafe { fn_sym(sym_c.as_ptr(), &mut raw) };
-        if ret != 1 {
-            return Err(Mt5Error::SymbolInfoFailed(symbol.to_string()));
-        }
-
-        let info = SymbolInfo::from_raw(symbol, raw);
+        let info = self.direct.symbol_info(symbol)?;
         self.symbol_cache
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())

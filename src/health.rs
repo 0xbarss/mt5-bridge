@@ -3,16 +3,15 @@
 //! This module is intentionally free of CLI dependencies so it can be reused
 //! by any binary or integration that wants to report bridge health.
 //!
-//! The `doctor` function aggregates checks across the DLL,
+//! The `doctor` function aggregates checks across the
 //! named-pipe auth slot, wire protocol, account, reconciliation state,
 //! bridge statistics, and WAL store.
 
-use crate::client::validate_dll_path;
 use crate::error::Result;
 use crate::ffi::PROTOCOL_VERSION;
 use crate::reconciliation::{LifecycleState, OrderManager};
 use crate::types::{AccountInfo, BridgeStats};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// Outcome of a single health check.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -93,14 +92,6 @@ impl HealthReport {
             other.overall
         };
         self
-    }
-}
-
-/// Result of checking the bridge DLL on disk.
-pub fn check_dll(path: &Path) -> HealthCheck {
-    match validate_dll_path(path) {
-        Ok(_) => HealthCheck::ok("dll", path.to_string_lossy().to_string()),
-        Err(err) => HealthCheck::fail("dll", err.to_string()),
     }
 }
 
@@ -195,13 +186,11 @@ pub fn check_wal(path: &Path) -> HealthCheck {
 /// This function performs no connection itself; the caller (typically the CLI
 /// binary) connects the client before invoking `doctor`.
 pub fn doctor(
-    dll_path: &Path,
     client: Option<&crate::client::Mt5Client>,
     manager: &OrderManager,
     wal_path: Option<&Path>,
 ) -> HealthReport {
     let mut checks = Vec::new();
-    checks.push(check_dll(dll_path));
 
     match client {
         Some(client) => {
@@ -252,20 +241,6 @@ pub fn doctor(
             }
         });
     HealthReport { checks, overall }
-}
-
-/// Resolve the DLL path from an explicit override, the `MT5_DLL_PATH`
-/// environment variable, or a `mt5_bridge.dll` adjacent to the executable.
-pub fn resolve_dll_path(override_path: Option<&Path>) -> Option<PathBuf> {
-    override_path
-        .map(Path::to_path_buf)
-        .or_else(|| std::env::var_os("MT5_DLL_PATH").map(PathBuf::from))
-        .or_else(|| {
-            std::env::current_exe()
-                .ok()
-                .and_then(|exe| exe.parent().map(|dir| dir.join("mt5_bridge.dll")))
-        })
-        .filter(|path| path.is_file())
 }
 
 #[cfg(test)]
@@ -400,14 +375,10 @@ mod tests {
     #[test]
     fn doctor_without_client_reports_warns_not_fails() {
         let manager = test_manager();
-        let report = doctor(std::path::Path::new(""), None, &manager, None);
-        // No live client: protocol/account/stats warn, pipe warns, dll fails (empty path).
+        let report = doctor(None, &manager, None);
+        // No live client: protocol/account/stats/pipe warn, no fails.
         assert!(!report.is_healthy());
-        assert_eq!(report.overall, HealthStatus::Fail);
-        assert!(report
-            .checks
-            .iter()
-            .any(|c| c.name == "dll" && c.status == HealthStatus::Fail));
+        assert_eq!(report.overall, HealthStatus::Warn);
         assert!(report
             .checks
             .iter()
@@ -417,14 +388,9 @@ mod tests {
     #[test]
     fn doctor_degraded_mode_reports_warns_for_missing_client() {
         let manager = test_manager();
-        let report = doctor(
-            std::path::Path::new("/nonexistent/bridge.dll"),
-            None,
-            &manager,
-            None,
-        );
+        let report = doctor(None, &manager, None);
         assert!(!report.is_healthy());
-        // DLL is missing (fail), but connection-dependent checks warn rather than fail.
+        // Connection-dependent checks warn rather than fail.
         assert!(report
             .checks
             .iter()
@@ -445,17 +411,5 @@ mod tests {
             .checks
             .iter()
             .any(|c| c.name == "reconciliation" && c.status == HealthStatus::Warn));
-    }
-
-    #[test]
-    fn resolve_dll_path_prefers_override() {
-        let existing = std::env::temp_dir().join("health_test_override_dll");
-        std::fs::write(&existing, b"fake").ok();
-        let override_path = Path::new(&existing);
-        assert_eq!(
-            resolve_dll_path(Some(override_path)),
-            Some(PathBuf::from(&existing))
-        );
-        let _ = std::fs::remove_file(&existing);
     }
 }

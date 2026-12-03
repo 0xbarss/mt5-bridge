@@ -5,13 +5,12 @@ Comprehensive test suite for mt5_bridge_py — exercises EVERY exposed Python AP
 Runs against a live MetaTrader 5 terminal via Wine Python 3.14.
 
 Usage (under Wine, from crates/mt5-bridge-py/):
-    wine C:\\Python314\\python.exe tests/test_all_features.py
+    wine python tests/test_all_features.py
 
 Prerequisites:
     - MT5 terminal running with mt5_bridge.mq5 EA loaded
-    - MT5_DLL_SHA256 or mt5_bridge.dll.sha256 manifest present
     - secret='test' matches the EA configuration
-    - mt5_bridge.dll and mt5_bridge_py.pyd on PATH / in same directory
+    - mt5_bridge_py.pyd on PYTHONPATH / in same directory
 """
 
 import sys
@@ -327,8 +326,9 @@ def test_sync_trading(client, symbol="EURUSD"):
             check("order_send retcode is int", isinstance(result.retcode, int))
             check("order_send.deal is int", isinstance(result.deal, int))
             check("order_send.order is int", isinstance(result.order, int))
-            ticket = result.order
-            print(f"    order_send(buy): retcode={result.retcode} order={result.order} deal={result.deal}")
+            # Close by position ticket if filled, otherwise by order ticket
+            ticket = result.position if result.position > 0 else result.order
+            print(f"    order_send(buy): retcode={result.retcode} order={result.order} deal={result.deal} position={result.position}")
     except Exception as e:
         check("order_send(buy) works", False, f"raised {e}")
 
@@ -476,6 +476,37 @@ def test_event_system():
     asyncio.run(run())
 
 
+# ── Multi-terminal manager ────────────────────────────────────────
+
+def test_manager():
+    section("MULTI-TERMINAL MANAGER")
+
+    cfg = mb.TerminalConfig("main", "mt5bridge", secret="test")
+    check("TerminalConfig.id", cfg.id == "main")
+    check("TerminalConfig.pipe_name", cfg.pipe_name == "mt5bridge")
+
+    mgr = mb.Mt5Manager()
+    check("Mt5Manager starts empty", len(mgr) == 0 and mgr.is_empty())
+
+    handle = mgr.connect_with_config(cfg)
+    check("Mt5Manager.connect_with_config returns TerminalHandle", isinstance(handle, mb.TerminalHandle))
+    check("TerminalHandle.id", handle.id == "main")
+    check("TerminalHandle.pipe_name", handle.pipe_name == "mt5bridge")
+    check("TerminalHandle.is_alive()", handle.is_alive() is True)
+    check("Mt5Manager.list() contains 'main'", mgr.list() == ["main"])
+    check("Mt5Manager.statuses() len == 1", len(mgr.statuses()) == 1)
+
+    acct = handle.account_info()
+    check("TerminalHandle.account_info() works", acct.balance >= 0.0 and bool(acct.currency))
+
+    check("Mt5Manager.disconnect('main')", mgr.disconnect("main") is True)
+    check("Mt5Manager empty after disconnect", mgr.is_empty())
+
+    direct = mb.Client.connect_with_pipe("mt5bridge", secret="test")
+    check("Client.connect_with_pipe works", direct.is_alive() is True and direct.pipe_name() == "mt5bridge")
+    direct.shutdown()
+
+
 # ── Main ──────────────────────────────────────────────────────────
 
 def main():
@@ -491,6 +522,7 @@ def main():
     test_sync_subscriptions(client)
     test_sync_trading(client)
     client.shutdown()
+    test_manager()
     test_async_client()
     test_event_system()
 

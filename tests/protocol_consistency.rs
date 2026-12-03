@@ -1,20 +1,14 @@
 //! Cross-language drift checks.
 //!
-//! The wire protocol is implemented three times: Rust (`src/ffi.rs`), the C++ DLL
-//! (`bridge_dll/`) and the MQL5 EA (`mql5/Experts/mt5_bridge.mq5`). The EA can only be compiled
-//! inside MetaEditor, so these tests parse the other two sources as text and fail loudly if
-//! the constants that must agree ever diverge — protocol version, command IDs, packed struct
-//! sizes, and the client-order-id wire token format.
+//! The wire protocol is implemented twice: Rust (`src/ffi.rs`) and the MQL5 EA
+//! (`mql5/Experts/mt5_bridge.mq5`). The EA can only be compiled inside MetaEditor,
+//! so these tests parse the MQL5 sources as text and fail loudly if the constants
+//! that must agree ever diverge — protocol version, command IDs, packed struct
+//! layouts, and the client-order-id wire token format.
 
 use mt5_bridge::ffi::*;
 use mt5_bridge::{wire_id, BookEvent, WIRE_ID_LEN};
 use std::fs;
-
-fn read(rel: &str) -> String {
-    fs::read_to_string(format!("{}/{rel}", env!("CARGO_MANIFEST_DIR")))
-        .unwrap_or_else(|e| panic!("cannot read {rel}: {e}"))
-        .replace("\r\n", "\n")
-}
 
 /// Full EA source as the MQL5 preprocessor sees it: the main `.mq5` plus every
 /// `Include/Mt5Bridge/*.mqh` it pulls in, concatenated in a deterministic order.
@@ -63,35 +57,9 @@ fn define(src: &str, name: &str) -> u64 {
     panic!("#define {name} not found");
 }
 
-/// `NAME = <int>,` inside the C++ `enum Cmd`.
-fn cpp_enum(src: &str, name: &str) -> u64 {
-    for line in src.lines() {
-        let l = line.trim();
-        if let Some(rest) = l.strip_prefix(name) {
-            if let Some(v) = rest.trim_start().strip_prefix('=') {
-                return v
-                    .trim()
-                    .trim_end_matches(',')
-                    .split_whitespace()
-                    .next()
-                    .unwrap()
-                    .parse()
-                    .unwrap();
-            }
-        }
-    }
-    panic!("{name} not found");
-}
-
 #[test]
-fn protocol_version_agrees_across_rust_dll_and_ea() {
-    let h = read("bridge_dll/mt5_bridge.h");
+fn protocol_version_agrees_across_rust_and_ea() {
     let ea = ea_source();
-    assert_eq!(
-        define(&h, "MT5_BRIDGE_PROTOCOL_VERSION"),
-        PROTOCOL_VERSION as u64,
-        "DLL header"
-    );
     assert_eq!(
         define(&ea, "PROTOCOL_VERSION"),
         PROTOCOL_VERSION as u64,
@@ -100,8 +68,7 @@ fn protocol_version_agrees_across_rust_dll_and_ea() {
 }
 
 #[test]
-fn command_ids_agree_across_rust_dll_and_ea() {
-    let cpp = read("bridge_dll/mt5_bridge.cpp");
+fn command_ids_agree_across_rust_and_ea() {
     let ea = ea_source();
     let table = [
         ("CMD_INIT", ProtocolCmd::Init),
@@ -133,10 +100,9 @@ fn command_ids_agree_across_rust_dll_and_ea() {
         ("CMD_STATS", ProtocolCmd::Stats),
     ];
     for (name, cmd) in table {
-        assert_eq!(cpp_enum(&cpp, name), cmd as u64, "DLL {name}");
         assert_eq!(define(&ea, name), cmd as u64, "EA {name}");
     }
-    // …and the EA actually dispatches the new commands.
+    // …and the EA actually dispatches the commands.
     assert!(ea.contains("case CMD_SYMBOLS_TOTAL:") && ea.contains("void HandleSymbolsTotal("));
     assert!(ea.contains("case CMD_SYMBOLS_GET:") && ea.contains("void HandleSymbolsGet("));
     assert!(ea.contains("case CMD_SYMBOL_SELECT:") && ea.contains("void HandleSymbolSelect("));
@@ -145,99 +111,15 @@ fn command_ids_agree_across_rust_dll_and_ea() {
         ea.contains("case CMD_CALENDAR_COUNTRIES:") && ea.contains("void HandleCalendarCountries(")
     );
     assert!(ea.contains("case CMD_STATS:") && ea.contains("void HandleStats("));
-    // …and the DLL exports the new functions.
-    assert!(cpp.contains("int SymbolsTotal(void)"));
-    assert!(cpp.contains("int SymbolsGet(uint32_t page"));
-    assert!(cpp.contains("int SymbolSelect(const char* symbol, int enable)"));
-    assert!(cpp.contains("int CalendarEvents(uint64_t from"));
-    assert!(cpp.contains("int CalendarCountries(char* out_buf"));
-    assert!(cpp.contains("int Stats(char* out_buf"));
-    // …and the EA actually dispatches the commands.
     assert!(ea.contains("case CMD_DEALS_GET:") && ea.contains("void HandleDealsGet("));
     assert!(ea.contains("case CMD_SUBSCRIBE_TICKS:") && ea.contains("void HandleSubscribeTicks("));
     assert!(ea.contains("case CMD_SUBSCRIBE_TRADE:") && ea.contains("void HandleSubscribeTrade("));
     assert!(ea.contains("case CMD_SUBSCRIBE_BARS:") && ea.contains("void HandleSubscribeBars("));
-    assert!(cpp.contains("int DealsGet(Mt5Deal* buf"));
-    assert!(cpp.contains("int SubscribeTicks(const char* symbol)"));
-    assert!(cpp.contains("int SubscribeTrade(void)"));
-    assert!(cpp.contains("int SubscribeBars(const char* symbol, int timeframe)"));
 }
 
 #[test]
-fn packed_struct_sizes_agree_between_rust_and_dll_static_asserts() {
-    let h = read("bridge_dll/mt5_bridge.h");
-    let expect = [
-        ("Mt5SymInfo", std::mem::size_of::<Mt5SymInfo>()),
-        ("Mt5Rate", std::mem::size_of::<Mt5Rate>()),
-        ("Mt5Tick", std::mem::size_of::<Mt5Tick>()),
-        ("Mt5TradeResult", std::mem::size_of::<Mt5TradeResult>()),
-        ("Mt5Position", std::mem::size_of::<Mt5Position>()),
-        ("Mt5Order", std::mem::size_of::<Mt5Order>()),
-        ("Mt5Deal", std::mem::size_of::<Mt5Deal>()),
-        ("PacketHdr", std::mem::size_of::<PacketHdr>()),
-        ("Mt5TickEvent", std::mem::size_of::<Mt5TickEvent>()),
-        ("Mt5TradeEvent", std::mem::size_of::<Mt5TradeEvent>()),
-        ("Mt5BookEvent", std::mem::size_of::<Mt5BookEvent>()),
-        ("Mt5BarEvent", std::mem::size_of::<Mt5BarEvent>()),
-    ];
-    for (name, rust_size) in expect {
-        let needle = format!("static_assert(sizeof({name}) == ");
-        let line = h
-            .lines()
-            .find(|l| l.contains(&needle))
-            .unwrap_or_else(|| panic!("no static_assert for {name}"));
-        let n: usize = line
-            .split("== ")
-            .nth(1)
-            .unwrap()
-            .split(',')
-            .next()
-            .unwrap()
-            .trim()
-            .parse()
-            .unwrap();
-        assert_eq!(n, rust_size, "{name}: DLL says {n}, Rust says {rust_size}");
-    }
-}
-
-#[test]
-fn deal_struct_field_order_is_identical_in_the_dll_header() {
-    // Sizes alone would miss two same-size fields being swapped, so also compare field order.
-    let h = read("bridge_dll/mt5_bridge.h");
-    let start = h
-        .find("typedef struct {\n    uint64_t ticket;\n    uint64_t order;")
-        .expect("Mt5Deal typedef");
-    let end = h[start..].find("} Mt5Deal;").unwrap() + start;
-    let fields: Vec<String> = h[start..end]
-        .lines()
-        .skip(1)
-        .filter_map(|l| {
-            let l = l.split("/*").next().unwrap().trim().trim_end_matches(';');
-            l.split_whitespace()
-                .last()
-                .map(|s| s.split('[').next().unwrap().to_string())
-        })
-        .collect();
-    assert_eq!(
-        fields,
-        [
-            "ticket",
-            "order",
-            "position_id",
-            "time",
-            "type",
-            "entry",
-            "magic",
-            "volume",
-            "price",
-            "commission",
-            "swap",
-            "profit",
-            "symbol",
-            "comment"
-        ]
-    );
-    // The Rust wire struct must use the same order (checked via a byte-level round trip).
+fn deal_struct_field_order_is_identical_on_wire() {
+    // Sizes alone would miss two same-size fields being swapped, so verify the byte-level layout.
     let d = Mt5Deal {
         ticket: 1,
         order: 2,
@@ -297,26 +179,9 @@ fn ea_token_format_matches_the_rust_wire_id() {
 }
 
 #[test]
-fn dll_deals_request_layout_matches_the_ea_handler() {
-    // Request order is from, to, magic, symbol, capacity on both sides.
-    let cpp = read("bridge_dll/mt5_bridge.cpp");
+fn ea_deals_request_layout_matches_rust_wire_order() {
+    // Request order is from, to, magic, symbol, capacity.
     let ea = ea_source();
-    let dll = &cpp[cpp.find("int DealsGet(").unwrap()..];
-    let dll = &dll[..dll.find("\n}\n").unwrap()];
-    let order: Vec<usize> = [
-        "p.i64(from)",
-        "p.i64(to)",
-        "p.u64(magic_filter)",
-        "p.str(",
-        "p.i32(buf_capacity)",
-    ]
-    .iter()
-    .map(|k| dll.find(k).unwrap_or_else(|| panic!("DLL missing {k}")))
-    .collect();
-    assert!(
-        order.windows(2).all(|w| w[0] < w[1]),
-        "DLL packs in the wrong order"
-    );
 
     let h = &ea[ea.find("void HandleDealsGet(").unwrap()..];
     let h = &h[..h.find("\n}\n").unwrap()];

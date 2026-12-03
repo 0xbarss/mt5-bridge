@@ -8,12 +8,12 @@ This document defines the authoritative binary wire protocol, packet framing, co
 
 ## 1. Transport & Architecture Overview
 
-Communication between the client (Rust / C++) and the MetaTrader 5 Expert Advisor (`mt5_bridge.mq5`) operates over a local **Windows Named Pipe** (`\\.\pipe\<name>`, default `\\.\pipe\mt5bridge`).
+Communication between the Rust client and the MetaTrader 5 Expert Advisor (`mt5_bridge.mq5`) operates directly over a local **Windows Named Pipe** (`\\.\pipe\<name>`, default `\\.\pipe\mt5bridge`).
 
 - **Framing:** Little-endian packed binary frames. Every packet begins with a fixed 16-byte `PacketHdr`.
-- **Request Serialization:** The C++ DLL serializes outbound requests via `std::mutex` and condition variables, ensuring one request/response exchange is in flight at a time per pipe handle.
-- **Asynchronous Event Pump:** High-frequency pushed events (ticks, book updates, trade transactions, closed bars) are dispatched by the EA into the pipe and received by the DLL background reader into an internal circular ring buffer (default 8,192 slots) before being drained by client consumers.
-- **Single Client per Process:** The Rust client enforces a single active connection per process. Multi-account or multi-terminal deployments require one separate process per pipe.
+- **Request Serialization:** The Rust transport actor serializes outbound requests per pipe connection, ensuring one request/response exchange is matched by `request_id` on each pipe handle.
+- **Asynchronous Event Pump:** High-frequency pushed events (ticks, book updates, trade transactions, closed bars) are dispatched by the EA into the pipe and received by the Rust background reader into a bounded event ring buffer (default 8,192 slots) before being drained by client consumers.
+- **Multi-Terminal Support:** Each `Mt5Client` owns an independent pipe connection with no process-global state. Multi-account or multi-terminal deployments can run in a single process via `Mt5Manager` / `Mt5Client::connect_with_pipe` or across separate processes.
 
 ---
 
@@ -319,8 +319,8 @@ To achieve idempotent order submissions without exceeding the 31-character limit
 
 | Parameter | Value | Location | Description |
 | :--- | :---: | :--- | :--- |
-| `MAX_FRAME_BYTES` | 1,048,576 B (1 MB) | DLL & EA | Upper bound on single framed packet size. |
-| `MAX_EVENT_QUEUE` | 8,192 | DLL | Ring buffer capacity for push events before dropping oldest unread. |
+| `MAX_FRAME_BYTES` | 1,048,576 B (1 MB) | Rust & EA | Upper bound on single framed packet size. |
+| `MAX_EVENT_QUEUE` | 8,192 | Rust client | Ring buffer capacity for push events before dropping oldest unread. |
 | `TICK_QUEUE_CAPACITY` | 2,048 | EA | Internal tick queue capacity. |
 | `TRADE_QUEUE_CAPACITY` | 512 | EA | Internal trade transaction queue capacity. |
 | `InpTimerIntervalMs` | 1 ms | EA default | EA timer loop polling frequency. |

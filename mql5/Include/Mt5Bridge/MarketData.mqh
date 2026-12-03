@@ -124,7 +124,7 @@ void HandleSymbolInfoFull(long h, const uchar &payload[], uint len) {
         ask = tick.ask;
     }
 
-    // Serialise as packed wire format: 7×f64 + i32 + 2×f64 = 76 bytes (matches Mt5SymInfo in mt5_bridge.h).
+    // Serialise as packed wire format: 7×f64 + i32 + 2×f64 = 76 bytes (matches Mt5SymInfo in src/ffi.rs).
     uchar data[];
     PackF64(data, point);
     PackF64(data, tick_value);
@@ -160,7 +160,7 @@ void HandleSymbolInfoTick(long h, const uchar &payload[], uint len) {
     }
 
     // Serialise as packed wire format: i64 (time_msc UTC) + 3×f64 + u64 + u32 = 44 bytes
-    // (matches Mt5Tick in mt5_bridge.h).
+    // (matches Mt5Tick in src/ffi.rs).
     uchar data[];
     PackI64(data, tick_ms - offset_ms);
     PackF64(data, tick.bid);
@@ -292,9 +292,9 @@ void HandleOrdersGet(long h, const uchar &payload[], uint len) {
 }
 
 // Completed trade deals (MT5 history) in [from, to] (UTC seconds), filtered by magic / symbol.
-// Request layout (must match DealsGet in bridge_dll/mt5_bridge.cpp):
+// Request layout (must match Rust client in src/client/client_impl/direct.rs):
 //     i64 from, i64 to, u64 magic_filter, str symbol_filter, i32 max_items
-// Response: count + count * 152-byte Mt5Deal records (layout in bridge_dll/mt5_bridge.h / src/ffi.rs).
+// Response: count + count * 152-byte Mt5Deal records (layout in src/ffi.rs).
 // Only BUY/SELL deals are returned. If more than max_items match, output stops at max_items and the
 // client treats count == max_items as "possibly truncated" (it never silently accepts a partial history).
 void HandleDealsGet(long h, const uchar &payload[], uint len) {
@@ -394,7 +394,7 @@ void HandleSymbolsTotal(long h) {
 
 // Returns a page of symbols as packed entries:
 //   [u32 name_len][name bytes][Mt5SymInfo 76 bytes] repeated
-// Request layout (must match SymbolsGet in bridge_dll/mt5_bridge.cpp):
+// Request layout (must match Rust client in src/client/client_impl/direct.rs):
 //     u32 page, u32 page_size
 // Response: status = total count, payload = packed entries for this page.
 void HandleSymbolsGet(long h, const uchar &payload[], uint len) {
@@ -455,15 +455,13 @@ void HandleSymbolsGet(long h, const uchar &payload[], uint len) {
         PackI32(data, digits);
         PackF64(data, bid);
         PackF64(data, ask);
-
-        PackU64(data, ++g_event_seq);
     }
 
     SendResponse(h, total, data, (uint)ArraySize(data));
 }
 
 // Selects or deselects a symbol in Market Watch.
-// Request layout (must match SymbolSelect in bridge_dll/mt5_bridge.cpp):
+// Request layout (must match Rust client in src/client/client_impl/direct.rs):
 //     str symbol, i32 enable (0 or 1)
 // Response: status = 1 on success, -1 on failure.
 void HandleSymbolSelect(long h, const uchar &payload[], uint len) {
@@ -483,7 +481,7 @@ void HandleSymbolSelect(long h, const uchar &payload[], uint len) {
 
 // ── Economic calendar handlers (protocol v9+) ────────────────────────────────
 
-// Request layout (must match CalendarEvents in bridge_dll/mt5_bridge.cpp):
+// Request layout (must match Rust client in src/client/client_impl/direct.rs):
 //   u64 from, u64 to (UTC seconds)
 // Response: status = total event count, payload = packed records:
 //   [u64 id][i64 time][u32 country_len][country][u32 currency_len][currency]

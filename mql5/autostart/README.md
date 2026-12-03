@@ -39,9 +39,8 @@ Period=M1
 
 ## Setup
 
-1. Install the EA and DLL as usual (see the main README):
+1. Install the EA as usual (see the main README):
    - `<data>\MQL5\Experts\mt5_bridge.ex5`
-   - `<data>\MQL5\Libraries\mt5_bridge.dll`
 
 2. Fill in `MT5_PIPE_SECRET` (and optionally `MT5_LOGIN`, `MT5_PASSWORD`,
    `MT5_SERVER`, `MT5_SYMBOL`) in the repository-root `.env`. The autostart

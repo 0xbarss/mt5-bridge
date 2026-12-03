@@ -130,56 +130,6 @@ jobs:
       - name: Verify MSRV compilation
         run: cargo check --all-features
 
-  cross-compile-dll:
-    name: MinGW DLL Cross-Compilation
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Install MinGW-w64 toolchain
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64
-
-      - name: Build mt5_bridge.dll via MinGW
-        run: |
-          chmod +x bridge_dll/build.sh
-          ./bridge_dll/build.sh
-
-      - name: Verify DLL output
-        run: |
-          test -s bridge_dll/build/mt5_bridge.dll
-          ls -lh bridge_dll/build/mt5_bridge.dll
-
-      - name: Upload DLL artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: mt5_bridge.dll
-          path: bridge_dll/build/mt5_bridge.dll
-          if-no-files-found: error
-
-  cpp-tests:
-    name: C++ DLL Unit Tests
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Install build tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y g++ cmake
-
-      - name: Configure C++ tests
-        run: cmake -S bridge_dll/tests -B bridge_dll/tests/build
-
-      - name: Build C++ tests
-        run: cmake --build bridge_dll/tests/build --config Release
-
-      - name: Run C++ tests
-        run: ctest --test-dir bridge_dll/tests/build --output-on-failure
-
   fuzz:
     name: Fuzz targets (cargo-fuzz)
     runs-on: ubuntu-latest

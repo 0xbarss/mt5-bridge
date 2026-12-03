@@ -1,11 +1,10 @@
-//! Low-level C FFI bindings and packed struct layouts matching `mt5_bridge.h`.
+//! Low-level wire protocol constants and packed struct layouts matching `mt5_bridge.mq5`.
 //!
-//! All structs are marked `#[repr(C, packed)]` to match the `#pragma pack(push, 1)`
-//! packing in the C/C++ DLL and MQL5 serialiser. When the `schema` feature is
-//! enabled, they additionally derive `schemars::JsonSchema` for JSON Schema export.
+//! All structs are marked `#[repr(C, packed)]` to match the wire layout
+//! in the MQL5 serialiser. When the `schema` feature is enabled, they
+//! additionally derive `schemars::JsonSchema` for JSON Schema export.
 
 use static_assertions::{assert_eq_size, const_assert_eq};
-use std::os::raw::{c_char, c_double, c_int};
 
 /// Wire format for symbol specification (76 bytes).
 ///
@@ -354,8 +353,7 @@ impl Default for Mt5BarEvent {
 
 /// Bridge-wide statistics snapshot (64 bytes, packed).
 ///
-/// Returned by `CMD_STATS` (27). Mirrors the `Mt5Stats` struct in
-/// `bridge_dll/mt5_bridge.h`.
+/// Returned by `CMD_STATS` (27).
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[repr(C, packed)]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -391,7 +389,7 @@ pub enum EventType {
     Bar = 4,
 }
 
-/// Wire transaction kinds (WTX_*) matching EA and C++ DLL
+/// Wire transaction kinds (WTX_*) matching the MQL5 EA
 pub const WTX_OTHER: i32 = 0;
 pub const WTX_DEAL_ADD: i32 = 1;
 pub const WTX_ORDER_ADD: i32 = 2;
@@ -405,7 +403,7 @@ pub const MT5_MAX_FRAME_BYTES: usize = 16 * 1024 * 1024;
 pub const MT5_MAX_BARS_PER_FETCH: usize =
     (MT5_MAX_FRAME_BYTES - 64) / std::mem::size_of::<Mt5Rate>();
 
-// Wire protocol handshake version matching mt5_bridge.h and mt5_bridge.mq5.
+// Wire protocol handshake version matching mt5_bridge.mq5.
 pub const PROTOCOL_VERSION: u32 = 8;
 
 pub const MT5_OK: i32 = 1;
@@ -477,71 +475,10 @@ assert_eq_size!(Mt5BookEvent, [u8; 72]);
 assert_eq_size!(Mt5BarEvent, [u8; 96]);
 assert_eq_size!(Mt5Stats, [u8; 64]);
 
-// Function pointer signatures for dynamic library loading.
-pub type FnInit = unsafe extern "C" fn(i64, *const c_char, *const c_char) -> c_int;
-pub type FnShut = unsafe extern "C" fn() -> c_int;
-pub type FnIsConnected = unsafe extern "C" fn() -> c_int;
-pub type FnRates =
-    unsafe extern "C" fn(*const c_char, c_int, i64, i64, *mut Mt5Rate, c_int) -> c_int;
-pub type FnAcct = unsafe extern "C" fn(
-    *mut f64,
-    *mut f64,
-    *mut f64,
-    *mut f64,
-    *mut f64,
-    *mut c_char,
-    c_int,
-) -> c_int;
-pub type FnSend = unsafe extern "C" fn(
-    *const c_char,
-    c_int,
-    c_double,
-    c_double,
-    c_double,
-    c_double,
-    *const c_char,
-    u32,
-    i64,
-    u64,
-    *mut Mt5TradeResult,
-) -> c_int;
-pub type FnClose = unsafe extern "C" fn(u64, *mut Mt5TradeResult) -> c_int;
-pub type FnCloseMagic = unsafe extern "C" fn(u64, u64, *mut Mt5TradeResult) -> c_int;
-pub type FnCloseDeviation =
-    unsafe extern "C" fn(u64, u64, u32, c_double, *mut Mt5TradeResult) -> c_int;
-pub type FnModify =
-    unsafe extern "C" fn(u64, u8, c_double, u8, c_double, *mut Mt5TradeResult) -> c_int;
-pub type FnModifyMagic =
-    unsafe extern "C" fn(u64, u64, u8, c_double, u8, c_double, *mut Mt5TradeResult) -> c_int;
-pub type FnSymTick = unsafe extern "C" fn(*const c_char, *mut Mt5Tick) -> c_int;
-pub type FnSymInfo = unsafe extern "C" fn(*const c_char, *mut Mt5SymInfo) -> c_int;
-pub type FnPositions = unsafe extern "C" fn(*mut Mt5Position, c_int, u64, *const c_char) -> c_int;
-pub type FnOrders = unsafe extern "C" fn(*mut Mt5Order, c_int, u64, *const c_char) -> c_int;
-pub type FnDeals = unsafe extern "C" fn(*mut Mt5Deal, c_int, i64, i64, u64, *const c_char) -> c_int;
-
-// Protocol subscription and event function signatures.
-pub type FnSubscribeTicks = unsafe extern "C" fn(*const c_char) -> c_int;
-pub type FnUnsubscribeTicks = unsafe extern "C" fn(*const c_char) -> c_int;
-pub type FnSubscribeTrade = unsafe extern "C" fn() -> c_int;
-pub type FnUnsubscribeTrade = unsafe extern "C" fn() -> c_int;
-pub type FnSubscribeBook = unsafe extern "C" fn(*const c_char) -> c_int;
-pub type FnUnsubscribeBook = unsafe extern "C" fn(*const c_char) -> c_int;
-pub type FnSubscribeBars = unsafe extern "C" fn(*const c_char, c_int) -> c_int;
-pub type FnUnsubscribeBars = unsafe extern "C" fn(*const c_char, c_int) -> c_int;
-pub type FnPing = unsafe extern "C" fn(*mut i64, *mut u64, *mut u32) -> c_int;
-pub type FnSymbolsTotal = unsafe extern "C" fn() -> c_int;
-pub type FnSymbolsGet = unsafe extern "C" fn(u32, u32, *mut c_char, c_int) -> c_int;
-pub type FnSymbolSelect = unsafe extern "C" fn(*const c_char, c_int) -> c_int;
-pub type FnCalendarEvents = unsafe extern "C" fn(u64, u64, *mut c_char, c_int) -> c_int;
-pub type FnCalendarCountries = unsafe extern "C" fn(*mut c_char, c_int) -> c_int;
+/// Callback signature invoked when an asynchronous bridge event arrives.
 pub type Mt5EventCallback = unsafe extern "C" fn(u16, *const u8, u32);
-pub type FnRegisterEventCallback = unsafe extern "C" fn(Mt5EventCallback) -> c_int;
-pub type FnPollEvent = unsafe extern "C" fn(*mut u16, *mut u8, u32, *mut u32, u32) -> c_int;
-pub type FnEventsDroppedTotal = unsafe extern "C" fn() -> u64;
-pub type FnGetOrphanCount = unsafe extern "C" fn() -> u64;
-pub type FnStats = unsafe extern "C" fn(*mut c_char, c_int) -> c_int;
 
-/// Protocol command IDs defined in `mt5_bridge.cpp` and `mt5_bridge.mq5`.
+/// Protocol command IDs defined in `mt5_bridge.mq5`.
 #[repr(u32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProtocolCmd {

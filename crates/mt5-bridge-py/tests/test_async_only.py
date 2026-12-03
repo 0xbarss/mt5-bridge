@@ -7,13 +7,12 @@ process. The DLL enforces one client per process, so this suite must NOT be
 run in the same process as the sync test suite (test_all_features.py).
 
 Usage (under Wine, from crates/mt5-bridge-py/):
-    wine C:\\Python314\\python.exe tests/test_async_only.py
+    wine python tests/test_async_only.py
 
 Prerequisites:
     - MT5 terminal running with mt5_bridge.mq5 EA loaded
-    - MT5_DLL_SHA256 or mt5_bridge.dll.sha256 manifest present
     - secret='test' matches the EA configuration
-    - mt5_bridge.dll and mt5_bridge_py.pyd on PATH / in same directory
+    - mt5_bridge_py.pyd on PYTHONPATH / in same directory
 """
 
 import sys
@@ -306,6 +305,29 @@ def test_async_event_system():
     asyncio.run(run())
 
 
+# ── Async multi-terminal manager ──────────────────────────────────
+
+def test_async_manager():
+    section("ASYNC MULTI-TERMINAL MANAGER")
+
+    async def run():
+        mgr = mb.Mt5Manager()
+        handle = await mgr.connect_async("async_main", "mt5bridge", secret="test")
+        check("Mt5Manager.connect_async returns AsyncTerminalHandle", isinstance(handle, mb.AsyncTerminalHandle))
+        check("AsyncTerminalHandle.id", handle.id == "async_main")
+        check("AsyncTerminalHandle.is_alive()", handle.is_alive() is True)
+        acct = await handle.account_info()
+        check("AsyncTerminalHandle.account_info() works", acct.balance >= 0.0 and bool(acct.currency))
+        check("Mt5Manager.disconnect_async('async_main')", await mgr.disconnect_async("async_main") is True)
+        check("Mt5Manager empty after disconnect_async", mgr.is_empty())
+
+        ac = mb.AsyncClient.connect_with_pipe("mt5bridge", secret="test")
+        check("AsyncClient.connect_with_pipe works", ac.is_alive() is True and ac.pipe_name() == "mt5bridge")
+        await ac.shutdown()
+
+    asyncio.run(run())
+
+
 # ── Main ──────────────────────────────────────────────────────────
 
 def main():
@@ -319,6 +341,7 @@ def main():
     test_async_market_data()
     test_async_trading()
     test_async_event_system()
+    test_async_manager()
 
     print(f"\n{'='*60}")
     print(f"RESULTS: {PASS} passed, {FAIL} failed out of {PASS + FAIL}")

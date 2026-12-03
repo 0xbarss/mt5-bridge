@@ -7,7 +7,7 @@
 
 use clap::Parser;
 use mt5_bridge::{
-    health::{doctor, resolve_dll_path, HealthReport, HealthStatus},
+    health::{doctor, HealthReport, HealthStatus},
     Mt5Client,
 };
 use std::path::PathBuf;
@@ -17,7 +17,7 @@ use std::process::ExitCode;
 #[command(name = "mt5-bridge")]
 #[command(about = "mt5-bridge operational CLI")]
 enum Cli {
-    /// Run health and readiness checks: DLL, pipe, auth, protocol, account,
+    /// Run health and readiness checks: pipe, auth, protocol, account,
     /// reconciliation, WAL.
     Doctor(DoctorArgs),
     /// Print bridge statistics.
@@ -33,21 +33,12 @@ enum Cli {
 
 #[derive(Parser, Debug)]
 struct DoctorArgs {
-    /// Path to the bridge DLL (defaults to MT5_DLL_PATH or mt5_bridge.dll next
-    /// to the executable).
-    #[arg(long)]
-    dll: Option<PathBuf>,
     /// Attempt to connect to MT5 for protocol, account, and stats checks.
     #[arg(long)]
     connect: bool,
     /// Path to the WAL store to verify.
     #[arg(long)]
     wal: Option<PathBuf>,
-    /// Allow loading an unpinned DLL (development escape hatch; requires the
-    /// allow-unpinned-dll feature). Overrides MT5_DLL_REQUIRE_HASH.
-    #[cfg(feature = "allow-unpinned-dll")]
-    #[arg(long)]
-    allow_unpinned_dll: bool,
 }
 
 #[derive(Parser, Debug)]
@@ -100,14 +91,6 @@ fn main() -> ExitCode {
 }
 
 fn run_doctor(args: DoctorArgs) -> Result<(), Box<dyn std::error::Error>> {
-    #[cfg(feature = "allow-unpinned-dll")]
-    if args.allow_unpinned_dll {
-        std::env::set_var("MT5_DLL_ALLOW_UNPINNED", "1");
-    }
-
-    let dll_path = resolve_dll_path(args.dll.as_deref())
-        .ok_or_else(|| "no bridge DLL found; pass --dll or set MT5_DLL_PATH".to_string())?;
-
     let manager = mt5_bridge::reconciliation::OrderManager::new(
         mt5_bridge::constants::EA_DEFAULT_STRATEGY_MAGIC,
     );
@@ -118,7 +101,7 @@ fn run_doctor(args: DoctorArgs) -> Result<(), Box<dyn std::error::Error>> {
         None
     };
 
-    let report = doctor(&dll_path, client.as_ref(), &manager, args.wal.as_deref());
+    let report = doctor(client.as_ref(), &manager, args.wal.as_deref());
     print_report(&report);
 
     if report.is_healthy() {

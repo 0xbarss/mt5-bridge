@@ -1,13 +1,13 @@
 # Python API Reference
 
-`mt5-bridge-py` provides PyO3 bindings for `mt5-bridge`, exposing a synchronous `Client` and an asynchronous `AsyncClient` (Tokio-backed) to Python. Both require `mt5_bridge.dll` and the `mt5_bridge.mq5` Expert Advisor running inside MetaTrader 5.
+`mt5-bridge-py` provides PyO3 bindings for `mt5-bridge`, exposing a synchronous `Client`, an asynchronous `AsyncClient` (Tokio-backed), and a multi-terminal `Mt5Manager` to Python. All connect directly over Windows Named Pipes to the `mt5_bridge.mq5` Expert Advisor running inside MetaTrader 5.
 
-Install under Wine Python 3.14:
+Install under Wine Python 3.11+:
 
 ```bash
 # Build the module (maturin) or use the prebuilt .pyd
 # Then:
-MT5_DLL_REQUIRE_HASH=true wine python.exe -m mt5_bridge_py
+wine python.exe -m mt5_bridge_py
 ```
 
 ---
@@ -81,7 +81,7 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 
 ## Sync Client
 
-`Client` is the synchronous Python client. One client per process (the DLL stores pipe state in process globals).
+`Client` is the synchronous Python client. Each `Client` owns an independent Windows Named Pipe connection directly in Rust (use `Client.connect_with_pipe` or `Mt5Manager` for multiple terminals).
 
 ### Connection
 
@@ -90,8 +90,10 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 | `Client()` | Connect with empty secret (convenience) |
 | `Client.connect_with_secret(secret: str)` | Class method — connect with pipe secret token |
 | `Client.connect(login, password, server)` | Class method — connect with login/password/server |
+| `Client.connect_with_pipe(pipe_name, secret=None, login=0, password="", server="")` | Class method — connect directly to a named pipe |
+| `client.is_alive()` | Returns `True` if the transport pipe is connected |
+| `client.pipe_name()` | Returns the active named pipe name (or `None`) |
 | `client.shutdown()` | Gracefully disconnect |
-| `client.process_connection_count()` | Returns 0 or 1 (process slot occupancy) |
 
 ### Market Data
 
@@ -179,10 +181,10 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 
 | Method | Returns | Description |
 | :--- | :--- | :--- |
-| `client.register_event_callback(cb)` | `int` | Register Python callable (event_type: int, payload: bytes) -> None invoked by the DLL on each streamed event |
+| `client.register_event_callback(cb)` | `int` | Register Python callable (event_type: int, payload: bytes) -> None invoked on each streamed event |
 | `client.poll_event(timeout_ms)` | `Optional[PyEvent]` | Poll for next event; None on timeout |
-| `client.events_dropped_total()` | `int` | DLL ring-buffer dropped-event count |
-| `client.get_orphan_count()` | `int` | Orphaned events held by DLL queue |
+| `client.events_dropped_total()` | `int` | Client event ring-buffer dropped-event count |
+| `client.get_orphan_count()` | `int` | Orphaned events held in the client queue |
 | `async for event in client.events(): ...` | `PyEvent` | Async event stream (yields PyEvent) |
 
 ### Example: Async Event Streaming
@@ -194,7 +196,7 @@ import mt5_bridge_py as mb
 async def main():
     client = mb.AsyncClient.connect_with_secret("test")
 
-    # Register a callback invoked by the DLL on each event
+    # Register a callback invoked on each event
     def on_event(event_type: int, payload: bytes):
         print(f"Event type={event_type}, payload_len={len(payload)}")
 
@@ -222,17 +224,64 @@ async def main():
 asyncio.run(main())
 ```
 
+### Concurrent Multi-Terminal Dispatch (`Mt5Manager`)
+
+- **Sync (`Client` / `TerminalHandle` / `Mt5Manager`):** Blocking Named Pipe I/O methods release the Python GIL (`py.detach`), so `concurrent.futures.ThreadPoolExecutor` calls against separate terminals execute in parallel.
+- **Async (`AsyncClient` / `AsyncTerminalHandle` / `Mt5Manager.*_async`):** Async methods offload blocking Named Pipe I/O onto Tokio's `spawn_blocking` pool and `.await` completion, so `asyncio.gather(...)` dispatches across multiple terminals concurrently without blocking the Python event loop.
+
+| Method | Returns | Description |
+| :--- | :--- | :--- |
+| `Mt5Manager()` | `Mt5Manager` | Create an empty multi-terminal manager |
+| `mgr.connect(id, pipe_name="mt5bridge", secret=None, login=0, password="", server="")` | `TerminalHandle` | Connect to a terminal synchronously |
+| `mgr.connect_with_config(TerminalConfig(id, pipe_name, secret=None, ...))` | `TerminalHandle` | Connect using a `TerminalConfig` |
+| `await mgr.connect_async(id, pipe_name="mt5bridge", secret=None, ...)` | `AsyncTerminalHandle` | Connect asynchronously (with `async` feature) |
+| `mgr.get(id)` / `mgr.get_async(id)` | `Optional[Handle]` | Look up a connected terminal handle |
+| `mgr.list()` / `mgr.statuses()` | `list[str]` / `list[PyTerminalStatus]` | Connected IDs and live statuses |
+| `mgr.disconnect(id)` / `mgr.disconnect_all()` | `bool` / `int` | Disconnect one or all terminals (also `*_async`) |
+
+```python
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
+import mt5_bridge_py as mb
+
+# Async: concurrent multi-terminal order dispatch via asyncio.gather
+async def trade_both_async():
+    mgr = mb.Mt5Manager()
+    h1, h2 = await asyncio.gather(
+        mgr.connect_async("term1", pipe_name="mt5bridge", secret="test"),
+        mgr.connect_async("term2", pipe_name="mt5bridge_2", secret="test"),
+    )
+    t1, t2 = await asyncio.gather(h1.symbol_tick("EURUSD"), h2.symbol_tick("EURUSD"))
+    r1, r2 = await asyncio.gather(
+        h1.order_send("EURUSD", "buy", 0.01, t1.ask, sl=round(t1.ask - 0.005, 5), comment="t1"),
+        h2.order_send("EURUSD", "buy", 0.01, t2.ask, sl=round(t2.ask - 0.005, 5), comment="t2"),
+    )
+    await asyncio.gather(h1.order_close(r1.order), h2.order_close(r2.order))
+    await mgr.disconnect_all_async()
+
+# Sync: concurrent multi-terminal calls via ThreadPoolExecutor (GIL released)
+def trade_both_sync():
+    mgr = mb.Mt5Manager()
+    h1 = mgr.connect("term1", pipe_name="mt5bridge", secret="test")
+    h2 = mgr.connect("term2", pipe_name="mt5bridge_2", secret="test")
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f1 = pool.submit(h1.account_info)
+        f2 = pool.submit(h2.account_info)
+        print(f1.result(), f2.result())
+    mgr.disconnect_all()
+```
+
 ---
 
 ## Full Test Suite
 
-A comprehensive Python test suite (101 tests) is committed at:
+A comprehensive Python test suite (111 tests) is committed at:
 
 ```
 crates/mt5-bridge-py/tests/test_all_features.py
 ```
 
-It exercises every exposed Python API against a live MT5 terminal under Wine Python 3.14:
+It exercises every exposed Python API against a live MT5 terminal under Wine Python 3.11+:
 
 | Category | Tests |
 | :--- | :--- |
@@ -248,19 +297,13 @@ It exercises every exposed Python API against a live MT5 terminal under Wine Pyt
 Run under Wine:
 
 ```bash
-# Sync tests (one process)
-MT5_DLL_REQUIRE_HASH=true wine python.exe crates/mt5-bridge-py/tests/test_all_features.py
+# Sync + multi-terminal + async tests
+MT5_PIPE_SECRET=test wine python.exe crates/mt5-bridge-py/tests/test_all_features.py
 
-# Async tests (separate process — one client per process limit)
-MT5_DLL_REQUIRE_HASH=true wine python.exe crates/mt5-bridge-py/tests/test_async_only.py
+# Async-only test suite (70 tests)
+MT5_PIPE_SECRET=test wine python.exe crates/mt5-bridge-py/tests/test_async_only.py
 ```
 
-> One client per process: The DLL enforces a single connection per process, so sync and async test suites must run in separate Wine Python processes.
-
----
-
-## Related Documents
-
-- [Getting Started](getting-started.md) — installation, EA setup, DLL build
+- [Getting Started](getting-started.md) — installation, EA setup, Wine setup
 - [Benchmarks](benchmarks.md) — Python streaming performance stats
 - [Protocol Specification](protocol.md) — binary wire protocol used by the Python bindings

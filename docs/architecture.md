@@ -8,13 +8,6 @@
 │                (mt5-bridge client crate)                │
 └────────────────────────────┬────────────────────────────┘
                              │
-                    Dynamic Linking (libloading)
-                             │
-┌────────────────────────────▼────────────────────────────┐
-│                     mt5_bridge.dll                      │
-│              (C++ Named Pipe Client DLL)                │
-└────────────────────────────┬────────────────────────────┘
-                             │
            Windows Named Pipe (\\.\pipe\mt5bridge)
                     Binary IPC Protocol
                              │
@@ -32,14 +25,14 @@
 ```
 
 - **IPC via Windows Named Pipes**: Operates locally via kernel memory with microsecond latency.
-- **Thread-safe & Resilient I/O**: The C++ DLL serializes requests using C++11 `std::mutex` and condition variables, preventing packet interleaving. When pipe I/O breaks or the terminal closes, the DLL automatically tears down and invalidates the pipe handle (`disconnect_locked`) to fail fast and cleanly reconnect.
+- **Thread-safe & Resilient I/O**: `Mt5Client` serializes outbound requests through its dedicated Tokio named-pipe transport actor, preventing packet interleaving. When pipe I/O breaks or the terminal closes, the transport tears down and invalidates the pipe handle to fail fast and allow clean reconnection.
 - **Bounded High-Throughput EA Timer Loop**: The MQL5 EA non-blockingly polls client connections on an optimized 1ms timer loop (`InpTimerIntervalMs = 1`), draining queued requests with strict execution bounds (`InpMaxRequestsPerTimer = 64` and `InpMaxTimerBudgetUs = 5000 µs`). This prevents request floods from starving MT5's single-threaded event loop or freezing the terminal UI.
 
 ### Security Model & Threat Assumptions
 
 1. **Local IPC Boundary**: Windows Named Pipes (`\\.\pipe\...`). All communication is strictly local to the machine running the MT5 terminal.
 2. **Persistent Authentication State**: The EA enforces connection authentication state. All incoming commands (`CMD_ORDER_SEND`, `CMD_ACCOUNT`, `CMD_RATES`, etc.) are rejected unless preceded by a valid, authenticated `CMD_INIT` handshake.
-3. **Wire Protocol Versioning**: `CMD_INIT` negotiates wire protocol versioning (`PROTOCOL_VERSION = 8`). Version mismatches between the client DLL and the EA are rejected immediately, guaranteeing ABI compatibility for packed structs.
+3. **Wire Protocol Versioning**: `CMD_INIT` negotiates wire protocol versioning (`PROTOCOL_VERSION = 8`). Version mismatches between the Rust client and the EA are rejected immediately, guaranteeing ABI compatibility for packed structs.
 4. **Shared Secret Token**: `InpPipeSecret` provides application-level authentication. `InpRequireSecret` is enabled by default (`true`), preventing the EA from starting without a secret configured. Provide the secret from Rust via `Mt5Client::connect_with_secret` or the `MT5_PIPE_SECRET` environment variable.
 5. **Explicit Pipe Security Descriptor (ACL)**: The named pipe is created with an explicit Win32 Security Descriptor (`InpPipeSDDL = "D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;OW)"`), restricting pipe access strictly to the owner user account, Local System, and Administrators.
 6. **Terminal Account Verification**: `HandleInit` verifies that the requested account login and trade server match the active MT5 terminal connection (`ACCOUNT_LOGIN` and `ACCOUNT_SERVER`), preventing accidental execution against the wrong account.
@@ -153,7 +146,7 @@ A production-grade algorithmic trading architecture strictly separates **transpo
 
 In high-volatility market conditions (e.g. major news releases), quote or transaction generation can outpace consumer processing. `mt5-bridge` ensures pipeline backpressure and event loss are strictly observable:
 
-- **C++ Ring Buffer with Overwrite Protection**: The C++ DLL maintains an internal circular ring buffer (default 8,192 slots). When downstream consumers fail to drain events before the buffer cycles, older unread events are overwritten safely without memory leaks, and an atomic counter `g_events_dropped_total` is incremented.
+- **Bounded Event Ring Buffer with Overwrite Protection**: Each `Mt5Client` maintains an internal bounded ring buffer (default 8,192 slots) in its event dispatcher. When downstream consumers fail to drain events before the buffer cycles, older unread events are overwritten safely without memory leaks, and the atomic `events_dropped_total` counter is incremented.
 - **Client Drop Counter Inspection**: Call `Mt5Client::events_dropped_total(&self) -> u64` at any time to monitor dropped events across all active subscriptions.
 - **MQL5 EA Drops Alerting**: The EA maintains independent queue counters (`g_ticks_dropped_total`, `g_trades_dropped_total`) and emits periodic warning alerts to the MT5 Experts log whenever queue capacity thresholds are exceeded.
 - **Dual Stream Modes**:
@@ -171,9 +164,9 @@ In high-volatility market conditions (e.g. major news releases), quote or transa
 
 ### Concurrency, Latency & Serialization
 
-- **Single-Channel Serialization**: All requests through `Mt5Client` are serialized through a C++11 `std::mutex` in `mt5_bridge.dll` and handled sequentially by the MQL5 EA on a timer loop.
+- **Single-Channel Serialization**: Requests on a single `Mt5Client` are serialized through its dedicated named-pipe transport actor and handled sequentially by the MQL5 EA on a timer loop.
 - **Bounded Timer Draining**: The EA runs an optimized 1ms timer (`InpTimerIntervalMs = 1`) and drains buffered pipe requests up to `InpMaxRequestsPerTimer` (64) or `InpMaxTimerBudgetUs` (5000 µs) per tick. This yields ultra-low latency while preserving MT5 terminal UI responsiveness.
-- **Broken Pipe Invalidation**: On pipe I/O failure (`ERROR_BROKEN_PIPE`, broken socket/pipe, or client crash), the C++ DLL automatically closes and invalidates the pipe handle (`disconnect_locked()`), allowing downstream callers to handle the error immediately without deadlocking.
+- **Broken Pipe Invalidation**: On pipe I/O failure (`ERROR_BROKEN_PIPE`, broken socket/pipe, or client crash), the Rust transport closes and invalidates the pipe handle, allowing downstream callers to handle the error immediately without deadlocking.
 - **Multi-Symbol Throughput Guidelines**: For multi-symbol streaming, configure balanced polling intervals (e.g. 50ms–100ms across 10+ symbols) to prevent pipe queue serialization backpressure, or run separate dedicated MT5 terminal instances with independent pipe names (`InpPipeName`).
 - **Latency Expectations**:
   - Live order execution (`order_send`, `order_close`) takes typical local pipe turn-around plus broker execution round-trip latency.

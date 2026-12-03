@@ -15,11 +15,9 @@ Thank you for your interest in contributing to **mt5-bridge**! Whether you are r
   - [Prerequisites](#prerequisites)
   - [Cloning & Building](#cloning--building)
   - [Testing](#testing)
-  - [Building the C++ DLL](#building-the-c-dll)
 - [Commit Message Conventions](#commit-message-conventions)
 - [Code Style Guidelines](#code-style-guidelines)
   - [Rust](#rust)
-  - [C++ / DLL](#c--dll)
   - [MQL5](#mql5)
 - [Pull Request Process](#pull-request-process)
 
@@ -68,9 +66,6 @@ Feature requests are welcome! When opening an issue for a feature idea, please d
 
 - **Rust**: 1.81 or newer (via `rustup`).
 - **MetaTrader 5**: Windows desktop terminal or running under Wine on Linux.
-- **C++ Cross-Compiler** (only if modifying `bridge_dll/`):
-  - On Linux: `mingw-w64-gcc` (`sudo apt install gcc-mingw-w64 g++-mingw-w64` or `sudo pacman -S mingw-w64-gcc`).
-  - On Windows: Visual Studio 2019/2022 (MSVC) or MinGW-w64.
 
 ### Cloning & Building
 
@@ -94,26 +89,9 @@ cargo test
 ```
 
 This verifies:
-- C ABI struct memory layouts (`Mt5SymInfo`, `Mt5Rate`, `Mt5Tick`, `Mt5TradeResult`).
+- Wire struct memory layouts (`Mt5SymInfo`, `Mt5Rate`, `Mt5Tick`, `Mt5TradeResult`).
 - Timeframe mappings, conversions, and serialization.
 - Mathematical helpers (lot rounding, typical price, profit calculation).
-
-### Building the C++ DLL
-
-If you make modifications to [`bridge_dll/mt5_bridge.cpp`](bridge_dll/mt5_bridge.cpp) or [`bridge_dll/mt5_bridge.h`](bridge_dll/mt5_bridge.h):
-
-```bash
-cd bridge_dll
-
-# Cross-compile from Linux (outputs to build/mt5_bridge.dll and project root)
-./build.sh
-```
-
-On Windows with MSVC:
-```cmd
-cd bridge_dll
-cl /O2 /LD /DMT5_BRIDGE_EXPORTS mt5_bridge.cpp /link kernel32.lib /OUT:..\mt5_bridge.dll
-```
 
 ---
 
@@ -165,13 +143,7 @@ refactor: simplify pipe reconnect polling logic
   cargo clippy --all-targets --all-features
   ```
 - **Error Handling**: Avoid `unwrap()` or `expect()` in library code (`src/`). Return `Result<T, Mt5Error>`.
-- **ABI Safety**: Never modify the field layouts of structs in `src/ffi.rs` without updating `bridge_dll/mt5_bridge.h` and `mql5/Experts/mt5_bridge.mq5` correspondingly.
-
-### C++ / DLL
-
-- Adhere to C++17.
-- Preserve `#pragma pack(push, 1)` and 1-byte alignment across all wire structs.
-- Statically link runtime libraries (`-static-libgcc -static-libstdc++`) so the generated DLL avoids external dependencies on MinGW GCC runtime DLLs (`libgcc_s_seh-1.dll`, `libstdc++-6.dll`, `libwinpthread-1.dll`), relying only on standard Windows system libraries (`KERNEL32.dll` and UCRT/`msvcrt.dll`).
+- **Wire Safety**: Never modify the field layouts of structs in `src/ffi.rs` without updating `mql5/Experts/mt5_bridge.mq5` and `mql5/Include/Mt5Bridge/*.mqh` correspondingly.
 
 ### MQL5
 

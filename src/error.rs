@@ -6,24 +6,7 @@ pub type Result<T, E = Mt5Error> = std::result::Result<T, E>;
 /// Errors returned by the MetaTrader 5 bridge client.
 #[derive(Debug, Error)]
 pub enum Mt5Error {
-    #[error("Failed to load MT5 bridge DLL '{path}': {source}")]
-    DllLoadError {
-        path: String,
-        #[source]
-        source: libloading::Error,
-    },
-
-    #[error("MT5 bridge DLL path '{path}' is not safe to load: {reason}")]
-    InvalidDllPath { path: String, reason: String },
-
-    #[error("Required DLL symbol '{symbol}' was not found: {source}")]
-    SymbolNotFound {
-        symbol: &'static str,
-        #[source]
-        source: libloading::Error,
-    },
-
-    #[error("MT5 bridge initialization failed with status code {0}. Please ensure MT5 terminal is running, the EA is attached to an active chart, 'Allow DLL imports' is enabled, and credentials are correct.")]
+    #[error("MT5 bridge initialization failed with status code {0}. Please ensure MT5 terminal is running, the EA is attached to an active chart, and credentials are correct.")]
     InitFailed(i32),
 
     #[error("CopyRates failed for symbol '{symbol}' (status {status})")]
@@ -128,7 +111,7 @@ pub enum Mt5Error {
     #[error("Order state persistence error: {0}")]
     PersistenceError(String),
 
-    #[error("Optional export '{0}' is not supported by the loaded DLL")]
+    #[error("Optional feature '{0}' is not supported")]
     UnsupportedFeature(&'static str),
 
     #[error("String contains interior null byte: {0}")]

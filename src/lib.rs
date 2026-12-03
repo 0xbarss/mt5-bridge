@@ -14,10 +14,6 @@
 //! │   Rust Application     │
 //! │  (mt5-bridge client)   │
 //! └───────────┬────────────┘
-//!             │ FFI (libloading)
-//! ┌───────────▼────────────┐
-//! │     mt5_bridge.dll     │  (C++ Named Pipe Client)
-//! └───────────┬────────────┘
 //!             │ Windows Named Pipe (\\.\pipe\mt5bridge)
 //! ┌───────────▼────────────┐
 //! │    mt5_bridge.mq5      │  (MQL5 Expert Advisor Pipe Server)
@@ -69,6 +65,7 @@ pub mod journal;
 pub mod market;
 pub mod position_book;
 pub mod prelude;
+pub mod protocol;
 pub mod reconciliation;
 pub mod retry;
 pub mod risk;
@@ -77,6 +74,7 @@ pub mod schema;
 pub mod session;
 pub mod sync;
 pub mod trade;
+pub mod transport;
 pub mod types;
 
 #[cfg(feature = "serde_json")]
@@ -100,7 +98,9 @@ pub use backend::{
 };
 #[cfg(feature = "async")]
 pub use client::AsyncMt5Client;
-pub use client::Mt5Client;
+pub use client::{
+    Mt5Client, Mt5Manager, TerminalConfig, TerminalHandle, TerminalId, TerminalStatus,
+};
 pub use constants::*;
 pub use error::{classify_retcode, mt5_retcode_description, Mt5Error, Result, RetcodeClass};
 pub use ffi::PROTOCOL_VERSION;

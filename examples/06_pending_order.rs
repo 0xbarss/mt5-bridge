@@ -28,14 +28,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let point = info.point;
     let volume = info.min_lot;
 
-    // Place BuyLimit 200 points below current Bid, rounded to broker tick size
+    // Place BuyLimit 200 points below current Bid, rounded to broker tick size.
+    // A stop loss is mandatory for every order (the EA rejects orders without one).
     let limit_price = info.round_price(tick.bid - (200.0 * point));
+    let sl = info.round_price(limit_price - (100.0 * point));
+    let tp = info.round_price(limit_price + (100.0 * point));
     println!(
-        "Placing BuyLimit order at {:.5} for {:.2} lots...",
-        limit_price, volume
+        "Placing BuyLimit order at {:.5} (SL={:.5}, TP={:.5}) for {:.2} lots...",
+        limit_price, sl, tp, volume
     );
 
     let req = OrderRequest::pending(symbol, OrderType::BuyLimit, volume, limit_price)
+        .stop_loss(sl)
+        .take_profit(tp)
         .magic(EA_DEFAULT_MAGIC)
         .comment("test_buylimit");
 
@@ -61,6 +66,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("  Status:   {:?}", result.status());
     println!("  Price:    {:.5}", result.price);
 
+    // Modify the pending order's SL/TP
+    let new_sl = info.round_price(limit_price - (150.0 * point));
+    let new_tp = info.round_price(limit_price + (150.0 * point));
+    println!(
+        "Modifying pending order {} SL-> {:.5}, TP-> {:.5}...",
+        result.order, new_sl, new_tp
+    );
+    let mod_res = client.order_modify(
+        result.order,
+        mt5_bridge::types::Level::Set(new_sl),
+        mt5_bridge::types::Level::Set(new_tp),
+    )?;
+    println!(
+        "✓ Pending order modified! (retcode: {} - {})",
+        mod_res.retcode,
+        mod_res.description()
+    );
+    assert!(mod_res.is_success());
+
     // Cancel the pending order by ticket
     println!("Cancelling pending order ticket {}...", result.order);
     let cancel_res = client.order_close(result.order)?;
@@ -69,6 +93,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         cancel_res.retcode,
         cancel_res.description()
     );
+    assert!(cancel_res.is_success());
 
+    println!("\n✓ Pending order lifecycle (place w/ SL/TP → modify → cancel) completed successfully!");
     Ok(())
 }

@@ -23,9 +23,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(ping.protocol, ffi::PROTOCOL_VERSION);
 
     // human readable server time
-    let dt = Utc.timestamp_opt(ping.server_time_secs, 0).single().unwrap_or_default();
+    let dt = Utc
+        .timestamp_opt(ping.server_time_secs, 0)
+        .single()
+        .unwrap_or_default();
     println!("  server time (UTC): {}", dt.format("%Y-%m-%d %H:%M:%S"));
-    assert!(ping.rtt_us < 5_000_000, "round trip should be well under 5s on localhost");
+    assert!(
+        ping.rtt_us < 5_000_000,
+        "round trip should be well under 5s on localhost"
+    );
 
     // ---- Stats: bridge-wide counters ----
     let stats = client.stats()?;

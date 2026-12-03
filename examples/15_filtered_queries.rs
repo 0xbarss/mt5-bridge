@@ -19,17 +19,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // ---- Positions filtered by magic + symbol ----
     let positions = client.positions_filtered(Some(MAGIC), Some(SYMBOL))?;
     println!("=== Filtered Queries ===");
-    println!("  positions (magic={}, symbol={}): {}", MAGIC, SYMBOL, positions.len());
+    println!(
+        "  positions (magic={}, symbol={}): {}",
+        MAGIC,
+        SYMBOL,
+        positions.len()
+    );
     for p in &positions {
         println!(
             "    ticket={} type={:?} volume={} price_open={} sl={} tp={} symbol={}",
-            p.ticket,
-            p.position_type,
-            p.volume,
-            p.price_open,
-            p.stop_loss,
-            p.take_profit,
-            p.symbol
+            p.ticket, p.position_type, p.volume, p.price_open, p.stop_loss, p.take_profit, p.symbol
         );
     }
 
@@ -37,7 +36,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let orders = client.pending_orders_filtered(Some(MAGIC), Some(SYMBOL))?;
     println!(
         "  pending orders (magic={}, symbol={}): {}",
-        MAGIC, SYMBOL, orders.len()
+        MAGIC,
+        SYMBOL,
+        orders.len()
     );
     for o in &orders {
         println!(
@@ -47,12 +48,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     // ---- Deals filtered by magic + symbol (last 30 days) ----
-    let now = Utc::now().timestamp() as i64;
+    let now = Utc::now().timestamp();
     let from = now - 30 * 86400;
     let deals = client.deals_filtered(from, now, Some(MAGIC), Some(SYMBOL))?;
     println!(
         "  deals (magic={}, symbol={}, last 30d): {}",
-        MAGIC, SYMBOL, deals.len()
+        MAGIC,
+        SYMBOL,
+        deals.len()
     );
     for d in &deals {
         println!(

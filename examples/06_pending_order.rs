@@ -95,6 +95,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     assert!(cancel_res.is_success());
 
-    println!("\n✓ Pending order lifecycle (place w/ SL/TP → modify → cancel) completed successfully!");
+    println!(
+        "\n✓ Pending order lifecycle (place w/ SL/TP → modify → cancel) completed successfully!"
+    );
     Ok(())
 }

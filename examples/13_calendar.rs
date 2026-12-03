@@ -48,7 +48,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("\n=== Calendar Countries ===");
     match client.calendar_countries() {
         Ok(countries) => {
-            println!("  {} country/currency region(s): {}", countries.len(), countries.join(", "));
+            println!(
+                "  {} country/currency region(s): {}",
+                countries.len(),
+                countries.join(", ")
+            );
             assert!(!countries.is_empty());
         }
         Err(e) => {

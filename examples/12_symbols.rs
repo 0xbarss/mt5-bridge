@@ -37,11 +37,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert!(all.len() >= 5);
 
     // ---- Symbols filtered by predicate ----
-    let majors: Vec<_> = client
-        .symbols_filtered(|s| s.symbol.starts_with("EUR") || s.symbol.starts_with("GBP"))?;
+    let majors: Vec<_> =
+        client.symbols_filtered(|s| s.symbol.starts_with("EUR") || s.symbol.starts_with("GBP"))?;
     println!("\n--- filtered (EUR*/GBP*) ---");
     for s in &majors {
-        println!("  {} (digits={}, min_lot={})", s.symbol, s.digits, s.min_lot);
+        println!(
+            "  {} (digits={}, min_lot={})",
+            s.symbol, s.digits, s.min_lot
+        );
     }
     assert!(!majors.is_empty());
 

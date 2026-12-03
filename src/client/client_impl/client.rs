@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 /// `mt5_bridge.mq5` Expert Advisor running inside MetaTrader 5.
 ///
 /// Multiple concurrent `Mt5Client` instances may exist in the same process
-/// (for example, via [`Mt5Client::connect_with_pipe`] or [`crate::Mt5Manager`]).
+/// (for example, via `Mt5Client::connect_with_pipe` or [`crate::Mt5Manager`]).
 pub struct Mt5Client {
     pub(crate) direct: Box<super::direct::DirectClient>,
     pub(crate) symbol_cache: Arc<Mutex<HashMap<String, (SymbolInfo, Instant)>>>,

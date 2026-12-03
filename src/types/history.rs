@@ -31,7 +31,7 @@ impl HistoryState {
         HistoryState::Pending,
     ];
 
-    /// Returns the higher-priority of `self` and `other` per [`PRIORITY`](Self::PRIORITY).
+    /// Returns the higher-priority of `self` and `other` per `PRIORITY`.
     pub fn max(self, other: HistoryState) -> HistoryState {
         let self_idx = Self::PRIORITY.iter().position(|&s| s == self).unwrap();
         let other_idx = Self::PRIORITY.iter().position(|&s| s == other).unwrap();

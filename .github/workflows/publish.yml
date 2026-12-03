@@ -9,8 +9,37 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  verify:
+    name: Verify Tag, Tests, and Versions
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run Rust test suite
+        run: cargo test --all-features
+
+      - name: Check tag matches crate versions
+        shell: bash
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          crate=$(grep -m1 '^version = ' Cargo.toml | sed -E 's/.*"(.*)"/\1/')
+          py_crate=$(grep -m1 '^version = ' crates/mt5-bridge-py/Cargo.toml | sed -E 's/.*"(.*)"/\1/')
+          py_project=$(grep -m1 '^version = ' crates/mt5-bridge-py/pyproject.toml | sed -E 's/.*"(.*)"/\1/')
+          echo "tag=$tag crate=$crate py_crate=$py_crate py_project=$py_project"
+          test "$tag" = "$crate"
+          test "$tag" = "$py_crate"
+          test "$tag" = "$py_project"
+
   build-wheels:
     name: Build wheels on ${{ matrix.os }} (Python ${{ matrix.python-version }})
+    needs: verify
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -48,9 +77,39 @@ jobs:
           path: crates/mt5-bridge-py/dist/*.whl
           retention-days: 7
 
+  build-sdist:
+    name: Build source distribution
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install maturin
+        run: pip install maturin
+
+      - name: Build sdist
+        run: maturin sdist --out dist
+        working-directory: crates/mt5-bridge-py
+
+      - name: Upload sdist artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sdist
+          path: crates/mt5-bridge-py/dist/*.tar.gz
+          retention-days: 7
+
   publish:
     name: Publish to PyPI
-    needs: build-wheels
+    needs: [build-wheels, build-sdist]
     runs-on: ubuntu-latest
     environment:
       name: pypi
@@ -58,13 +117,13 @@ jobs:
     permissions:
       id-token: write  # Required for trusted publishing
     steps:
-      - name: Download all wheel artifacts
+      - name: Download all artifacts
         uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
 
-      - name: List wheels
+      - name: List artifacts
         run: ls -la dist/
 
       - name: Publish to PyPI (Trusted Publishing)

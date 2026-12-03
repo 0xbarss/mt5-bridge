@@ -159,8 +159,41 @@ jobs:
       - name: Build all fuzz targets
         run: cargo fuzz build
 
+  python-package:
+    name: Python Package (Build & Import)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install maturin and pytest
+        run: pip install maturin pytest
+
+      - name: Build wheel
+        run: maturin build --release --out dist
+        working-directory: crates/mt5-bridge-py
+
+      - name: Install wheel
+        shell: pwsh
+        run: Get-ChildItem crates/mt5-bridge-py/dist -Filter *.whl | ForEach-Object { pip install $_.FullName }
+
+      - name: Import smoke tests
+        run: pytest tests/test_import.py
+        working-directory: crates/mt5-bridge-py
+
   windows-build:
-    name: Windows Native (Test & MSVC DLL)
+    name: Windows Native (Test)
     runs-on: windows-latest
     steps:
       - name: Checkout repository
@@ -174,12 +207,3 @@ jobs:
 
       - name: Run test suite on Windows
         run: cargo test --all-features
-
-      - name: Build DLL with MSVC CMake
-        run: |
-          cmake -B bridge_dll/build -S bridge_dll
-          cmake --build bridge_dll/build --config Release
-
-      - name: Verify Windows DLL output
-        run: |
-          Get-Item bridge_dll/build/Release/mt5_bridge.dll

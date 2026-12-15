@@ -14,10 +14,15 @@
 
 mod constants;
 mod errors;
+mod numpy_out;
 mod order_manager;
 mod streaming;
 use constants::{parse_order_type, parse_timeframe, PyOrderTypeArg, PyTimeframeArg};
 use errors::to_py_err;
+use numpy_out::{
+    bar_to_namedtuple, bars_to_numpy_or_columns, rate_to_namedtuple, rates_to_columns,
+    rates_to_numpy_or_columns, tick_to_namedtuple,
+};
 
 use std::time::Duration;
 
@@ -272,6 +277,10 @@ impl PyTick {
         (self.ask + self.bid) / 2.0
     }
 
+    fn as_namedtuple(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        tick_to_namedtuple(py, self)
+    }
+
     fn __repr__(&self) -> String {
         format!(
             "Tick(symbol={}, bid={}, ask={}, time_msc={})",
@@ -341,6 +350,10 @@ impl PyBar {
 
     fn is_bullish(&self) -> bool {
         self.close > self.open
+    }
+
+    fn as_namedtuple(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        bar_to_namedtuple(py, self)
     }
 
     fn __repr__(&self) -> String {
@@ -435,6 +448,10 @@ impl PyRate {
         self.close > self.open
     }
 
+    fn as_namedtuple(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        rate_to_namedtuple(py, self)
+    }
+
     fn __repr__(&self) -> String {
         format!(
             "Rate(time={}, open={}, high={}, low={}, close={}, volume={}, spread={}, real_volume={})",
@@ -522,6 +539,16 @@ impl PyHistoryResult {
 
     fn is_terminal(&self) -> bool {
         self.state == "complete" || self.state == "cancelled"
+    }
+
+    /// Convert `rates` to a NumPy structured array, or `RatesColumns` namedtuple if NumPy is unavailable.
+    fn to_numpy(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        rates_to_numpy_or_columns(py, &self.rates)
+    }
+
+    /// Convert `rates` to a `RatesColumns` namedtuple of Python lists.
+    fn to_columns(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        rates_to_columns(py, &self.rates)
     }
 
     fn __len__(&self) -> usize {
@@ -1245,6 +1272,59 @@ impl Client {
         Ok(rates.into_iter().map(PyRate::from).collect())
     }
 
+    /// Fetch historical OHLCV bars as a NumPy structured array (or `BarsColumns` namedtuple if NumPy is unavailable).
+    fn copy_bars_np(
+        &self,
+        py: Python<'_>,
+        symbol: &str,
+        timeframe: PyTimeframeArg,
+        from: i64,
+        to: i64,
+    ) -> PyResult<Py<PyAny>> {
+        let tf = parse_timeframe(timeframe)?;
+        let bars = py
+            .detach(|| self.inner.copy_bars(symbol, tf, from, to))
+            .map_err(to_py_err)?;
+        bars_to_numpy_or_columns(py, &bars)
+    }
+
+    /// Fetch raw historical rates as a NumPy structured array (or `RatesColumns` namedtuple if NumPy is unavailable).
+    fn copy_rates_np(
+        &self,
+        py: Python<'_>,
+        symbol: &str,
+        timeframe: PyTimeframeArg,
+        from: i64,
+        to: i64,
+    ) -> PyResult<Py<PyAny>> {
+        let tf = parse_timeframe(timeframe)?;
+        let rates = py
+            .detach(|| self.inner.copy_rates(symbol, tf, from, to))
+            .map_err(to_py_err)?;
+        rates_to_numpy_or_columns(py, &rates)
+    }
+
+    /// Fetch historical rates in chunks as a NumPy structured array (or `RatesColumns` namedtuple if NumPy is unavailable).
+    #[pyo3(signature = (symbol, timeframe, start, end, chunk_bars=2000))]
+    fn copy_rates_chunked_np(
+        &self,
+        py: Python<'_>,
+        symbol: &str,
+        timeframe: PyTimeframeArg,
+        start: i64,
+        end: i64,
+        chunk_bars: usize,
+    ) -> PyResult<Py<PyAny>> {
+        let tf = parse_timeframe(timeframe)?;
+        let rates = py
+            .detach(|| {
+                self.inner
+                    .copy_rates_chunked(symbol, tf, start, end, chunk_bars)
+            })
+            .map_err(to_py_err)?;
+        rates_to_numpy_or_columns(py, &rates)
+    }
+
     /// Fetch historical rates in chunks and return a `HistoryResult` with state and missing ranges.
     #[pyo3(signature = (symbol, timeframe, start, end, chunk_bars=2000))]
     fn copy_rates_chunked_detailed(
@@ -1921,6 +2001,59 @@ impl AsyncClient {
             .run_blocking(move || inner.copy_rates_chunked(&symbol, tf, start, end, chunk_bars))
             .await?;
         Ok(rates.into_iter().map(PyRate::from).collect())
+    }
+
+    /// Fetch historical OHLCV bars as a NumPy structured array (or `BarsColumns` namedtuple if NumPy is unavailable).
+    async fn copy_bars_np(
+        &self,
+        symbol: &str,
+        timeframe: PyTimeframeArg,
+        from: i64,
+        to: i64,
+    ) -> PyResult<Py<PyAny>> {
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        let tf = parse_timeframe(timeframe)?;
+        let bars = self
+            .run_blocking(move || inner.copy_bars(&symbol, tf, from, to))
+            .await?;
+        Python::attach(|py| bars_to_numpy_or_columns(py, &bars))
+    }
+
+    /// Fetch raw historical rates as a NumPy structured array (or `RatesColumns` namedtuple if NumPy is unavailable).
+    async fn copy_rates_np(
+        &self,
+        symbol: &str,
+        timeframe: PyTimeframeArg,
+        from: i64,
+        to: i64,
+    ) -> PyResult<Py<PyAny>> {
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        let tf = parse_timeframe(timeframe)?;
+        let rates = self
+            .run_blocking(move || inner.copy_rates(&symbol, tf, from, to))
+            .await?;
+        Python::attach(|py| rates_to_numpy_or_columns(py, &rates))
+    }
+
+    /// Fetch historical rates in chunks as a NumPy structured array (or `RatesColumns` namedtuple if NumPy is unavailable).
+    #[pyo3(signature = (symbol, timeframe, start, end, chunk_bars=2000))]
+    async fn copy_rates_chunked_np(
+        &self,
+        symbol: &str,
+        timeframe: PyTimeframeArg,
+        start: i64,
+        end: i64,
+        chunk_bars: usize,
+    ) -> PyResult<Py<PyAny>> {
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        let tf = parse_timeframe(timeframe)?;
+        let rates = self
+            .run_blocking(move || inner.copy_rates_chunked(&symbol, tf, start, end, chunk_bars))
+            .await?;
+        Python::attach(|py| rates_to_numpy_or_columns(py, &rates))
     }
 
     /// Fetch historical rates in chunks and return a `HistoryResult` with state and missing ranges.

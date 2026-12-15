@@ -489,3 +489,94 @@ def test_fake_pipe_constants_and_enums():
         await aclient.shutdown()
 
     asyncio.run(run_async())
+
+
+def test_fake_pipe_numpy_and_namedtuples():
+    import sys
+    import numpy as np
+
+    client = testing.connect_fake()
+    bars = client.copy_bars("EURUSD", "H1", 1_700_000_000, 1_700_010_000)
+    bars_np = client.copy_bars_np("EURUSD", mb.Timeframe.H1, 1_700_000_000, 1_700_010_000)
+    assert isinstance(bars_np, np.ndarray)
+    assert bars_np.dtype.names == ("time", "open", "high", "low", "close", "volume")
+    assert bars_np.dtype.itemsize == 48
+    assert bars_np.flags.writeable is True
+    assert len(bars_np) == len(bars) >= 1
+    assert int(bars_np["time"][0]) == bars[0].time
+    assert float(bars_np["close"][0]) == bars[0].close
+
+    rates = client.copy_rates("EURUSD", "M5", 1_700_000_000, 1_700_010_000)
+    rates_np = client.copy_rates_np("EURUSD", mb.TIMEFRAME_M5, 1_700_000_000, 1_700_010_000)
+    assert isinstance(rates_np, np.ndarray)
+    assert rates_np.dtype.names == (
+        "time",
+        "open",
+        "high",
+        "low",
+        "close",
+        "tick_volume",
+        "spread",
+        "real_volume",
+    )
+    assert rates_np.dtype.itemsize == 60
+    assert len(rates_np) == len(rates) >= 1
+    assert int(rates_np["tick_volume"][0]) == rates[0].tick_volume
+    assert int(rates_np["spread"][0]) == rates[0].spread
+
+    chunked_np = client.copy_rates_chunked_np("EURUSD", "M5", 1_700_000_000, 1_700_010_000, chunk_bars=100)
+    assert isinstance(chunked_np, np.ndarray)
+    assert len(chunked_np) == len(rates)
+
+    detailed = client.copy_rates_chunked_detailed("EURUSD", "M5", 1_700_000_000, 1_700_010_000)
+    assert len(detailed.to_numpy()) == len(detailed.rates)
+    cols = detailed.to_columns()
+    assert cols._fields == ("time", "open", "high", "low", "close", "tick_volume", "spread", "real_volume")
+    assert len(cols.time) == len(detailed.rates)
+    assert cols.close[0] == detailed.rates[0].close
+
+    # Per-record namedtuple conversions.
+    bar_nt = bars[0].as_namedtuple()
+    assert bar_nt._fields == ("time", "open", "high", "low", "close", "volume")
+    assert bar_nt.close == bars[0].close
+
+    rate_nt = rates[0].as_namedtuple()
+    assert rate_nt._fields == ("time", "open", "high", "low", "close", "tick_volume", "spread", "real_volume")
+    assert rate_nt.tick_volume == rates[0].tick_volume
+
+    tick = client.symbol_tick("EURUSD")
+    tick_nt = tick.as_namedtuple()
+    assert tick_nt.symbol == tick.symbol and tick_nt.bid == tick.bid
+
+    # Verify fallback to columnar namedtuples when numpy cannot be imported.
+    saved_numpy = sys.modules.get("numpy")
+    sys.modules["numpy"] = None
+    try:
+        bars_fb = client.copy_bars_np("EURUSD", "H1", 1_700_000_000, 1_700_010_000)
+        assert not isinstance(bars_fb, np.ndarray)
+        assert bars_fb._fields == ("time", "open", "high", "low", "close", "volume")
+        assert len(bars_fb.time) == len(bars)
+        assert bars_fb.close[0] == bars[0].close
+
+        rates_fb = client.copy_rates_np("EURUSD", "M5", 1_700_000_000, 1_700_010_000)
+        assert rates_fb._fields == ("time", "open", "high", "low", "close", "tick_volume", "spread", "real_volume")
+        assert len(rates_fb.tick_volume) == len(rates)
+    finally:
+        if saved_numpy is not None:
+            sys.modules["numpy"] = saved_numpy
+        else:
+            sys.modules.pop("numpy", None)
+
+    client.shutdown()
+
+    async def run_async():
+        aclient = testing.connect_fake_async()
+        abars_np = await aclient.copy_bars_np("EURUSD", mb.Timeframe.H1, 1_700_000_000, 1_700_010_000)
+        assert isinstance(abars_np, np.ndarray) and len(abars_np) >= 1
+        arates_np = await aclient.copy_rates_np("EURUSD", mb.Timeframe.M5, 1_700_000_000, 1_700_010_000)
+        assert isinstance(arates_np, np.ndarray) and len(arates_np) >= 1
+        achunked_np = await aclient.copy_rates_chunked_np("EURUSD", "M5", 1_700_000_000, 1_700_010_000)
+        assert isinstance(achunked_np, np.ndarray) and len(achunked_np) == len(arates_np)
+        await aclient.shutdown()
+
+    asyncio.run(run_async())

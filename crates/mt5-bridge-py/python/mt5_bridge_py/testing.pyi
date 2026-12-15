@@ -1,0 +1,6 @@
+"""Type stubs for `mt5_bridge_py.testing`."""
+
+from . import AsyncClient, Client
+
+def connect_fake() -> tuple[Client, str]: ...
+async def connect_fake_async() -> tuple[AsyncClient, str]: ...

@@ -118,7 +118,7 @@ Detailed documentation has been split into focused files under [`docs/`](docs):
 | [Benchmarks](docs/benchmarks.md) | Latency, throughput, fanout, jitter, Python streaming stats |
 | [Multi-Instance](docs/multi-instance.md) | Running multiple MT5 terminals/accounts concurrently |
 | [Troubleshooting](docs/troubleshooting.md) | Common issues & fixes |
-| [Examples](docs/examples.md) | Consolidated code examples (1–13 + Python) |
+| [Examples](docs/examples.md) | Consolidated code examples (1–15 + Python) |
 | [Protocol Specification](docs/protocol.md) | Binary wire protocol, packet framing, command table, packed struct layouts |
 
 ---

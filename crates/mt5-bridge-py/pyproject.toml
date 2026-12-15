@@ -32,7 +32,8 @@ homepage = "https://github.com/0xbarss/mt5-bridge"
 
 [tool.maturin]
 features = ["async"]
-module-name = "mt5_bridge_py"
+python-source = "python"
+module-name = "mt5_bridge_py._mt5_bridge_py"
 manifest-path = "Cargo.toml"
 
 [project.optional-dependencies]

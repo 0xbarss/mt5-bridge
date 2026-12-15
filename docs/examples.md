@@ -671,6 +671,22 @@ async def main():
 asyncio.run(main())
 ```
 
+## Example 14 — Subscription Registration (`14_subscriptions.rs`)
+
+Registers and unregisters tick, trade, book, and bar subscriptions on `Mt5Client` (including idempotent duplicate registration):
+
+```bash
+cargo run --example 14_subscriptions
+```
+
+## Example 15 — Filtered Queries (`15_filtered_queries.rs`)
+
+Queries open positions, pending orders, and historical deals filtered by magic number and symbol (`positions_filtered`, `pending_orders_filtered`, `deals_filtered`):
+
+```bash
+cargo run --example 15_filtered_queries
+```
+
 ## Related Documents
 
 - [Python API](python-api.md) — full Python `Client` / `AsyncClient` reference

@@ -135,3 +135,49 @@ def test_order_manager_and_safety_policy():
         raise AssertionError("expected Mt5Error for zero magic")
     except mb.Mt5Error:
         pass
+
+
+def test_type_stubs_cover_exports():
+    import ast
+    from pathlib import Path
+
+    pkg_dir = Path(getattr(mb, "__file__", "")).parent if getattr(mb, "__file__", None) else None
+    if not pkg_dir or not (pkg_dir / "__init__.pyi").exists():
+        pkg_dir = Path(__file__).resolve().parents[1] / "python" / "mt5_bridge_py"
+
+    assert (pkg_dir / "py.typed").is_file(), "missing py.typed marker"
+
+    def declared_names(pyi_path: Path) -> set[str]:
+        tree = ast.parse(pyi_path.read_text(encoding="utf-8"))
+        names: set[str] = set()
+        for node in tree.body:
+            if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+                names.add(node.name)
+            elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+                names.add(node.target.id)
+            elif isinstance(node, ast.ImportFrom):
+                for alias in node.names:
+                    names.add(alias.asname or alias.name)
+        return names
+
+    init_names = declared_names(pkg_dir / "__init__.pyi")
+    const_names = declared_names(pkg_dir / "constants.pyi")
+    testing_names = declared_names(pkg_dir / "testing.pyi")
+
+    assert "connect_fake" in testing_names
+    assert "connect_fake_async" in testing_names
+
+    missing_root = [
+        name
+        for name in dir(mb)
+        if not name.startswith("_") and name not in init_names
+    ]
+    assert not missing_root, f"missing from __init__.pyi: {missing_root}"
+
+    missing_const = [
+        name
+        for name in dir(mb.constants)
+        if not name.startswith("_") and name not in const_names
+    ]
+    assert not missing_const, f"missing from constants.pyi: {missing_const}"
+

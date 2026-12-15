@@ -86,7 +86,7 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 
 | Method | Description |
 | :--- | :--- |
-| `Client()` | Connect with empty secret (convenience) |
+| `Client()` | Connect with empty secret (requires `InpRequireSecret = false` on the EA; default EA has `InpRequireSecret = true`) |
 | `Client.connect_with_secret(secret: str)` | Class method — connect with pipe secret token |
 | `Client.connect(login, password, server)` | Class method — connect with login/password/server |
 | `Client.connect_with_pipe(pipe_name, secret=None, login=0, password="", server="")` | Class method — connect directly to a named pipe |
@@ -158,7 +158,7 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 
 | Method | Description |
 | :--- | :--- |
-| `AsyncClient()` | Connect with empty secret |
+| `AsyncClient()` | Connect with empty secret (requires `InpRequireSecret = false` on the EA; default EA has `InpRequireSecret = true`) |
 | `AsyncClient.connect_with_secret(secret)` | Class method — connect with pipe secret |
 | `await client.shutdown()` | Disconnect |
 
@@ -273,15 +273,15 @@ def trade_both_sync():
 
 ---
 
-## Full Test Suite
+## Test Suites
 
-A comprehensive Python test suite (111 tests) is committed at:
+Offline smoke and fake-pipe tests (no live MT5 terminal required, run in CI):
+- `crates/mt5-bridge-py/tests/test_import.py` (8 tests: exports, exceptions, retcodes, `OrderManager`, `.pyi` stubs)
+- `crates/mt5-bridge-py/tests/test_fake_pipe.py` (12 tests: market data, filters, chunked history, NumPy/namedtuple output, `OrderManager`, streaming, `AsyncClient`)
 
-```text
-crates/mt5-bridge-py/tests/test_all_features.py
-```
-
-It exercises every exposed Python API against a live MT5 terminal under Wine Python 3.11+:
+Live-terminal integration suites (run against a running MT5 terminal under Windows or Wine Python 3.11+):
+- `crates/mt5-bridge-py/tests/test_all_features.py` (9 integration test functions)
+- `crates/mt5-bridge-py/tests/test_async_only.py` (6 async integration test functions)
 
 | Category | Tests |
 | :--- | :--- |
@@ -300,10 +300,11 @@ Run under Wine:
 # Sync + multi-terminal + async tests
 MT5_PIPE_SECRET=test wine python.exe crates/mt5-bridge-py/tests/test_all_features.py
 
-# Async-only test suite (70 tests)
+# Async-only test suite
 MT5_PIPE_SECRET=test wine python.exe crates/mt5-bridge-py/tests/test_async_only.py
 ```
 
+- [MetaTrader5 Migration Guide](metatrader5-migration.md) — migrating from the official `MetaTrader5` package
 - [Getting Started](getting-started.md) — installation, EA setup, Wine setup
 - [Benchmarks](benchmarks.md) — Python streaming performance stats
 - [Protocol Specification](protocol.md) — binary wire protocol used by the Python bindings

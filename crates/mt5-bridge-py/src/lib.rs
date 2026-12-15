@@ -3032,6 +3032,26 @@ impl PyTerminalHandle {
         Ok(client_obj.getattr(name)?.unbind())
     }
 
+    fn __dir__(&self, py: Python<'_>) -> PyResult<Vec<String>> {
+        let mut names: Vec<String> = vec![
+            "id".to_string(),
+            "pipe_name".to_string(),
+            "connected_at_unix".to_string(),
+            "is_alive".to_string(),
+            "status".to_string(),
+            "client".to_string(),
+        ];
+        let client_dir = self.client().into_pyobject(py)?.dir()?;
+        for item in client_dir.iter() {
+            let s: String = item.extract()?;
+            if !s.starts_with("__") && !names.contains(&s) {
+                names.push(s);
+            }
+        }
+        names.sort();
+        Ok(names)
+    }
+
     fn __repr__(&self) -> String {
         format!(
             "TerminalHandle(id={:?}, pipe_name={:?}, alive={})",
@@ -3083,6 +3103,26 @@ impl PyAsyncTerminalHandle {
     fn __getattr__(&self, py: Python<'_>, name: &str) -> PyResult<Py<PyAny>> {
         let client_obj = self.async_client.clone().into_pyobject(py)?;
         Ok(client_obj.getattr(name)?.unbind())
+    }
+
+    fn __dir__(&self, py: Python<'_>) -> PyResult<Vec<String>> {
+        let mut names: Vec<String> = vec![
+            "id".to_string(),
+            "pipe_name".to_string(),
+            "connected_at_unix".to_string(),
+            "is_alive".to_string(),
+            "status".to_string(),
+            "client".to_string(),
+        ];
+        let client_dir = self.async_client.clone().into_pyobject(py)?.dir()?;
+        for item in client_dir.iter() {
+            let s: String = item.extract()?;
+            if !s.starts_with("__") && !names.contains(&s) {
+                names.push(s);
+            }
+        }
+        names.sort();
+        Ok(names)
     }
 
     fn __repr__(&self) -> String {
@@ -3389,7 +3429,7 @@ fn connect_fake_async(
 }
 
 #[pymodule]
-fn mt5_bridge_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
+fn _mt5_bridge_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
     constants::register(m)?;
     errors::register(m)?;
     order_manager::register(m)?;

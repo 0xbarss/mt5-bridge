@@ -28,13 +28,14 @@ use pyo3::Py;
 use mt5_bridge::client::{Mt5Client, Mt5Manager, TerminalConfig, TerminalHandle, TerminalStatus};
 use mt5_bridge::error::Mt5Error;
 use mt5_bridge::types::{
-    AccountInfo, Bar, BridgeStats, DealEntry, Level, OrderRequest, OrderType, PingResult,
-    SymbolInfo, Tick, Timeframe, TradeResult,
+    AccountInfo, Bar, BridgeStats, DealEntry, HistoryResult, HistoryState, Level, OrderRequest,
+    OrderType, PingResult, Rate, SymbolInfo, Tick, Timeframe, TradeResult,
 };
 use mt5_bridge::{CalendarEvent, Deal, Position, WorkingOrder};
 #[cfg(feature = "async")]
 use std::os::raw::c_int;
 use std::str::FromStr;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 #[cfg(feature = "async")]
@@ -147,11 +148,69 @@ impl PySymbolInfo {
         Self::default()
     }
 
+    /// Rounds `lot` to the nearest valid lot step clamped to `[min_lot, max_lot]`, or `0.0` if below `min_lot`.
+    fn round_lot(&self, lot: f64) -> f64 {
+        self.to_rust().round_lot(lot)
+    }
+
+    /// Floors `lot` down to the nearest valid lot step without exceeding it, or `0.0` if below `min_lot`.
+    fn floor_lot(&self, lot: f64) -> f64 {
+        self.to_rust().floor_lot(lot)
+    }
+
+    /// Ceils `lot` up to the nearest valid lot step clamped to `[min_lot, max_lot]`.
+    fn ceil_lot(&self, lot: f64) -> f64 {
+        self.to_rust().ceil_lot(lot)
+    }
+
+    /// Returns `True` if `lot` satisfies `min_lot`, `max_lot`, and `lot_step` constraints.
+    fn is_valid_lot(&self, lot: f64) -> bool {
+        self.to_rust().is_valid_lot(lot)
+    }
+
+    /// Number of decimal digits for trade volumes on this symbol based on `lot_step`.
+    fn lot_digits(&self) -> u32 {
+        self.to_rust().lot_digits()
+    }
+
+    /// Monetary value of a 1-point price move for `volume` lots.
+    fn point_value(&self, volume: f64) -> f64 {
+        self.to_rust().point_value(volume)
+    }
+
+    /// Normalizes `price` according to `tick_size` and `digits`.
+    fn round_price(&self, price: f64) -> f64 {
+        self.to_rust().round_price(price)
+    }
+
+    /// Price-move to account-currency multiplier per unit volume (`tick_value / tick_size`).
+    fn price_multiplier(&self) -> f64 {
+        self.to_rust().price_multiplier()
+    }
+
     fn __repr__(&self) -> String {
         format!(
             "SymbolInfo(symbol={}, bid={}, ask={}, digits={})",
             self.symbol, self.bid, self.ask, self.digits
         )
+    }
+}
+
+impl PySymbolInfo {
+    fn to_rust(&self) -> SymbolInfo {
+        SymbolInfo {
+            symbol: self.symbol.clone(),
+            point: self.point,
+            tick_value: self.tick_value,
+            tick_size: self.tick_size,
+            lot_step: self.lot_step,
+            min_lot: self.min_lot,
+            max_lot: self.max_lot,
+            spread: self.spread,
+            digits: self.digits,
+            bid: self.bid,
+            ask: self.ask,
+        }
     }
 }
 
@@ -299,6 +358,197 @@ impl From<Bar> for PyBar {
             low: b.low,
             close: b.close,
             volume: b.volume,
+        }
+    }
+}
+
+/// Raw rate bar returned by `copy_rates*`, including `spread` and `real_volume`.
+#[pyclass(name = "Rate")]
+#[derive(Clone, Copy)]
+pub struct PyRate {
+    #[pyo3(get, set)]
+    pub time: i64,
+    #[pyo3(get, set)]
+    pub open: f64,
+    #[pyo3(get, set)]
+    pub high: f64,
+    #[pyo3(get, set)]
+    pub low: f64,
+    #[pyo3(get, set)]
+    pub close: f64,
+    #[pyo3(get, set)]
+    pub volume: i64,
+    #[pyo3(get, set)]
+    pub spread: i32,
+    #[pyo3(get, set)]
+    pub real_volume: i64,
+}
+
+#[pymethods]
+impl PyRate {
+    #[new]
+    #[pyo3(signature = (time, open, high, low, close, volume, spread=0, real_volume=0))]
+    #[allow(clippy::too_many_arguments)]
+    fn new(
+        time: i64,
+        open: f64,
+        high: f64,
+        low: f64,
+        close: f64,
+        volume: i64,
+        spread: i32,
+        real_volume: i64,
+    ) -> Self {
+        Self {
+            time,
+            open,
+            high,
+            low,
+            close,
+            volume,
+            spread,
+            real_volume,
+        }
+    }
+
+    /// Alias for `volume` matching the MetaTrader5 `tick_volume` field name.
+    #[getter]
+    fn tick_volume(&self) -> i64 {
+        self.volume
+    }
+
+    fn mid(&self) -> f64 {
+        (self.high + self.low) / 2.0
+    }
+
+    fn typical_price(&self) -> f64 {
+        (self.high + self.low + self.close) / 3.0
+    }
+
+    fn range(&self) -> f64 {
+        self.high - self.low
+    }
+
+    fn is_bullish(&self) -> bool {
+        self.close > self.open
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "Rate(time={}, open={}, high={}, low={}, close={}, volume={}, spread={}, real_volume={})",
+            self.time,
+            self.open,
+            self.high,
+            self.low,
+            self.close,
+            self.volume,
+            self.spread,
+            self.real_volume
+        )
+    }
+}
+
+impl From<Rate> for PyRate {
+    fn from(r: Rate) -> Self {
+        Self {
+            time: r.time,
+            open: r.open,
+            high: r.high,
+            low: r.low,
+            close: r.close,
+            volume: r.volume,
+            spread: r.spread,
+            real_volume: r.real_volume,
+        }
+    }
+}
+
+/// Cooperative cancellation token for `copy_rates_chunked_cancellable`.
+#[pyclass(name = "CancelToken", from_py_object)]
+#[derive(Clone, Default)]
+pub struct PyCancelToken {
+    flag: Arc<AtomicBool>,
+}
+
+#[pymethods]
+impl PyCancelToken {
+    #[new]
+    fn new() -> Self {
+        Self {
+            flag: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    fn cancel(&self) {
+        self.flag.store(true, Ordering::Release);
+    }
+
+    fn is_cancelled(&self) -> bool {
+        self.flag.load(Ordering::Acquire)
+    }
+
+    fn reset(&self) {
+        self.flag.store(false, Ordering::Release);
+    }
+
+    fn __repr__(&self) -> String {
+        format!("CancelToken(cancelled={})", self.is_cancelled())
+    }
+}
+
+/// Detailed historical rate download result with lifecycle `state` and `missing_ranges`.
+#[pyclass(name = "HistoryResult")]
+#[derive(Clone)]
+pub struct PyHistoryResult {
+    #[pyo3(get)]
+    pub rates: Vec<PyRate>,
+    #[pyo3(get)]
+    pub state: String,
+    #[pyo3(get)]
+    pub missing_ranges: Vec<(i64, i64)>,
+}
+
+#[pymethods]
+impl PyHistoryResult {
+    fn is_complete(&self) -> bool {
+        self.state == "complete"
+    }
+
+    fn is_cancelled(&self) -> bool {
+        self.state == "cancelled"
+    }
+
+    fn is_terminal(&self) -> bool {
+        self.state == "complete" || self.state == "cancelled"
+    }
+
+    fn __len__(&self) -> usize {
+        self.rates.len()
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "HistoryResult(rates={}, state='{}', missing_ranges={})",
+            self.rates.len(),
+            self.state,
+            self.missing_ranges.len()
+        )
+    }
+}
+
+impl From<HistoryResult> for PyHistoryResult {
+    fn from(res: HistoryResult) -> Self {
+        let state = match res.state {
+            HistoryState::Pending => "pending",
+            HistoryState::Partial => "partial",
+            HistoryState::Complete => "complete",
+            HistoryState::Cancelled => "cancelled",
+        }
+        .to_string();
+        Self {
+            rates: res.rates.into_iter().map(PyRate::from).collect(),
+            state,
+            missing_ranges: res.missing_ranges,
         }
     }
 }
@@ -952,6 +1202,94 @@ impl Client {
         Ok(py_list.into_any().unbind())
     }
 
+    /// Fetch raw historical rates (including `spread` and `real_volume`) within `[from, to]` (UTC seconds).
+    fn copy_rates(
+        &self,
+        py: Python<'_>,
+        symbol: &str,
+        timeframe: &str,
+        from: i64,
+        to: i64,
+    ) -> PyResult<Vec<PyRate>> {
+        let tf = Timeframe::from_str(timeframe).map_err(PyValueError::new_err)?;
+        let rates = py
+            .detach(|| self.inner.copy_rates(symbol, tf, from, to))
+            .map_err(to_py_err)?;
+        Ok(rates.into_iter().map(PyRate::from).collect())
+    }
+
+    /// Fetch historical rates in chunks, bypassing the 1M-bar single-call limit.
+    #[pyo3(signature = (symbol, timeframe, start, end, chunk_bars=2000))]
+    fn copy_rates_chunked(
+        &self,
+        py: Python<'_>,
+        symbol: &str,
+        timeframe: &str,
+        start: i64,
+        end: i64,
+        chunk_bars: usize,
+    ) -> PyResult<Vec<PyRate>> {
+        let tf = Timeframe::from_str(timeframe).map_err(PyValueError::new_err)?;
+        let rates = py
+            .detach(|| {
+                self.inner
+                    .copy_rates_chunked(symbol, tf, start, end, chunk_bars)
+            })
+            .map_err(to_py_err)?;
+        Ok(rates.into_iter().map(PyRate::from).collect())
+    }
+
+    /// Fetch historical rates in chunks and return a `HistoryResult` with state and missing ranges.
+    #[pyo3(signature = (symbol, timeframe, start, end, chunk_bars=2000))]
+    fn copy_rates_chunked_detailed(
+        &self,
+        py: Python<'_>,
+        symbol: &str,
+        timeframe: &str,
+        start: i64,
+        end: i64,
+        chunk_bars: usize,
+    ) -> PyResult<PyHistoryResult> {
+        let tf = Timeframe::from_str(timeframe).map_err(PyValueError::new_err)?;
+        let res = py
+            .detach(|| {
+                self.inner
+                    .copy_rates_chunked_detailed(symbol, tf, start, end, chunk_bars)
+            })
+            .map_err(to_py_err)?;
+        Ok(PyHistoryResult::from(res))
+    }
+
+    /// Fetch historical rates in chunks with optional cooperative `CancelToken`.
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (symbol, timeframe, start, end, chunk_bars=2000, cancel=None))]
+    fn copy_rates_chunked_cancellable(
+        &self,
+        py: Python<'_>,
+        symbol: &str,
+        timeframe: &str,
+        start: i64,
+        end: i64,
+        chunk_bars: usize,
+        cancel: Option<&PyCancelToken>,
+    ) -> PyResult<PyHistoryResult> {
+        let tf = Timeframe::from_str(timeframe).map_err(PyValueError::new_err)?;
+        let cancel_flag = cancel.map(|c| Arc::clone(&c.flag));
+        let res = py
+            .detach(|| {
+                self.inner.copy_rates_chunked_cancellable(
+                    symbol,
+                    tf,
+                    start,
+                    end,
+                    chunk_bars,
+                    cancel_flag.as_deref(),
+                )
+            })
+            .map_err(to_py_err)?;
+        Ok(PyHistoryResult::from(res))
+    }
+
     fn ping<'py>(&self, py: Python<'py>) -> PyResult<Py<PyPingResult>> {
         let result = py.detach(|| self.inner.ping()).map_err(to_py_err)?;
         Ok(PyPingResult::from(result).into_pyobject(py)?.unbind())
@@ -1435,6 +1773,93 @@ impl AsyncClient {
             .run_blocking(move || inner.copy_bars(&symbol, tf, from, to))
             .await?;
         Ok(bars.into_iter().map(PyBar::from).collect())
+    }
+
+    /// Fetch raw historical rates (including `spread` and `real_volume`) within `[from, to]` (UTC seconds).
+    async fn copy_rates(
+        &self,
+        symbol: &str,
+        timeframe: &str,
+        from: i64,
+        to: i64,
+    ) -> PyResult<Vec<PyRate>> {
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        let tf = Timeframe::from_str(timeframe).map_err(PyValueError::new_err)?;
+        let rates = self
+            .run_blocking(move || inner.copy_rates(&symbol, tf, from, to))
+            .await?;
+        Ok(rates.into_iter().map(PyRate::from).collect())
+    }
+
+    /// Fetch historical rates in chunks, bypassing the 1M-bar single-call limit.
+    #[pyo3(signature = (symbol, timeframe, start, end, chunk_bars=2000))]
+    async fn copy_rates_chunked(
+        &self,
+        symbol: &str,
+        timeframe: &str,
+        start: i64,
+        end: i64,
+        chunk_bars: usize,
+    ) -> PyResult<Vec<PyRate>> {
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        let tf = Timeframe::from_str(timeframe).map_err(PyValueError::new_err)?;
+        let rates = self
+            .run_blocking(move || inner.copy_rates_chunked(&symbol, tf, start, end, chunk_bars))
+            .await?;
+        Ok(rates.into_iter().map(PyRate::from).collect())
+    }
+
+    /// Fetch historical rates in chunks and return a `HistoryResult` with state and missing ranges.
+    #[pyo3(signature = (symbol, timeframe, start, end, chunk_bars=2000))]
+    async fn copy_rates_chunked_detailed(
+        &self,
+        symbol: &str,
+        timeframe: &str,
+        start: i64,
+        end: i64,
+        chunk_bars: usize,
+    ) -> PyResult<PyHistoryResult> {
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        let tf = Timeframe::from_str(timeframe).map_err(PyValueError::new_err)?;
+        let res = self
+            .run_blocking(move || {
+                inner.copy_rates_chunked_detailed(&symbol, tf, start, end, chunk_bars)
+            })
+            .await?;
+        Ok(PyHistoryResult::from(res))
+    }
+
+    /// Fetch historical rates in chunks with optional cooperative `CancelToken`.
+    #[pyo3(signature = (symbol, timeframe, start, end, chunk_bars=2000, cancel=None))]
+    async fn copy_rates_chunked_cancellable(
+        &self,
+        symbol: &str,
+        timeframe: &str,
+        start: i64,
+        end: i64,
+        chunk_bars: usize,
+        cancel: Option<PyCancelToken>,
+    ) -> PyResult<PyHistoryResult> {
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        let tf = Timeframe::from_str(timeframe).map_err(PyValueError::new_err)?;
+        let cancel_flag = cancel.map(|c| c.flag);
+        let res = self
+            .run_blocking(move || {
+                inner.copy_rates_chunked_cancellable(
+                    &symbol,
+                    tf,
+                    start,
+                    end,
+                    chunk_bars,
+                    cancel_flag.as_deref(),
+                )
+            })
+            .await?;
+        Ok(PyHistoryResult::from(res))
     }
 
     /// Heartbeat ping returning MT5 server time, monotonic microsecond counter, and protocol version.
@@ -2661,6 +3086,9 @@ fn mt5_bridge_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PySymbolInfo>()?;
     m.add_class::<PyTick>()?;
     m.add_class::<PyBar>()?;
+    m.add_class::<PyRate>()?;
+    m.add_class::<PyCancelToken>()?;
+    m.add_class::<PyHistoryResult>()?;
     m.add_class::<PyEvent>()?;
     m.add_class::<PyPingResult>()?;
     m.add_class::<PyBridgeStats>()?;

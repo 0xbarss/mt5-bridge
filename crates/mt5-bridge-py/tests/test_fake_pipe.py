@@ -236,3 +236,76 @@ def test_fake_pipe_async_client_parity():
         await client.shutdown()
 
     asyncio.run(run())
+
+
+def test_fake_pipe_symbol_helpers():
+    client = testing.connect_fake()
+    sym = client.symbol_info("EURUSD")
+    assert sym.lot_digits() == 2
+    assert sym.is_valid_lot(0.05)
+    assert not sym.is_valid_lot(0.005)
+    assert abs(sym.round_lot(0.126) - 0.13) < 1e-9
+    assert abs(sym.floor_lot(0.129) - 0.12) < 1e-9
+    assert abs(sym.ceil_lot(0.121) - 0.13) < 1e-9
+    assert abs(sym.round_price(1.085046) - 1.08505) < 1e-9
+    assert sym.point_value(1.0) > 0.0
+    assert sym.price_multiplier() > 0.0
+    client.shutdown()
+
+
+def test_fake_pipe_rates_and_chunked_history():
+    client = testing.connect_fake()
+    # 5 M1 bars: 1700000040 .. 1700000280 (multiples of 60)
+    t0 = 1_700_000_040
+    t1 = t0 + 4 * 60
+    rates = client.copy_rates("EURUSD", "M1", t0, t1)
+    assert len(rates) == 5
+    assert isinstance(rates[0], mb.Rate)
+    assert rates[0].time == t0
+    assert rates[0].spread == 12
+    assert rates[0].real_volume == 500
+    assert rates[0].tick_volume == rates[0].volume
+    assert rates[0].is_bullish()
+    assert rates[0].range() > 0.0
+
+    chunked = client.copy_rates_chunked("EURUSD", "M1", t0, t1, chunk_bars=2)
+    assert len(chunked) == 5
+
+    detailed = client.copy_rates_chunked_detailed("EURUSD", "M1", t0, t1, chunk_bars=2)
+    assert isinstance(detailed, mb.HistoryResult)
+    assert detailed.is_complete()
+    assert detailed.is_terminal()
+    assert not detailed.is_cancelled()
+    assert detailed.state == "complete"
+    assert len(detailed) == 5
+    assert detailed.missing_ranges == []
+
+    token = mb.CancelToken()
+    assert not token.is_cancelled()
+    token.cancel()
+    assert token.is_cancelled()
+    cancelled = client.copy_rates_chunked_cancellable("EURUSD", "M1", t0, t1, chunk_bars=2, cancel=token)
+    assert cancelled.is_cancelled()
+    assert cancelled.is_terminal()
+    assert cancelled.state == "cancelled"
+    token.reset()
+    assert not token.is_cancelled()
+    client.shutdown()
+
+    async def run_async():
+        aclient = testing.connect_fake_async()
+        arates = await aclient.copy_rates("EURUSD", "M1", t0, t1)
+        assert len(arates) == 5
+        achunked = await aclient.copy_rates_chunked("EURUSD", "M1", t0, t1, chunk_bars=2)
+        assert len(achunked) == 5
+        adetailed = await aclient.copy_rates_chunked_detailed("EURUSD", "M1", t0, t1, chunk_bars=2)
+        assert adetailed.is_complete()
+        atoken = mb.CancelToken()
+        atoken.cancel()
+        acancelled = await aclient.copy_rates_chunked_cancellable(
+            "EURUSD", "M1", t0, t1, chunk_bars=2, cancel=atoken
+        )
+        assert acancelled.is_cancelled()
+        await aclient.shutdown()
+
+    asyncio.run(run_async())

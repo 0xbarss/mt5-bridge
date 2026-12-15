@@ -209,7 +209,8 @@ impl FakeEaServer {
                                 min_lot: 0.01,
                                 max_lot: 100.0,
                                 lot_step: 0.01,
-                                ..Default::default()
+                                tick_value: 1.0,
+                                tick_size: 0.00001,
                             };
                             let _ = write_frame(
                                 &mut server_stream,
@@ -223,26 +224,65 @@ impl FakeEaServer {
                             false
                         }
                         x if x == ProtocolCmd::Rates as u16 => {
-                            let _sym = read_wire_str(&mut reader);
-                            let _tf = reader.read_i32().unwrap_or(0);
+                            let _symbol = read_wire_str(&mut reader).unwrap_or_default();
+                            let tf_const = reader.read_i32().unwrap_or(1);
                             let from = reader.read_i64().unwrap_or(0);
-                            let rate = Mt5Rate {
-                                time: from,
-                                open: 1.0800,
-                                high: 1.0850,
-                                low: 1.0790,
-                                close: 1.0840,
-                                volume: 120,
-                                spread: 2,
-                                _rv: 0,
+                            let to = reader.read_i64().unwrap_or(0);
+                            let cap = reader.read_i32().unwrap_or(1000).max(0) as usize;
+                            let step_secs: i64 = match tf_const {
+                                1 => 60,
+                                2 => 120,
+                                3 => 180,
+                                4 => 240,
+                                5 => 300,
+                                6 => 360,
+                                10 => 600,
+                                12 => 720,
+                                15 => 900,
+                                20 => 1200,
+                                30 => 1800,
+                                16385 => 3600,
+                                16386 => 7200,
+                                16387 => 10800,
+                                16388 => 14400,
+                                16390 => 21600,
+                                16392 => 28800,
+                                16396 => 43200,
+                                16408 => 86400,
+                                32769 => 604800,
+                                49153 => 2592000,
+                                _ => 60,
                             };
+                            let mut rates = Vec::new();
+                            let mut t = if from % step_secs == 0 {
+                                from
+                            } else {
+                                from + (step_secs - from.rem_euclid(step_secs))
+                            };
+                            let mut idx = 0i64;
+                            while t <= to && rates.len() < cap {
+                                let base = 1.0850 + (idx % 10) as f64 * 0.0001;
+                                rates.push(Mt5Rate {
+                                    time: t,
+                                    open: base,
+                                    high: base + 0.0010,
+                                    low: base - 0.0005,
+                                    close: base + 0.0005,
+                                    volume: 100 + idx,
+                                    spread: 12,
+                                    _rv: 500 + idx * 10,
+                                });
+                                t += step_secs;
+                                idx += 1;
+                            }
+                            let p = push_list_bytes(&rates);
                             let _ = write_frame(
                                 &mut server_stream,
                                 PacketKind::Response,
                                 cmd_id,
-                                1,
+                                rates.len() as i32,
                                 req_id,
-                                as_bytes(&rate),
+                                &p,
                             )
                             .await;
                             false

@@ -438,3 +438,54 @@ def test_fake_pipe_typed_subscriptions_and_streams():
         await aclient.shutdown()
 
     asyncio.run(run_async())
+
+
+def test_fake_pipe_constants_and_enums():
+    import asyncio
+    import enum
+
+    import mt5_bridge_py as mb
+    from mt5_bridge_py import testing
+
+    assert issubclass(mb.Timeframe, enum.IntEnum)
+    assert issubclass(mb.OrderType, enum.IntEnum)
+    assert issubclass(mb.DealEntry, enum.IntEnum)
+    assert issubclass(mb.TradeRetcode, enum.IntEnum)
+
+    assert mb.Timeframe.M5 == 5 and mb.TIMEFRAME_M5 == mb.Timeframe.M5
+    assert mb.Timeframe.H1 == 16385 and mb.TIMEFRAME_H1 == 16385
+    assert mb.OrderType.BUY == 0 and mb.ORDER_TYPE_BUY == mb.OrderType.BUY
+    assert mb.OrderType.SELL_STOP == 5 and mb.ORDER_TYPE_SELL_STOP == 5
+    assert mb.DealEntry.IN == 0 and mb.DEAL_ENTRY_IN == 0
+    assert mb.DealEntry.OUT_BY == 3 and mb.DEAL_ENTRY_OUT_BY == 3
+    assert mb.TradeRetcode.DONE == 10009 and mb.TRADE_RETCODE_DONE == 10009
+    assert mb.EA_DEFAULT_MAGIC == 20240101
+    assert mb.constants.TIMEFRAME_H1 == 16385
+    assert mb.constants.EA_DEFAULT_MAGIC == 20240101
+
+    client = testing.connect_fake()
+    bars = client.copy_bars("EURUSD", mb.Timeframe.H1, 1_700_000_000, 1_700_010_000)
+    assert len(bars) >= 1
+    rates = client.copy_rates("EURUSD", mb.TIMEFRAME_M5, 1_700_000_000, 1_700_010_000)
+    assert len(rates) >= 1
+
+    res = client.order_send("EURUSD", mb.OrderType.BUY, 0.10, 1.10, sl=1.09)
+    assert res.retcode == mb.TRADE_RETCODE_DONE
+
+    mgr = mb.OrderManager(strategy_magic=mb.EA_DEFAULT_MAGIC)
+    tracked = mgr.submit_order(client, "EURUSD", mb.ORDER_TYPE_SELL, 0.05, 1.10, sl=1.11)
+    assert tracked.symbol == "EURUSD"
+
+    bstream = client.stream_bars("EURUSD", mb.Timeframe.M1, poll_interval_ms=10, include_incomplete=True)
+    assert isinstance(bstream.recv(timeout_ms=1000), mb.PyBar)
+    client.shutdown()
+
+    async def run_async():
+        aclient = testing.connect_fake_async()
+        abars = await aclient.copy_bars("EURUSD", mb.TIMEFRAME_H1, 1_700_000_000, 1_700_010_000)
+        assert len(abars) >= 1
+        ares = await aclient.order_send("EURUSD", mb.OrderType.SELL, 0.10, 1.10, sl=1.11)
+        assert ares.retcode == mb.TradeRetcode.DONE
+        await aclient.shutdown()
+
+    asyncio.run(run_async())

@@ -12,9 +12,11 @@
 //! print(account.balance, account.equity)
 //! ```
 
+mod constants;
 mod errors;
 mod order_manager;
 mod streaming;
+use constants::{parse_order_type, parse_timeframe, PyOrderTypeArg, PyTimeframeArg};
 use errors::to_py_err;
 
 use std::time::Duration;
@@ -30,12 +32,11 @@ use mt5_bridge::client::{Mt5Client, Mt5Manager, TerminalConfig, TerminalHandle, 
 use mt5_bridge::error::Mt5Error;
 use mt5_bridge::types::{
     AccountInfo, Bar, BridgeStats, DealEntry, HistoryResult, HistoryState, Level, OrderRequest,
-    OrderType, PingResult, Rate, SymbolInfo, Tick, Timeframe, TradeResult,
+    PingResult, Rate, SymbolInfo, Tick, TradeResult,
 };
 use mt5_bridge::{CalendarEvent, Deal, Position, WorkingOrder};
 #[cfg(feature = "async")]
 use std::os::raw::c_int;
-use std::str::FromStr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -1192,11 +1193,11 @@ impl Client {
         &self,
         py: Python<'py>,
         symbol: &str,
-        timeframe: &str,
+        timeframe: PyTimeframeArg,
         from: i64,
         to: i64,
     ) -> PyResult<Py<PyAny>> {
-        let tf = Timeframe::from_str(timeframe).map_err(PyValueError::new_err)?;
+        let tf = parse_timeframe(timeframe)?;
         let bars = py
             .detach(|| self.inner.copy_bars(symbol, tf, from, to))
             .map_err(to_py_err)?;
@@ -1212,11 +1213,11 @@ impl Client {
         &self,
         py: Python<'_>,
         symbol: &str,
-        timeframe: &str,
+        timeframe: PyTimeframeArg,
         from: i64,
         to: i64,
     ) -> PyResult<Vec<PyRate>> {
-        let tf = Timeframe::from_str(timeframe).map_err(PyValueError::new_err)?;
+        let tf = parse_timeframe(timeframe)?;
         let rates = py
             .detach(|| self.inner.copy_rates(symbol, tf, from, to))
             .map_err(to_py_err)?;
@@ -1229,12 +1230,12 @@ impl Client {
         &self,
         py: Python<'_>,
         symbol: &str,
-        timeframe: &str,
+        timeframe: PyTimeframeArg,
         start: i64,
         end: i64,
         chunk_bars: usize,
     ) -> PyResult<Vec<PyRate>> {
-        let tf = Timeframe::from_str(timeframe).map_err(PyValueError::new_err)?;
+        let tf = parse_timeframe(timeframe)?;
         let rates = py
             .detach(|| {
                 self.inner
@@ -1250,12 +1251,12 @@ impl Client {
         &self,
         py: Python<'_>,
         symbol: &str,
-        timeframe: &str,
+        timeframe: PyTimeframeArg,
         start: i64,
         end: i64,
         chunk_bars: usize,
     ) -> PyResult<PyHistoryResult> {
-        let tf = Timeframe::from_str(timeframe).map_err(PyValueError::new_err)?;
+        let tf = parse_timeframe(timeframe)?;
         let res = py
             .detach(|| {
                 self.inner
@@ -1272,13 +1273,13 @@ impl Client {
         &self,
         py: Python<'_>,
         symbol: &str,
-        timeframe: &str,
+        timeframe: PyTimeframeArg,
         start: i64,
         end: i64,
         chunk_bars: usize,
         cancel: Option<&PyCancelToken>,
     ) -> PyResult<PyHistoryResult> {
-        let tf = Timeframe::from_str(timeframe).map_err(PyValueError::new_err)?;
+        let tf = parse_timeframe(timeframe)?;
         let cancel_flag = cancel.map(|c| Arc::clone(&c.flag));
         let res = py
             .detach(|| {
@@ -1315,7 +1316,7 @@ impl Client {
         &self,
         py: Python<'py>,
         symbol: &str,
-        order_type: &str,
+        order_type: PyOrderTypeArg,
         volume: f64,
         price: f64,
         sl: f64,
@@ -1628,16 +1629,26 @@ impl Client {
     }
 
     #[cfg(feature = "async")]
-    fn subscribe_bars(&self, py: Python<'_>, symbol: &str, timeframe: &str) -> PyResult<bool> {
-        let tf = Timeframe::from_str(timeframe).map_err(PyValueError::new_err)?;
+    fn subscribe_bars(
+        &self,
+        py: Python<'_>,
+        symbol: &str,
+        timeframe: PyTimeframeArg,
+    ) -> PyResult<bool> {
+        let tf = parse_timeframe(timeframe)?;
         py.detach(|| self.inner.subscribe_bars(symbol, tf))
             .map_err(to_py_err)?;
         Ok(true)
     }
 
     #[cfg(feature = "async")]
-    fn unsubscribe_bars(&self, py: Python<'_>, symbol: &str, timeframe: &str) -> PyResult<()> {
-        let tf = Timeframe::from_str(timeframe).map_err(PyValueError::new_err)?;
+    fn unsubscribe_bars(
+        &self,
+        py: Python<'_>,
+        symbol: &str,
+        timeframe: PyTimeframeArg,
+    ) -> PyResult<()> {
+        let tf = parse_timeframe(timeframe)?;
         py.detach(|| self.inner.unsubscribe_bars(symbol, tf))
             .map_err(to_py_err)
     }
@@ -1719,11 +1730,11 @@ impl Client {
     fn stream_bars(
         &self,
         symbol: &str,
-        timeframe: &str,
+        timeframe: PyTimeframeArg,
         poll_interval_ms: u64,
         include_incomplete: bool,
     ) -> PyResult<streaming::PyBarStream> {
-        let tf = Timeframe::from_str(timeframe).map_err(PyValueError::new_err)?;
+        let tf = parse_timeframe(timeframe)?;
         let rt = streaming::stream_runtime()?;
         let _guard = rt.enter();
         let rx = mt5_bridge::stream_bars(
@@ -1863,13 +1874,13 @@ impl AsyncClient {
     async fn copy_bars(
         &self,
         symbol: &str,
-        timeframe: &str,
+        timeframe: PyTimeframeArg,
         from: i64,
         to: i64,
     ) -> PyResult<Vec<PyBar>> {
         let inner = Arc::clone(&self.inner);
         let symbol = symbol.to_string();
-        let tf = Timeframe::from_str(timeframe).map_err(PyValueError::new_err)?;
+        let tf = parse_timeframe(timeframe)?;
         let bars = self
             .run_blocking(move || inner.copy_bars(&symbol, tf, from, to))
             .await?;
@@ -1880,13 +1891,13 @@ impl AsyncClient {
     async fn copy_rates(
         &self,
         symbol: &str,
-        timeframe: &str,
+        timeframe: PyTimeframeArg,
         from: i64,
         to: i64,
     ) -> PyResult<Vec<PyRate>> {
         let inner = Arc::clone(&self.inner);
         let symbol = symbol.to_string();
-        let tf = Timeframe::from_str(timeframe).map_err(PyValueError::new_err)?;
+        let tf = parse_timeframe(timeframe)?;
         let rates = self
             .run_blocking(move || inner.copy_rates(&symbol, tf, from, to))
             .await?;
@@ -1898,14 +1909,14 @@ impl AsyncClient {
     async fn copy_rates_chunked(
         &self,
         symbol: &str,
-        timeframe: &str,
+        timeframe: PyTimeframeArg,
         start: i64,
         end: i64,
         chunk_bars: usize,
     ) -> PyResult<Vec<PyRate>> {
         let inner = Arc::clone(&self.inner);
         let symbol = symbol.to_string();
-        let tf = Timeframe::from_str(timeframe).map_err(PyValueError::new_err)?;
+        let tf = parse_timeframe(timeframe)?;
         let rates = self
             .run_blocking(move || inner.copy_rates_chunked(&symbol, tf, start, end, chunk_bars))
             .await?;
@@ -1917,14 +1928,14 @@ impl AsyncClient {
     async fn copy_rates_chunked_detailed(
         &self,
         symbol: &str,
-        timeframe: &str,
+        timeframe: PyTimeframeArg,
         start: i64,
         end: i64,
         chunk_bars: usize,
     ) -> PyResult<PyHistoryResult> {
         let inner = Arc::clone(&self.inner);
         let symbol = symbol.to_string();
-        let tf = Timeframe::from_str(timeframe).map_err(PyValueError::new_err)?;
+        let tf = parse_timeframe(timeframe)?;
         let res = self
             .run_blocking(move || {
                 inner.copy_rates_chunked_detailed(&symbol, tf, start, end, chunk_bars)
@@ -1938,7 +1949,7 @@ impl AsyncClient {
     async fn copy_rates_chunked_cancellable(
         &self,
         symbol: &str,
-        timeframe: &str,
+        timeframe: PyTimeframeArg,
         start: i64,
         end: i64,
         chunk_bars: usize,
@@ -1946,7 +1957,7 @@ impl AsyncClient {
     ) -> PyResult<PyHistoryResult> {
         let inner = Arc::clone(&self.inner);
         let symbol = symbol.to_string();
-        let tf = Timeframe::from_str(timeframe).map_err(PyValueError::new_err)?;
+        let tf = parse_timeframe(timeframe)?;
         let cancel_flag = cancel.map(|c| c.flag);
         let res = self
             .run_blocking(move || {
@@ -1986,7 +1997,7 @@ impl AsyncClient {
     async fn order_send(
         &self,
         symbol: &str,
-        order_type: &str,
+        order_type: PyOrderTypeArg,
         volume: f64,
         price: f64,
         sl: f64,
@@ -2287,8 +2298,8 @@ impl AsyncClient {
     }
 
     /// Subscribe to bar close events for `symbol` and `timeframe`.
-    async fn subscribe_bars(&self, symbol: &str, timeframe: &str) -> PyResult<bool> {
-        let tf = Timeframe::from_str(timeframe).map_err(PyValueError::new_err)?;
+    async fn subscribe_bars(&self, symbol: &str, timeframe: PyTimeframeArg) -> PyResult<bool> {
+        let tf = parse_timeframe(timeframe)?;
         let inner = Arc::clone(&self.inner);
         let symbol = symbol.to_string();
         self.run_blocking(move || inner.subscribe_bars(&symbol, tf).map(|_| true))
@@ -2296,8 +2307,8 @@ impl AsyncClient {
     }
 
     /// Unsubscribe from bar close events for `symbol` and `timeframe`.
-    async fn unsubscribe_bars(&self, symbol: &str, timeframe: &str) -> PyResult<()> {
-        let tf = Timeframe::from_str(timeframe).map_err(PyValueError::new_err)?;
+    async fn unsubscribe_bars(&self, symbol: &str, timeframe: PyTimeframeArg) -> PyResult<()> {
+        let tf = parse_timeframe(timeframe)?;
         let inner = Arc::clone(&self.inner);
         let symbol = symbol.to_string();
         self.run_blocking(move || inner.unsubscribe_bars(&symbol, tf))
@@ -2382,11 +2393,11 @@ impl AsyncClient {
     fn stream_bars(
         &self,
         symbol: &str,
-        timeframe: &str,
+        timeframe: PyTimeframeArg,
         poll_interval_ms: u64,
         include_incomplete: bool,
     ) -> PyResult<streaming::PyAsyncBarStream> {
-        let tf = Timeframe::from_str(timeframe).map_err(PyValueError::new_err)?;
+        let tf = parse_timeframe(timeframe)?;
         let _guard = self.runtime.enter();
         let rx = mt5_bridge::stream_bars(
             Arc::clone(&self.inner),
@@ -2710,20 +2721,6 @@ fn wildcard_match(pattern: &str, text: &str) -> bool {
         pi += 1;
     }
     pi == p.len()
-}
-
-pub(crate) fn parse_order_type(order_type: &str) -> PyResult<OrderType> {
-    match order_type {
-        "buy" => Ok(OrderType::Buy),
-        "sell" => Ok(OrderType::Sell),
-        "buy_limit" => Ok(OrderType::BuyLimit),
-        "sell_limit" => Ok(OrderType::SellLimit),
-        "buy_stop" => Ok(OrderType::BuyStop),
-        "sell_stop" => Ok(OrderType::SellStop),
-        _ => Err(PyValueError::new_err(format!(
-            "unknown order type: {order_type}"
-        ))),
-    }
 }
 
 pub(crate) fn parse_level(mode: &str, price: f64) -> PyResult<Level> {
@@ -3260,6 +3257,7 @@ fn connect_fake_async(
 
 #[pymodule]
 fn mt5_bridge_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    constants::register(m)?;
     errors::register(m)?;
     order_manager::register(m)?;
     #[cfg(feature = "async")]

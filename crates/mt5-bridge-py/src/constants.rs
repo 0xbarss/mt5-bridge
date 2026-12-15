@@ -1,0 +1,246 @@
+//! MetaTrader 5 constants, Python `IntEnum` definitions, and argument parsers.
+
+use std::str::FromStr;
+
+use mt5_bridge::{OrderType, Timeframe, EA_DEFAULT_MAGIC};
+use pyo3::exceptions::PyValueError;
+use pyo3::prelude::*;
+use pyo3::types::{PyList, PyTuple};
+
+const TIMEFRAME_VARIANTS: &[(&str, i32)] = &[
+    ("M1", 1),
+    ("M2", 2),
+    ("M3", 3),
+    ("M5", 5),
+    ("M6", 6),
+    ("M10", 10),
+    ("M12", 12),
+    ("M15", 15),
+    ("M20", 20),
+    ("M30", 30),
+    ("H1", 16385),
+    ("H2", 16386),
+    ("H3", 16387),
+    ("H4", 16388),
+    ("H6", 16390),
+    ("H8", 16392),
+    ("H12", 16396),
+    ("D1", 16408),
+    ("W1", 32769),
+    ("MN1", 49153),
+];
+
+const ORDER_TYPE_VARIANTS: &[(&str, i32)] = &[
+    ("BUY", 0),
+    ("SELL", 1),
+    ("BUY_LIMIT", 2),
+    ("SELL_LIMIT", 3),
+    ("BUY_STOP", 4),
+    ("SELL_STOP", 5),
+];
+
+const DEAL_ENTRY_VARIANTS: &[(&str, i32)] = &[("IN", 0), ("OUT", 1), ("INOUT", 2), ("OUT_BY", 3)];
+
+const TRADE_RETCODE_VARIANTS: &[(&str, i32)] = &[
+    ("REQUOTE", 10004),
+    ("REJECT", 10006),
+    ("CANCEL", 10007),
+    ("PLACED", 10008),
+    ("DONE", 10009),
+    ("DONE_PARTIAL", 10010),
+    ("ERROR", 10011),
+    ("TIMEOUT", 10012),
+    ("INVALID", 10013),
+    ("INVALID_VOLUME", 10014),
+    ("INVALID_PRICE", 10015),
+    ("INVALID_STOPS", 10016),
+    ("TRADE_DISABLED", 10017),
+    ("MARKET_CLOSED", 10018),
+    ("NO_MONEY", 10019),
+    ("PRICE_CHANGED", 10020),
+    ("PRICE_OFF", 10021),
+    ("INVALID_EXPIRATION", 10022),
+    ("ORDER_CHANGED", 10023),
+    ("TOO_MANY_REQUESTS", 10024),
+    ("NO_CHANGES", 10025),
+    ("SERVER_DISABLES_AT", 10026),
+    ("CLIENT_DISABLES_AT", 10027),
+    ("LOCKED", 10028),
+    ("FROZEN", 10029),
+    ("INVALID_FILL", 10030),
+    ("CONNECTION", 10031),
+    ("ONLY_REAL", 10032),
+    ("LIMIT_ORDERS", 10033),
+    ("LIMIT_VOLUME", 10034),
+    ("INVALID_ORDER", 10035),
+    ("POSITION_CLOSED", 10036),
+    ("INVALID_CLOSE_VOLUME", 10038),
+    ("CLOSE_ORDER_EXIST", 10039),
+    ("LIMIT_POSITIONS", 10040),
+];
+
+/// Input argument accepting either a timeframe string (e.g. `"H1"`) or `Timeframe`/`TIMEFRAME_*` int.
+#[derive(Clone, Debug, FromPyObject)]
+pub(crate) enum PyTimeframeArg {
+    Str(String),
+    Int(i32),
+}
+
+/// Input argument accepting either an order-type string (e.g. `"buy"`) or `OrderType`/`ORDER_TYPE_*` int.
+#[derive(Clone, Debug, FromPyObject)]
+pub(crate) enum PyOrderTypeArg {
+    Str(String),
+    Int(i32),
+}
+
+/// Parse a timeframe from a string name or MT5 `ENUM_TIMEFRAMES` integer constant.
+pub(crate) fn parse_timeframe(arg: PyTimeframeArg) -> PyResult<Timeframe> {
+    match arg {
+        PyTimeframeArg::Str(s) => Timeframe::from_str(&s).map_err(PyValueError::new_err),
+        PyTimeframeArg::Int(v) => match v {
+            1 => Ok(Timeframe::M1),
+            2 => Ok(Timeframe::M2),
+            3 => Ok(Timeframe::M3),
+            5 => Ok(Timeframe::M5),
+            6 => Ok(Timeframe::M6),
+            10 => Ok(Timeframe::M10),
+            12 => Ok(Timeframe::M12),
+            15 => Ok(Timeframe::M15),
+            20 => Ok(Timeframe::M20),
+            30 => Ok(Timeframe::M30),
+            16385 => Ok(Timeframe::H1),
+            16386 => Ok(Timeframe::H2),
+            16387 => Ok(Timeframe::H3),
+            16388 => Ok(Timeframe::H4),
+            16390 => Ok(Timeframe::H6),
+            16392 => Ok(Timeframe::H8),
+            16396 => Ok(Timeframe::H12),
+            16408 => Ok(Timeframe::D1),
+            32769 => Ok(Timeframe::W1),
+            49153 => Ok(Timeframe::MN1),
+            _ => Err(PyValueError::new_err(format!(
+                "unknown timeframe constant: {v}"
+            ))),
+        },
+    }
+}
+
+/// Parse an order type from a string name or MT5 `ENUM_ORDER_TYPE` integer constant.
+pub(crate) fn parse_order_type(arg: PyOrderTypeArg) -> PyResult<OrderType> {
+    match arg {
+        PyOrderTypeArg::Str(s) => match s.to_ascii_lowercase().as_str() {
+            "buy" => Ok(OrderType::Buy),
+            "sell" => Ok(OrderType::Sell),
+            "buy_limit" => Ok(OrderType::BuyLimit),
+            "sell_limit" => Ok(OrderType::SellLimit),
+            "buy_stop" => Ok(OrderType::BuyStop),
+            "sell_stop" => Ok(OrderType::SellStop),
+            _ => Err(PyValueError::new_err(format!("unknown order type: {s}"))),
+        },
+        PyOrderTypeArg::Int(v) => match v {
+            0 => Ok(OrderType::Buy),
+            1 => Ok(OrderType::Sell),
+            2 => Ok(OrderType::BuyLimit),
+            3 => Ok(OrderType::SellLimit),
+            4 => Ok(OrderType::BuyStop),
+            5 => Ok(OrderType::SellStop),
+            _ => Err(PyValueError::new_err(format!(
+                "unknown order type constant: {v}"
+            ))),
+        },
+    }
+}
+
+fn build_int_enum<'py>(
+    py: Python<'py>,
+    int_enum_cls: &Bound<'py, PyAny>,
+    name: &str,
+    variants: &[(&str, i32)],
+) -> PyResult<Bound<'py, PyAny>> {
+    let pairs = PyList::empty(py);
+    for (member_name, value) in variants {
+        let pair = PyTuple::new(
+            py,
+            [
+                member_name.into_pyobject(py)?.into_any(),
+                value.into_pyobject(py)?.into_any(),
+            ],
+        )?;
+        pairs.append(pair)?;
+    }
+    let enum_cls = int_enum_cls.call1((name, pairs))?;
+    enum_cls.setattr("__module__", "mt5_bridge_py")?;
+    Ok(enum_cls)
+}
+
+fn register_enum_and_constants<'py>(
+    py: Python<'py>,
+    root: &Bound<'py, PyModule>,
+    submod: &Bound<'py, PyModule>,
+    int_enum_cls: &Bound<'py, PyAny>,
+    enum_name: &str,
+    const_prefix: &str,
+    variants: &[(&str, i32)],
+) -> PyResult<()> {
+    let enum_cls = build_int_enum(py, int_enum_cls, enum_name, variants)?;
+    root.add(enum_name, &enum_cls)?;
+    submod.add(enum_name, &enum_cls)?;
+
+    for (member_name, _) in variants {
+        let member = enum_cls.getattr(*member_name)?;
+        let const_name = format!("{const_prefix}{member_name}");
+        root.add(const_name.as_str(), &member)?;
+        submod.add(const_name.as_str(), &member)?;
+    }
+    Ok(())
+}
+
+/// Register `IntEnum` classes and MT5 constants on the root module and `constants` submodule.
+pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    let py = m.py();
+    let int_enum_cls = py.import("enum")?.getattr("IntEnum")?;
+    let constants_mod = PyModule::new(py, "constants")?;
+
+    register_enum_and_constants(
+        py,
+        m,
+        &constants_mod,
+        &int_enum_cls,
+        "Timeframe",
+        "TIMEFRAME_",
+        TIMEFRAME_VARIANTS,
+    )?;
+    register_enum_and_constants(
+        py,
+        m,
+        &constants_mod,
+        &int_enum_cls,
+        "OrderType",
+        "ORDER_TYPE_",
+        ORDER_TYPE_VARIANTS,
+    )?;
+    register_enum_and_constants(
+        py,
+        m,
+        &constants_mod,
+        &int_enum_cls,
+        "DealEntry",
+        "DEAL_ENTRY_",
+        DEAL_ENTRY_VARIANTS,
+    )?;
+    register_enum_and_constants(
+        py,
+        m,
+        &constants_mod,
+        &int_enum_cls,
+        "TradeRetcode",
+        "TRADE_RETCODE_",
+        TRADE_RETCODE_VARIANTS,
+    )?;
+
+    m.add("EA_DEFAULT_MAGIC", EA_DEFAULT_MAGIC)?;
+    constants_mod.add("EA_DEFAULT_MAGIC", EA_DEFAULT_MAGIC)?;
+
+    m.add_submodule(&constants_mod)?;
+    Ok(())
+}

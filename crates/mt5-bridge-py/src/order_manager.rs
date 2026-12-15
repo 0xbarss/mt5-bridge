@@ -14,8 +14,9 @@ use mt5_bridge::types::{
     OrderType, TrackedOrder,
 };
 
+use crate::constants::{parse_order_type, PyOrderTypeArg};
 use crate::errors::to_py_err;
-use crate::{parse_level, parse_order_type, Client, PyPosition, PyTradeResult, PyWorkingOrder};
+use crate::{parse_level, Client, PyPosition, PyTradeResult, PyWorkingOrder};
 
 /// Scope of the unknown-execution submission gate.
 #[pyclass(name = "UnknownBlockScope", eq, eq_int, from_py_object)]
@@ -442,7 +443,7 @@ impl PyOrderManager {
         py: Python<'_>,
         client: &Client,
         symbol: &str,
-        order_type: &str,
+        order_type: PyOrderTypeArg,
         volume: f64,
         price: f64,
         sl: f64,
@@ -481,7 +482,7 @@ impl PyOrderManager {
         client: &Client,
         previous_client_order_id: &str,
         symbol: &str,
-        order_type: &str,
+        order_type: PyOrderTypeArg,
         volume: f64,
         price: f64,
         sl: f64,

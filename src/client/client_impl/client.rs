@@ -2,7 +2,7 @@ use crate::error::Result;
 use crate::types::*;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 /// Safe client interface to the MetaTrader 5 EA named-pipe server.
 ///
@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 pub struct Mt5Client {
     pub(crate) direct: Box<super::direct::DirectClient>,
     pub(crate) symbol_cache: Arc<Mutex<HashMap<String, (SymbolInfo, Instant)>>>,
-    pub(crate) symbol_cache_ttl: Duration,
+    pub(crate) symbol_cache_ttl_ns: std::sync::atomic::AtomicU64,
     #[cfg(feature = "async")]
     pub(crate) event_bus: Arc<crate::stream::EventBus>,
     pub(crate) is_shutdown: std::sync::atomic::AtomicBool,

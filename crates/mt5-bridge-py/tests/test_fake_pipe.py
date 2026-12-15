@@ -1,5 +1,7 @@
 """End-to-end Python tests backed by the deterministic in-memory FakeEaServer."""
 
+import asyncio
+
 import mt5_bridge_py as mb
 from mt5_bridge_py import testing
 
@@ -27,7 +29,7 @@ def test_fake_pipe_account_market_and_ping():
 
     assert client.symbols_total() == 2
     syms = client.symbols_page(0, 10)
-    assert [s.symbol for s in syms] == ["EURUSD"]
+    assert [s.symbol for s in syms] == ["EURUSD", "GBPUSD"]
 
     client.shutdown()
 
@@ -137,3 +139,100 @@ def test_fake_pipe_order_manager_submit_idempotency_and_reconcile():
     assert len(client.positions()) == 0
 
     client.shutdown()
+
+
+def test_fake_pipe_filters_counts_symbols_cache_and_partial_close():
+    client = testing.connect_fake()
+
+    # Symbols & group mask filtering
+    all_syms = client.symbols()
+    assert [s.symbol for s in all_syms] == ["EURUSD", "GBPUSD"]
+    filtered_syms = client.symbols_get(group="*USD*,!*EUR*")
+    assert [s.symbol for s in filtered_syms] == ["GBPUSD"]
+
+    # Symbol cache controls
+    client.set_symbol_cache_ttl(30.0)
+    fresh = client.symbol_info_fresh("EURUSD")
+    assert fresh.digits == 5
+    client.clear_symbol_cache()
+
+    # Open two positions with different symbols & magics
+    r1 = client.order_send("EURUSD", "buy", 0.30, 0.0, sl=1.0800, magic=101, client_order_id="f1")
+    r2 = client.order_send("GBPUSD", "buy", 0.20, 0.0, sl=1.2500, magic=202, client_order_id="f2")
+    assert client.positions_total() == 2
+    assert client.orders_total() == 0
+    assert client.history_deals_total(0, 2_000_000_000) == 2
+
+    assert len(client.positions(magic=101)) == 1
+    assert len(client.positions(symbol="GBPUSD")) == 1
+    assert len(client.positions(group="*USD*,!*EUR*")) == 1
+    assert len(client.positions(ticket=r1.order)) == 1
+    assert len(client.deals(0, 2_000_000_000, magic=202)) == 1
+    assert len(client.deals(0, 2_000_000_000, symbol="EURUSD")) == 1
+
+    # Partial close
+    partial = client.order_close(r1.order, volume=0.10, deviation=15, magic=101)
+    assert partial.retcode == 10009
+    assert abs(partial.volume - 0.10) < 1e-6
+    remaining = client.positions(ticket=r1.order)
+    assert len(remaining) == 1
+    assert abs(remaining[0].volume - 0.20) < 1e-6
+
+    # Full close via close_position / close_position_with_magic
+    client.close_position_with_magic(r1.order, 101)
+    client.close_position(r2.order)
+    assert client.positions_total() == 0
+
+    # last_error captures latest bridge error
+    try:
+        client.order_close(0)
+        raise AssertionError("expected error on ticket 0")
+    except mb.Mt5Error:
+        code, msg = mb.last_error()
+        assert code == -1
+        assert "0" in msg
+        assert client.last_error() == (code, msg)
+
+    client.shutdown()
+
+
+def test_fake_pipe_async_client_parity():
+    async def run():
+        client = testing.connect_fake_async(balance=15_000.0)
+        assert client.is_alive()
+
+        acct = await client.account_info()
+        assert acct.balance == 15_000.0
+
+        client.set_symbol_cache_ttl(10.0)
+        info = await client.symbol_info_fresh("EURUSD")
+        assert info.digits == 5
+        client.clear_symbol_cache()
+
+        assert await client.symbols_total() == 2
+        assert [s.symbol for s in await client.symbols_get(group="*USD*,!*EUR*")] == ["GBPUSD"]
+        await client.symbol_select("EURUSD", True)
+
+        res = await client.order_send("EURUSD", "buy", 0.20, 0.0, sl=1.0800, magic=77, client_order_id="a1")
+        assert await client.positions_total() == 1
+        assert await client.orders_total() == 0
+        assert await client.history_deals_total(0, 2_000_000_000) == 1
+        assert len(await client.positions(magic=77, symbol="EURUSD")) == 1
+        assert len(await client.pending_orders(magic=77)) == 0
+        assert len(await client.deals(0, 2_000_000_000, magic=77)) == 1
+
+        mod = await client.order_modify(res.order, "set", 1.0750, "keep", 0.0)
+        assert mod.retcode == 10009
+        mod_m = await client.order_modify_with_magic(res.order, 77, "keep", "set:1.0950")
+        assert mod_m.retcode == 10009
+
+        part = await client.order_close(res.order, volume=0.05, deviation=10, magic=77)
+        assert abs(part.volume - 0.05) < 1e-6
+        assert abs((await client.positions(ticket=res.order))[0].volume - 0.15) < 1e-6
+
+        await client.close_position_with_magic(res.order, 77)
+        assert await client.positions_total() == 0
+
+        await client.shutdown()
+
+    asyncio.run(run())

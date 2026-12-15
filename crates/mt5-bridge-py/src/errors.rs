@@ -1,5 +1,7 @@
 //! Python exception hierarchy and MT5 retcode helpers.
 
+use std::sync::Mutex;
+
 use pyo3::create_exception;
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
@@ -109,9 +111,47 @@ fn make_err<T: pyo3::type_object::PyTypeInfo>(
     py_err
 }
 
+static LAST_ERROR: Mutex<(i32, String)> = Mutex::new((0, String::new()));
+
+fn record_last_error(code: i32, msg: &str) {
+    if let Ok(mut guard) = LAST_ERROR.lock() {
+        *guard = (code, msg.to_string());
+    }
+}
+
+fn error_code(err: &RustMt5Error) -> i32 {
+    match err {
+        RustMt5Error::OrderSendFailed { retcode, .. }
+        | RustMt5Error::OrderCloseFailed { retcode, .. }
+        | RustMt5Error::OrderModifyFailed { retcode, .. } => *retcode as i32,
+        RustMt5Error::InitFailed(status)
+        | RustMt5Error::CopyRatesFailed { status, .. }
+        | RustMt5Error::AccountInfoFailed(status)
+        | RustMt5Error::SymbolsTotalFailed(status)
+        | RustMt5Error::SymbolsGetFailed(status)
+        | RustMt5Error::CalendarEventsFailed(status)
+        | RustMt5Error::CalendarCountriesFailed(status)
+        | RustMt5Error::StatsFailed(status)
+        | RustMt5Error::PositionsFailed(status)
+        | RustMt5Error::OrdersFailed(status)
+        | RustMt5Error::DealsFailed(status) => *status,
+        _ => -1,
+    }
+}
+
+/// Return `(code, description)` of the most recent bridge error (or `(0, "")` if none).
+#[pyfunction]
+pub(crate) fn last_error() -> (i32, String) {
+    match LAST_ERROR.lock() {
+        Ok(guard) => guard.clone(),
+        Err(poisoned) => poisoned.into_inner().clone(),
+    }
+}
+
 /// Convert a Rust [`RustMt5Error`] into a typed Python [`Mt5Error`] subclass with structured attributes.
 pub(crate) fn to_py_err(err: RustMt5Error) -> PyErr {
     let msg = err.to_string();
+    record_last_error(error_code(&err), &msg);
     match err {
         RustMt5Error::UnknownExecutionState {
             symbol,
@@ -257,5 +297,6 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyRetcodeClass>()?;
     m.add_function(wrap_pyfunction!(classify_retcode, m)?)?;
     m.add_function(wrap_pyfunction!(mt5_retcode_description, m)?)?;
+    m.add_function(wrap_pyfunction!(last_error, m)?)?;
     Ok(())
 }

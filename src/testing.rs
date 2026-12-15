@@ -76,6 +76,14 @@ fn read_wire_str(reader: &mut PayloadReader<'_>) -> Option<String> {
     Some(String::from_utf8_lossy(bytes).to_string())
 }
 
+fn matches_cstr_filter(raw: &[u8], sym: &str) -> bool {
+    if sym.is_empty() {
+        return true;
+    }
+    let end = raw.iter().position(|&b| b == 0).unwrap_or(raw.len());
+    std::str::from_utf8(&raw[..end]).unwrap_or("") == sym
+}
+
 fn push_list_bytes<T: Copy>(items: &[T]) -> Vec<u8> {
     let mut out = Vec::with_capacity(std::mem::size_of_val(items));
     for item in items {
@@ -307,12 +315,38 @@ impl FakeEaServer {
                         }
                         x if x == ProtocolCmd::OrderClose as u16 => {
                             let ticket = reader.read_u64().unwrap_or(0);
-                            state.positions.retain(|p| p.ticket != ticket);
+                            let _magic = reader.read_u64().unwrap_or(0);
+                            let _deviation = reader.read_u32().unwrap_or(20);
+                            let close_vol = reader.read_f64().unwrap_or(0.0);
+                            let mut closed_vol = 0.1;
+                            if close_vol > 0.0 {
+                                if let Some(pos) =
+                                    state.positions.iter_mut().find(|p| p.ticket == ticket)
+                                {
+                                    if pos.volume > close_vol + 1e-9 {
+                                        pos.volume -= close_vol;
+                                        closed_vol = close_vol;
+                                    } else {
+                                        closed_vol = pos.volume;
+                                        state.positions.retain(|p| p.ticket != ticket);
+                                    }
+                                } else {
+                                    closed_vol = close_vol;
+                                    state.positions.retain(|p| p.ticket != ticket);
+                                }
+                            } else {
+                                if let Some(pos) =
+                                    state.positions.iter().find(|p| p.ticket == ticket)
+                                {
+                                    closed_vol = pos.volume;
+                                }
+                                state.positions.retain(|p| p.ticket != ticket);
+                            }
                             let res = Mt5TradeResult {
                                 retcode: 10009,
                                 deal: state.next_ticket,
                                 order: ticket,
-                                volume: 0.1,
+                                volume: closed_vol,
                                 price: 1.0860,
                                 ..Default::default()
                             };
@@ -347,7 +381,18 @@ impl FakeEaServer {
                             false
                         }
                         x if x == ProtocolCmd::PositionsGet as u16 => {
-                            let payload = push_list_bytes(&state.positions);
+                            let magic = reader.read_u64().unwrap_or(0);
+                            let sym = read_wire_str(&mut reader).unwrap_or_default();
+                            let filtered: Vec<Mt5Position> = state
+                                .positions
+                                .iter()
+                                .copied()
+                                .filter(|p| {
+                                    (magic == 0 || p.magic == magic)
+                                        && matches_cstr_filter(&p.symbol, &sym)
+                                })
+                                .collect();
+                            let payload = push_list_bytes(&filtered);
                             let _ = write_frame(
                                 &mut server_stream,
                                 PacketKind::Response,
@@ -360,7 +405,18 @@ impl FakeEaServer {
                             false
                         }
                         x if x == ProtocolCmd::OrdersGet as u16 => {
-                            let payload = push_list_bytes(&state.pending_orders);
+                            let magic = reader.read_u64().unwrap_or(0);
+                            let sym = read_wire_str(&mut reader).unwrap_or_default();
+                            let filtered: Vec<Mt5Order> = state
+                                .pending_orders
+                                .iter()
+                                .copied()
+                                .filter(|o| {
+                                    (magic == 0 || o.magic == magic)
+                                        && matches_cstr_filter(&o.symbol, &sym)
+                                })
+                                .collect();
+                            let payload = push_list_bytes(&filtered);
                             let _ = write_frame(
                                 &mut server_stream,
                                 PacketKind::Response,
@@ -373,7 +429,22 @@ impl FakeEaServer {
                             false
                         }
                         x if x == ProtocolCmd::DealsGet as u16 => {
-                            let payload = push_list_bytes(&state.deals);
+                            let from = reader.read_i64().unwrap_or(i64::MIN);
+                            let to = reader.read_i64().unwrap_or(i64::MAX);
+                            let magic = reader.read_u64().unwrap_or(0);
+                            let sym = read_wire_str(&mut reader).unwrap_or_default();
+                            let filtered: Vec<Mt5Deal> = state
+                                .deals
+                                .iter()
+                                .copied()
+                                .filter(|d| {
+                                    d.time >= from
+                                        && d.time <= to
+                                        && (magic == 0 || d.magic == magic)
+                                        && matches_cstr_filter(&d.symbol, &sym)
+                                })
+                                .collect();
+                            let payload = push_list_bytes(&filtered);
                             let _ = write_frame(
                                 &mut server_stream,
                                 PacketKind::Response,
@@ -402,15 +473,18 @@ impl FakeEaServer {
                                 digits: 5,
                                 ..Default::default()
                             };
-                            let mut w = PayloadWriter::new();
-                            w.push_str("EURUSD");
-                            let mut p = w.into_bytes();
-                            p.extend_from_slice(as_bytes(&info));
+                            let mut p = Vec::new();
+                            for sym in ["EURUSD", "GBPUSD"] {
+                                let mut w = PayloadWriter::new();
+                                w.push_str(sym);
+                                p.extend_from_slice(&w.into_bytes());
+                                p.extend_from_slice(as_bytes(&info));
+                            }
                             let _ = write_frame(
                                 &mut server_stream,
                                 PacketKind::Response,
                                 cmd_id,
-                                1,
+                                2,
                                 req_id,
                                 &p,
                             )

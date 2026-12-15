@@ -94,7 +94,11 @@ impl Mt5Client {
         Ok(Mt5Client {
             direct: Box::new(direct),
             symbol_cache: Arc::new(Mutex::new(HashMap::new())),
-            symbol_cache_ttl: super::cache::DEFAULT_SYMBOL_CACHE_TTL,
+            symbol_cache_ttl_ns: std::sync::atomic::AtomicU64::new(
+                super::cache::DEFAULT_SYMBOL_CACHE_TTL
+                    .as_nanos()
+                    .min(u64::MAX as u128) as u64,
+            ),
             #[cfg(feature = "async")]
             event_bus,
             is_shutdown: std::sync::atomic::AtomicBool::new(false),
@@ -141,7 +145,11 @@ impl Mt5Client {
         Ok(Mt5Client {
             direct: Box::new(direct),
             symbol_cache: Arc::new(Mutex::new(HashMap::new())),
-            symbol_cache_ttl: super::cache::DEFAULT_SYMBOL_CACHE_TTL,
+            symbol_cache_ttl_ns: std::sync::atomic::AtomicU64::new(
+                super::cache::DEFAULT_SYMBOL_CACHE_TTL
+                    .as_nanos()
+                    .min(u64::MAX as u128) as u64,
+            ),
             #[cfg(feature = "async")]
             event_bus,
             is_shutdown: std::sync::atomic::AtomicBool::new(false),

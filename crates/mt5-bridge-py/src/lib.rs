@@ -1975,10 +1975,51 @@ impl PyMt5Manager {
     }
 }
 
+#[cfg(feature = "async")]
+#[pyfunction]
+#[pyo3(signature = (
+    balance=10000.0,
+    equity=10000.0,
+    currency="USD",
+    reject_retcode=None,
+    disconnect_on_order_send=false,
+    execute_before_disconnect=false
+))]
+fn connect_fake(
+    py: Python<'_>,
+    balance: f64,
+    equity: f64,
+    currency: &str,
+    reject_retcode: Option<u32>,
+    disconnect_on_order_send: bool,
+    execute_before_disconnect: bool,
+) -> PyResult<Client> {
+    let cfg = mt5_bridge::testing::FakeEaConfig {
+        balance,
+        equity,
+        currency: currency.to_string(),
+        reject_retcode,
+        disconnect_on_order_send,
+        execute_before_disconnect,
+    };
+    let client = py
+        .detach(|| mt5_bridge::testing::FakeEaServer::connect(cfg))
+        .map_err(to_py_err)?;
+    Ok(Client {
+        inner: Arc::new(client),
+    })
+}
+
 #[pymodule]
 fn mt5_bridge_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
     errors::register(m)?;
     order_manager::register(m)?;
+    #[cfg(feature = "async")]
+    {
+        let testing_mod = PyModule::new(m.py(), "testing")?;
+        testing_mod.add_function(wrap_pyfunction!(connect_fake, &testing_mod)?)?;
+        m.add_submodule(&testing_mod)?;
+    }
     m.add_class::<Client>()?;
     #[cfg(feature = "async")]
     m.add_class::<AsyncClient>()?;

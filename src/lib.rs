@@ -90,6 +90,8 @@ pub mod telemetry;
 pub mod gateway;
 #[cfg(feature = "async")]
 pub mod stream;
+#[cfg(feature = "async")]
+pub mod testing;
 
 #[cfg(feature = "serde_json")]
 pub use audit::{AuditEvent, AuditLog, VerifyError};

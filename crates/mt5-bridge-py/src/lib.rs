@@ -12,6 +12,9 @@
 //! print(account.balance, account.equity)
 //! ```
 
+mod errors;
+use errors::to_py_err;
+
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 #[cfg(feature = "async")]
@@ -1249,7 +1252,9 @@ impl AsyncClient {
     async fn symbol_info(&self, symbol: &str) -> PyResult<PySymbolInfo> {
         let inner = Arc::clone(&self.inner);
         let symbol = symbol.to_string();
-        let info = self.run_blocking(move || inner.symbol_info(&symbol)).await?;
+        let info = self
+            .run_blocking(move || inner.symbol_info(&symbol))
+            .await?;
         Ok(PySymbolInfo::from(info))
     }
 
@@ -1257,7 +1262,9 @@ impl AsyncClient {
     async fn symbol_tick(&self, symbol: &str) -> PyResult<PyTick> {
         let inner = Arc::clone(&self.inner);
         let symbol = symbol.to_string();
-        let tick = self.run_blocking(move || inner.symbol_tick(&symbol)).await?;
+        let tick = self
+            .run_blocking(move || inner.symbol_tick(&symbol))
+            .await?;
         Ok(PyTick::from(tick))
     }
 
@@ -1272,7 +1279,9 @@ impl AsyncClient {
         let inner = Arc::clone(&self.inner);
         let symbol = symbol.to_string();
         let tf = Timeframe::from_str(timeframe).map_err(PyValueError::new_err)?;
-        let bars = self.run_blocking(move || inner.copy_bars(&symbol, tf, from, to)).await?;
+        let bars = self
+            .run_blocking(move || inner.copy_bars(&symbol, tf, from, to))
+            .await?;
         Ok(bars.into_iter().map(PyBar::from).collect())
     }
 
@@ -1517,10 +1526,6 @@ impl PyEventStream {
             }
         }
     }
-}
-
-fn to_py_err(err: Mt5Error) -> PyErr {
-    PyRuntimeError::new_err(err.to_string())
 }
 
 fn parse_level(mode: &str, price: f64) -> PyResult<Level> {
@@ -1937,12 +1942,18 @@ impl PyMt5Manager {
     async fn disconnect_async(&self, id: &str) -> PyResult<bool> {
         let inner = Arc::clone(&self.inner);
         let id = id.to_string();
-        run_on_runtime(&self.runtime, move || inner.disconnect(&id).map_err(to_py_err)).await
+        run_on_runtime(&self.runtime, move || {
+            inner.disconnect(&id).map_err(to_py_err)
+        })
+        .await
     }
 
     async fn disconnect_all_async(&self) -> PyResult<usize> {
         let inner = Arc::clone(&self.inner);
-        run_on_runtime(&self.runtime, move || inner.disconnect_all().map_err(to_py_err)).await
+        run_on_runtime(&self.runtime, move || {
+            inner.disconnect_all().map_err(to_py_err)
+        })
+        .await
     }
 }
 
@@ -1966,6 +1977,7 @@ impl PyMt5Manager {
 
 #[pymodule]
 fn mt5_bridge_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    errors::register(m)?;
     m.add_class::<Client>()?;
     #[cfg(feature = "async")]
     m.add_class::<AsyncClient>()?;

@@ -1,3 +1,8 @@
+[workspace]
+members = [".", "crates/mt5-bridge-py"]
+exclude = ["fuzz"]
+resolver = "2"
+
 [package]
 name = "mt5-bridge"
 version = "0.6.0"

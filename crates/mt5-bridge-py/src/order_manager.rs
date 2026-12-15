@@ -1,0 +1,637 @@
+//! Managed order execution, idempotency, and broker reconciliation for Python.
+
+use std::time::Duration;
+
+use pyo3::prelude::*;
+
+use mt5_bridge::reconciliation::{
+    LifecycleState, OrderManager, ReconciliationReport, SafetyPolicy, SharedOrderManager,
+    StrategyMagic, UnknownBlockScope,
+};
+use mt5_bridge::types::{
+    comment_matches_client_order_id as rust_comment_matches_client_order_id,
+    parse_wire_id as rust_parse_wire_id, wire_id as rust_wire_id, OrderRequest, OrderState,
+    OrderType, TrackedOrder,
+};
+
+use crate::errors::to_py_err;
+use crate::{parse_level, parse_order_type, Client, PyPosition, PyTradeResult, PyWorkingOrder};
+
+/// Scope of the unknown-execution submission gate.
+#[pyclass(name = "UnknownBlockScope", eq, eq_int, from_py_object)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PyUnknownBlockScope {
+    Strategy = 0,
+    Symbol = 1,
+    Disabled = 2,
+}
+
+impl From<PyUnknownBlockScope> for UnknownBlockScope {
+    fn from(s: PyUnknownBlockScope) -> Self {
+        match s {
+            PyUnknownBlockScope::Strategy => Self::Strategy,
+            PyUnknownBlockScope::Symbol => Self::Symbol,
+            PyUnknownBlockScope::Disabled => Self::Disabled,
+        }
+    }
+}
+
+impl From<UnknownBlockScope> for PyUnknownBlockScope {
+    fn from(s: UnknownBlockScope) -> Self {
+        match s {
+            UnknownBlockScope::Strategy => Self::Strategy,
+            UnknownBlockScope::Symbol => Self::Symbol,
+            UnknownBlockScope::Disabled => Self::Disabled,
+        }
+    }
+}
+
+/// Operational lifecycle state of an `OrderManager`.
+#[pyclass(name = "LifecycleState", eq, eq_int, from_py_object)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PyLifecycleState {
+    Starting = 0,
+    Connecting = 1,
+    Authenticating = 2,
+    Syncing = 3,
+    Reconciling = 4,
+    Ready = 5,
+    Degraded = 6,
+    Stopped = 7,
+}
+
+impl From<PyLifecycleState> for LifecycleState {
+    fn from(s: PyLifecycleState) -> Self {
+        match s {
+            PyLifecycleState::Starting => Self::Starting,
+            PyLifecycleState::Connecting => Self::Connecting,
+            PyLifecycleState::Authenticating => Self::Authenticating,
+            PyLifecycleState::Syncing => Self::Syncing,
+            PyLifecycleState::Reconciling => Self::Reconciling,
+            PyLifecycleState::Ready => Self::Ready,
+            PyLifecycleState::Degraded => Self::Degraded,
+            PyLifecycleState::Stopped => Self::Stopped,
+        }
+    }
+}
+
+impl From<LifecycleState> for PyLifecycleState {
+    fn from(s: LifecycleState) -> Self {
+        match s {
+            LifecycleState::Starting => Self::Starting,
+            LifecycleState::Connecting => Self::Connecting,
+            LifecycleState::Authenticating => Self::Authenticating,
+            LifecycleState::Syncing => Self::Syncing,
+            LifecycleState::Reconciling => Self::Reconciling,
+            LifecycleState::Ready => Self::Ready,
+            LifecycleState::Degraded => Self::Degraded,
+            LifecycleState::Stopped => Self::Stopped,
+        }
+    }
+}
+
+/// Execution state of a tracked order.
+#[pyclass(name = "OrderState", eq, eq_int, from_py_object)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PyOrderState {
+    Created = 0,
+    Submitting = 1,
+    Accepted = 2,
+    PartiallyFilled = 3,
+    Filled = 4,
+    Cancelled = 5,
+    Rejected = 6,
+    Unknown = 7,
+    Reconciled = 8,
+    Mismatched = 9,
+}
+
+impl From<OrderState> for PyOrderState {
+    fn from(s: OrderState) -> Self {
+        match s {
+            OrderState::Created => Self::Created,
+            OrderState::Submitting => Self::Submitting,
+            OrderState::Accepted => Self::Accepted,
+            OrderState::PartiallyFilled => Self::PartiallyFilled,
+            OrderState::Filled => Self::Filled,
+            OrderState::Cancelled => Self::Cancelled,
+            OrderState::Rejected => Self::Rejected,
+            OrderState::Unknown => Self::Unknown,
+            OrderState::Reconciled => Self::Reconciled,
+            OrderState::Mismatched => Self::Mismatched,
+        }
+    }
+}
+
+/// Safety configuration governing reconciliation and unknown-order blocking.
+#[pyclass(name = "SafetyPolicy", from_py_object)]
+#[derive(Debug, Clone)]
+pub struct PySafetyPolicy {
+    #[pyo3(get, set)]
+    pub min_absent_observations: u32,
+    #[pyo3(get, set)]
+    pub min_absent_secs: i64,
+    #[pyo3(get, set)]
+    pub require_deal_history: bool,
+    #[pyo3(get, set)]
+    pub unknown_block_scope: PyUnknownBlockScope,
+    #[pyo3(get, set)]
+    pub require_stop_loss: bool,
+}
+
+impl From<PySafetyPolicy> for SafetyPolicy {
+    fn from(p: PySafetyPolicy) -> Self {
+        Self {
+            min_absent_observations: p.min_absent_observations,
+            min_absent_secs: p.min_absent_secs,
+            require_deal_history: p.require_deal_history,
+            unknown_block_scope: p.unknown_block_scope.into(),
+            require_stop_loss: p.require_stop_loss,
+        }
+    }
+}
+
+impl From<SafetyPolicy> for PySafetyPolicy {
+    fn from(p: SafetyPolicy) -> Self {
+        Self {
+            min_absent_observations: p.min_absent_observations,
+            min_absent_secs: p.min_absent_secs,
+            require_deal_history: p.require_deal_history,
+            unknown_block_scope: p.unknown_block_scope.into(),
+            require_stop_loss: p.require_stop_loss,
+        }
+    }
+}
+
+#[pymethods]
+impl PySafetyPolicy {
+    #[new]
+    #[pyo3(signature = (
+        min_absent_observations=3,
+        min_absent_secs=30,
+        require_deal_history=true,
+        unknown_block_scope=PyUnknownBlockScope::Strategy,
+        require_stop_loss=true,
+    ))]
+    fn new(
+        min_absent_observations: u32,
+        min_absent_secs: i64,
+        require_deal_history: bool,
+        unknown_block_scope: PyUnknownBlockScope,
+        require_stop_loss: bool,
+    ) -> Self {
+        Self {
+            min_absent_observations,
+            min_absent_secs,
+            require_deal_history,
+            unknown_block_scope,
+            require_stop_loss,
+        }
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "SafetyPolicy(min_absent_observations={}, min_absent_secs={}, require_deal_history={}, unknown_block_scope={:?}, require_stop_loss={})",
+            self.min_absent_observations,
+            self.min_absent_secs,
+            self.require_deal_history,
+            self.unknown_block_scope,
+            self.require_stop_loss,
+        )
+    }
+}
+
+fn order_type_str(ot: OrderType) -> &'static str {
+    match ot {
+        OrderType::Buy => "buy",
+        OrderType::Sell => "sell",
+        OrderType::BuyLimit => "buy_limit",
+        OrderType::SellLimit => "sell_limit",
+        OrderType::BuyStop => "buy_stop",
+        OrderType::SellStop => "sell_stop",
+    }
+}
+
+/// Snapshot of an order tracked by `OrderManager`.
+#[pyclass(name = "TrackedOrder")]
+#[derive(Clone)]
+pub struct PyTrackedOrder {
+    #[pyo3(get)]
+    pub client_order_id: String,
+    #[pyo3(get)]
+    pub wire_id: String,
+    #[pyo3(get)]
+    pub symbol: String,
+    #[pyo3(get)]
+    pub order_type: String,
+    #[pyo3(get)]
+    pub requested_volume: f64,
+    #[pyo3(get)]
+    pub requested_price: f64,
+    #[pyo3(get)]
+    pub requested_stop_loss: f64,
+    #[pyo3(get)]
+    pub requested_take_profit: f64,
+    #[pyo3(get)]
+    pub filled_volume: f64,
+    #[pyo3(get)]
+    pub remaining_volume: f64,
+    #[pyo3(get)]
+    pub average_price: f64,
+    #[pyo3(get)]
+    pub order_ticket: u64,
+    #[pyo3(get)]
+    pub deal_ticket: u64,
+    #[pyo3(get)]
+    pub deal_tickets: Vec<u64>,
+    #[pyo3(get)]
+    pub position_ticket: u64,
+    #[pyo3(get)]
+    pub state: PyOrderState,
+    #[pyo3(get)]
+    pub magic: u64,
+    #[pyo3(get)]
+    pub created_at: i64,
+    #[pyo3(get)]
+    pub updated_at: i64,
+    #[pyo3(get)]
+    pub error_message: Option<String>,
+    #[pyo3(get)]
+    pub absent_observations: u32,
+    #[pyo3(get)]
+    pub first_absent_at: Option<i64>,
+}
+
+impl From<TrackedOrder> for PyTrackedOrder {
+    fn from(o: TrackedOrder) -> Self {
+        Self {
+            client_order_id: o.client_order_id,
+            wire_id: o.wire_id,
+            symbol: o.symbol,
+            order_type: order_type_str(o.order_type).to_string(),
+            requested_volume: o.requested_volume,
+            requested_price: o.requested_price,
+            requested_stop_loss: o.requested_stop_loss,
+            requested_take_profit: o.requested_take_profit,
+            filled_volume: o.filled_volume,
+            remaining_volume: o.remaining_volume,
+            average_price: o.average_price,
+            order_ticket: o.order_ticket,
+            deal_ticket: o.deal_ticket,
+            deal_tickets: o.deal_tickets,
+            position_ticket: o.position_ticket,
+            state: o.state.into(),
+            magic: o.magic,
+            created_at: o.created_at,
+            updated_at: o.updated_at,
+            error_message: o.error_message,
+            absent_observations: o.absent_observations,
+            first_absent_at: o.first_absent_at,
+        }
+    }
+}
+
+#[pymethods]
+impl PyTrackedOrder {
+    fn __repr__(&self) -> String {
+        format!(
+            "TrackedOrder(client_order_id={:?}, symbol={:?}, state={:?}, requested_volume={}, filled_volume={})",
+            self.client_order_id, self.symbol, self.state, self.requested_volume, self.filled_volume
+        )
+    }
+}
+
+/// Report returned by `OrderManager.reconcile` and `OrderManager.reconcile_until_settled`.
+#[pyclass(name = "ReconciliationReport")]
+#[derive(Clone)]
+pub struct PyReconciliationReport {
+    #[pyo3(get)]
+    pub positions: Vec<PyPosition>,
+    #[pyo3(get)]
+    pub pending_orders: Vec<PyWorkingOrder>,
+    #[pyo3(get)]
+    pub reconciled_orders: Vec<PyTrackedOrder>,
+    #[pyo3(get)]
+    pub absent_orders: Vec<PyTrackedOrder>,
+    #[pyo3(get)]
+    pub foreign_positions: Vec<PyPosition>,
+    #[pyo3(get)]
+    pub timestamp: i64,
+    #[pyo3(get)]
+    pub unresolved_orders: Vec<PyTrackedOrder>,
+    #[pyo3(get)]
+    pub mismatched_orders: Vec<PyTrackedOrder>,
+    #[pyo3(get)]
+    pub deal_history_available: bool,
+}
+
+impl From<ReconciliationReport> for PyReconciliationReport {
+    fn from(r: ReconciliationReport) -> Self {
+        Self {
+            positions: r.positions.into_iter().map(PyPosition::from).collect(),
+            pending_orders: r
+                .pending_orders
+                .into_iter()
+                .map(PyWorkingOrder::from)
+                .collect(),
+            reconciled_orders: r
+                .reconciled_orders
+                .into_iter()
+                .map(PyTrackedOrder::from)
+                .collect(),
+            absent_orders: r
+                .absent_orders
+                .into_iter()
+                .map(PyTrackedOrder::from)
+                .collect(),
+            foreign_positions: r
+                .foreign_positions
+                .into_iter()
+                .map(PyPosition::from)
+                .collect(),
+            timestamp: r.timestamp,
+            unresolved_orders: r
+                .unresolved_orders
+                .into_iter()
+                .map(PyTrackedOrder::from)
+                .collect(),
+            mismatched_orders: r
+                .mismatched_orders
+                .into_iter()
+                .map(PyTrackedOrder::from)
+                .collect(),
+            deal_history_available: r.deal_history_available,
+        }
+    }
+}
+
+#[pymethods]
+impl PyReconciliationReport {
+    fn is_clean(&self) -> bool {
+        self.absent_orders.is_empty()
+            && self.foreign_positions.is_empty()
+            && self.unresolved_orders.is_empty()
+            && self.mismatched_orders.is_empty()
+    }
+
+    fn is_settled(&self) -> bool {
+        self.unresolved_orders.is_empty()
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "ReconciliationReport(positions={}, reconciled={}, unresolved={}, absent={}, mismatched={}, clean={})",
+            self.positions.len(),
+            self.reconciled_orders.len(),
+            self.unresolved_orders.len(),
+            self.absent_orders.len(),
+            self.mismatched_orders.len(),
+            self.is_clean(),
+        )
+    }
+}
+
+/// Thread-safe order lifecycle and reconciliation manager for Python.
+///
+/// Wraps `SharedOrderManager` to provide idempotent order submission via
+/// `client_order_id`, unknown-execution gating, strategy magic isolation,
+/// and broker state reconciliation.
+#[pyclass(name = "OrderManager")]
+#[derive(Clone)]
+pub struct PyOrderManager {
+    inner: SharedOrderManager,
+}
+
+#[pymethods]
+impl PyOrderManager {
+    #[new]
+    #[pyo3(signature = (strategy_magic, policy=None))]
+    fn new(strategy_magic: u64, policy: Option<PySafetyPolicy>) -> PyResult<Self> {
+        let magic = StrategyMagic::new(strategy_magic).map_err(to_py_err)?;
+        let manager = match policy {
+            Some(p) => OrderManager::with_policy(magic, p.into()),
+            None => OrderManager::new(magic),
+        };
+        Ok(Self {
+            inner: SharedOrderManager::new(manager),
+        })
+    }
+
+    #[getter]
+    fn strategy_magic(&self) -> u64 {
+        self.inner.strategy_magic()
+    }
+
+    fn lifecycle(&self) -> PyLifecycleState {
+        self.inner.lifecycle().into()
+    }
+
+    fn set_lifecycle(&self, state: PyLifecycleState) {
+        self.inner.set_lifecycle(state.into());
+    }
+
+    #[staticmethod]
+    fn generate_client_order_id() -> String {
+        OrderManager::generate_client_order_id()
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (client, symbol, order_type, volume, price=0.0, sl=0.0, tp=0.0, comment="", deviation=None, expiration=None, client_order_id=None))]
+    fn submit_order(
+        &self,
+        py: Python<'_>,
+        client: &Client,
+        symbol: &str,
+        order_type: &str,
+        volume: f64,
+        price: f64,
+        sl: f64,
+        tp: f64,
+        comment: &str,
+        deviation: Option<u32>,
+        expiration: Option<i64>,
+        client_order_id: Option<String>,
+    ) -> PyResult<PyTrackedOrder> {
+        let ot = parse_order_type(order_type)?;
+        let req = OrderRequest {
+            symbol: symbol.to_string(),
+            order_type: ot,
+            volume,
+            price,
+            stop_loss: sl,
+            take_profit: tp,
+            comment: comment.to_string(),
+            deviation,
+            expiration,
+            magic: Some(self.inner.strategy_magic()),
+            client_order_id,
+        };
+        let backend = &*client.inner;
+        let tracked = py
+            .detach(|| self.inner.submit_order(backend, req))
+            .map_err(to_py_err)?;
+        Ok(PyTrackedOrder::from(tracked))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (client, previous_client_order_id, symbol, order_type, volume, price=0.0, sl=0.0, tp=0.0, comment="", deviation=None, expiration=None, client_order_id=None))]
+    fn retry_order(
+        &self,
+        py: Python<'_>,
+        client: &Client,
+        previous_client_order_id: &str,
+        symbol: &str,
+        order_type: &str,
+        volume: f64,
+        price: f64,
+        sl: f64,
+        tp: f64,
+        comment: &str,
+        deviation: Option<u32>,
+        expiration: Option<i64>,
+        client_order_id: Option<String>,
+    ) -> PyResult<PyTrackedOrder> {
+        let ot = parse_order_type(order_type)?;
+        let req = OrderRequest {
+            symbol: symbol.to_string(),
+            order_type: ot,
+            volume,
+            price,
+            stop_loss: sl,
+            take_profit: tp,
+            comment: comment.to_string(),
+            deviation,
+            expiration,
+            magic: Some(self.inner.strategy_magic()),
+            client_order_id,
+        };
+        let backend = &*client.inner;
+        let tracked = py
+            .detach(|| {
+                self.inner
+                    .retry_order(backend, previous_client_order_id, req)
+            })
+            .map_err(to_py_err)?;
+        Ok(PyTrackedOrder::from(tracked))
+    }
+
+    fn reconcile(&self, py: Python<'_>, client: &Client) -> PyResult<PyReconciliationReport> {
+        let backend = &*client.inner;
+        let report = py
+            .detach(|| self.inner.reconcile(backend))
+            .map_err(to_py_err)?;
+        Ok(PyReconciliationReport::from(report))
+    }
+
+    #[pyo3(signature = (client, interval_ms=500, timeout_ms=30000))]
+    fn reconcile_until_settled(
+        &self,
+        py: Python<'_>,
+        client: &Client,
+        interval_ms: u64,
+        timeout_ms: u64,
+    ) -> PyResult<PyReconciliationReport> {
+        let backend = &*client.inner;
+        let interval = Duration::from_millis(interval_ms);
+        let timeout = Duration::from_millis(timeout_ms);
+        let report = py
+            .detach(|| {
+                self.inner
+                    .reconcile_until_settled(backend, interval, timeout)
+            })
+            .map_err(to_py_err)?;
+        Ok(PyReconciliationReport::from(report))
+    }
+
+    fn close_position(
+        &self,
+        py: Python<'_>,
+        client: &Client,
+        ticket: u64,
+    ) -> PyResult<PyTradeResult> {
+        let backend = &*client.inner;
+        let res = py
+            .detach(|| self.inner.close_position(backend, ticket))
+            .map_err(to_py_err)?;
+        Ok(PyTradeResult::from(res))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (client, ticket, sl_mode="keep", sl_price=0.0, tp_mode="keep", tp_price=0.0))]
+    fn modify_order(
+        &self,
+        py: Python<'_>,
+        client: &Client,
+        ticket: u64,
+        sl_mode: &str,
+        sl_price: f64,
+        tp_mode: &str,
+        tp_price: f64,
+    ) -> PyResult<PyTradeResult> {
+        let sl = parse_level(sl_mode, sl_price)?;
+        let tp = parse_level(tp_mode, tp_price)?;
+        let backend = &*client.inner;
+        let res = py
+            .detach(|| self.inner.modify_order(backend, ticket, sl, tp))
+            .map_err(to_py_err)?;
+        Ok(PyTradeResult::from(res))
+    }
+
+    fn acknowledge_mismatch(&self, client_order_id: &str) -> PyResult<PyTrackedOrder> {
+        self.inner
+            .acknowledge_mismatch(client_order_id)
+            .map(PyTrackedOrder::from)
+            .map_err(to_py_err)
+    }
+
+    fn get_order(&self, client_order_id: &str) -> Option<PyTrackedOrder> {
+        self.inner
+            .get_order(client_order_id)
+            .map(PyTrackedOrder::from)
+    }
+
+    fn export_orders(&self) -> Vec<PyTrackedOrder> {
+        self.inner
+            .export_orders()
+            .into_iter()
+            .map(PyTrackedOrder::from)
+            .collect()
+    }
+
+    fn prune_settled_orders(&self, max_age_seconds: i64) -> usize {
+        self.inner.prune_settled_orders(max_age_seconds)
+    }
+}
+
+/// Derive the 13-character Crockford-base32 wire token for a `client_order_id`.
+#[pyfunction]
+pub fn wire_id(client_order_id: &str) -> String {
+    rust_wire_id(client_order_id)
+}
+
+/// Extract the wire token from an MT5 `cid:<token>` order/position comment, if present.
+#[pyfunction]
+pub fn parse_wire_id(comment: &str) -> Option<&str> {
+    rust_parse_wire_id(comment)
+}
+
+/// Return `True` if `comment` carries the wire token for `client_order_id`.
+#[pyfunction]
+pub fn comment_matches_client_order_id(comment: &str, client_order_id: &str) -> bool {
+    rust_comment_matches_client_order_id(comment, client_order_id)
+}
+
+/// Register `OrderManager`, safety types, and wire-ID helpers on the Python module.
+pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_class::<PyUnknownBlockScope>()?;
+    m.add_class::<PyLifecycleState>()?;
+    m.add_class::<PyOrderState>()?;
+    m.add_class::<PySafetyPolicy>()?;
+    m.add_class::<PyTrackedOrder>()?;
+    m.add_class::<PyReconciliationReport>()?;
+    m.add_class::<PyOrderManager>()?;
+    m.add_function(wrap_pyfunction!(wire_id, m)?)?;
+    m.add_function(wrap_pyfunction!(parse_wire_id, m)?)?;
+    m.add_function(wrap_pyfunction!(comment_matches_client_order_id, m)?)?;
+    Ok(())
+}

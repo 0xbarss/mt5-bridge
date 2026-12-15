@@ -45,6 +45,16 @@ def test_public_types_are_exported():
         "RetcodeClass",
         "classify_retcode",
         "mt5_retcode_description",
+        "OrderManager",
+        "SafetyPolicy",
+        "UnknownBlockScope",
+        "LifecycleState",
+        "OrderState",
+        "TrackedOrder",
+        "ReconciliationReport",
+        "wire_id",
+        "parse_wire_id",
+        "comment_matches_client_order_id",
     ):
         assert hasattr(mb, name), f"missing export: {name}"
 
@@ -82,3 +92,46 @@ def test_retcode_classification_and_description():
     desc = mb.mt5_retcode_description(10019)
     assert "TRADE_RETCODE_NO_MONEY" in desc
     assert mb.mt5_retcode_description(99999) == "Unknown MT5 retcode"
+
+
+def test_wire_id_helpers():
+    cid = "strat-alpha-001"
+    token = mb.wire_id(cid)
+    assert len(token) == 13
+    comment = f"cid:{token}"
+    assert mb.parse_wire_id(comment) == token
+    assert mb.comment_matches_client_order_id(comment, cid)
+    assert not mb.comment_matches_client_order_id("manual trade", cid)
+    assert mb.parse_wire_id("cid:not-valid") is None
+
+
+def test_order_manager_and_safety_policy():
+    policy = mb.SafetyPolicy(
+        min_absent_observations=5,
+        min_absent_secs=60,
+        require_deal_history=True,
+        unknown_block_scope=mb.UnknownBlockScope.Symbol,
+        require_stop_loss=False,
+    )
+    assert policy.min_absent_observations == 5
+    assert policy.unknown_block_scope == mb.UnknownBlockScope.Symbol
+    assert not policy.require_stop_loss
+
+    om = mb.OrderManager(42, policy)
+    assert om.strategy_magic == 42
+    assert om.lifecycle() == mb.LifecycleState.Starting
+    om.set_lifecycle(mb.LifecycleState.Ready)
+    assert om.lifecycle() == mb.LifecycleState.Ready
+
+    cid1 = mb.OrderManager.generate_client_order_id()
+    cid2 = mb.OrderManager.generate_client_order_id()
+    assert cid1 != cid2
+    assert om.get_order(cid1) is None
+    assert om.export_orders() == []
+    assert om.prune_settled_orders(3600) == 0
+
+    try:
+        mb.OrderManager(0)
+        raise AssertionError("expected Mt5Error for zero magic")
+    except mb.Mt5Error:
+        pass

@@ -13,6 +13,7 @@
 //! ```
 
 mod errors;
+mod order_manager;
 use errors::to_py_err;
 
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
@@ -816,8 +817,8 @@ impl From<CalendarEvent> for PyCalendarEvent {
 
 #[pyclass]
 #[derive(Clone)]
-struct Client {
-    inner: Arc<Mt5Client>,
+pub(crate) struct Client {
+    pub(crate) inner: Arc<Mt5Client>,
 }
 
 #[pymethods]
@@ -939,8 +940,12 @@ impl Client {
         Ok(PyBridgeStats::from(stats).into_pyobject(py)?.unbind())
     }
 
+    /// Raw, unguarded order send directly to the MT5 terminal.
+    ///
+    /// Bypasses `OrderManager` idempotency/unknown-state gating and `RiskEngine`
+    /// portfolio limits. Prefer `OrderManager.submit_order` for managed trading.
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (symbol, order_type, volume, price, sl=0.0, tp=0.0, comment="", deviation=None, expiration=None, magic=None))]
+    #[pyo3(signature = (symbol, order_type, volume, price, sl=0.0, tp=0.0, comment="", deviation=None, expiration=None, magic=None, client_order_id=None))]
     fn order_send<'py>(
         &self,
         py: Python<'py>,
@@ -954,20 +959,9 @@ impl Client {
         deviation: Option<u32>,
         expiration: Option<i64>,
         magic: Option<u64>,
+        client_order_id: Option<String>,
     ) -> PyResult<Py<PyTradeResult>> {
-        let ot = match order_type {
-            "buy" => OrderType::Buy,
-            "sell" => OrderType::Sell,
-            "buy_limit" => OrderType::BuyLimit,
-            "sell_limit" => OrderType::SellLimit,
-            "buy_stop" => OrderType::BuyStop,
-            "sell_stop" => OrderType::SellStop,
-            _ => {
-                return Err(PyValueError::new_err(format!(
-                    "unknown order type: {order_type}"
-                )))
-            }
-        };
+        let ot = parse_order_type(order_type)?;
         let req = OrderRequest {
             symbol: symbol.to_string(),
             order_type: ot,
@@ -979,7 +973,7 @@ impl Client {
             deviation,
             expiration,
             magic,
-            client_order_id: None,
+            client_order_id,
         };
         let result = py
             .detach(|| self.inner.order_send(&req))
@@ -1299,9 +1293,12 @@ impl AsyncClient {
         Ok(PyBridgeStats::from(stats))
     }
 
-    /// Open or place an order.
+    /// Raw, unguarded async order send directly to the MT5 terminal.
+    ///
+    /// Bypasses `OrderManager` idempotency/unknown-state gating and `RiskEngine`
+    /// portfolio limits. Prefer `OrderManager.submit_order` for managed trading.
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (symbol, order_type, volume, price, sl=0.0, tp=0.0, comment="", deviation=None, expiration=None, magic=None))]
+    #[pyo3(signature = (symbol, order_type, volume, price, sl=0.0, tp=0.0, comment="", deviation=None, expiration=None, magic=None, client_order_id=None))]
     async fn order_send(
         &self,
         symbol: &str,
@@ -1314,21 +1311,10 @@ impl AsyncClient {
         deviation: Option<u32>,
         expiration: Option<i64>,
         magic: Option<u64>,
+        client_order_id: Option<String>,
     ) -> PyResult<PyTradeResult> {
         let inner = Arc::clone(&self.inner);
-        let ot = match order_type {
-            "buy" => OrderType::Buy,
-            "sell" => OrderType::Sell,
-            "buy_limit" => OrderType::BuyLimit,
-            "sell_limit" => OrderType::SellLimit,
-            "buy_stop" => OrderType::BuyStop,
-            "sell_stop" => OrderType::SellStop,
-            _ => {
-                return Err(PyValueError::new_err(format!(
-                    "unknown order type: {order_type}"
-                )))
-            }
-        };
+        let ot = parse_order_type(order_type)?;
         let symbol = symbol.to_string();
         let comment = comment.to_string();
         let result = self
@@ -1344,7 +1330,7 @@ impl AsyncClient {
                     deviation,
                     expiration,
                     magic,
-                    client_order_id: None,
+                    client_order_id,
                 };
                 inner.order_send(&req)
             })
@@ -1528,7 +1514,21 @@ impl PyEventStream {
     }
 }
 
-fn parse_level(mode: &str, price: f64) -> PyResult<Level> {
+pub(crate) fn parse_order_type(order_type: &str) -> PyResult<OrderType> {
+    match order_type {
+        "buy" => Ok(OrderType::Buy),
+        "sell" => Ok(OrderType::Sell),
+        "buy_limit" => Ok(OrderType::BuyLimit),
+        "sell_limit" => Ok(OrderType::SellLimit),
+        "buy_stop" => Ok(OrderType::BuyStop),
+        "sell_stop" => Ok(OrderType::SellStop),
+        _ => Err(PyValueError::new_err(format!(
+            "unknown order type: {order_type}"
+        ))),
+    }
+}
+
+pub(crate) fn parse_level(mode: &str, price: f64) -> PyResult<Level> {
     match mode {
         "keep" => Ok(Level::Keep),
         "clear" => Ok(Level::Clear),
@@ -1978,6 +1978,7 @@ impl PyMt5Manager {
 #[pymodule]
 fn mt5_bridge_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
     errors::register(m)?;
+    order_manager::register(m)?;
     m.add_class::<Client>()?;
     #[cfg(feature = "async")]
     m.add_class::<AsyncClient>()?;

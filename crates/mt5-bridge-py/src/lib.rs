@@ -14,6 +14,7 @@
 
 mod errors;
 mod order_manager;
+mod streaming;
 use errors::to_py_err;
 
 use std::time::Duration;
@@ -782,6 +783,10 @@ impl PyEvent {
             event_type,
             payload,
         }
+    }
+
+    fn decode(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        streaming::decode_event_bytes(py, self.event_type, &self.payload)
     }
 
     fn __repr__(&self) -> String {
@@ -1636,6 +1641,102 @@ impl Client {
         py.detach(|| self.inner.unsubscribe_bars(symbol, tf))
             .map_err(to_py_err)
     }
+
+    /// Subscribe to pushed ticks with a typed `TickSubscription` (`StreamMode.Latest` or `StreamMode.Lossless`).
+    #[cfg(feature = "async")]
+    #[pyo3(signature = (symbol, mode=None))]
+    fn tick_subscription(
+        &self,
+        py: Python<'_>,
+        symbol: &str,
+        mode: Option<streaming::StreamModeArg>,
+    ) -> PyResult<streaming::PyTickSubscription> {
+        let stream_mode = streaming::parse_stream_mode(mode)?;
+        let sub = py
+            .detach(|| self.inner.subscribe_ticks_with_mode(symbol, stream_mode))
+            .map_err(to_py_err)?;
+        Ok(streaming::PyTickSubscription {
+            inner: Arc::new(tokio::sync::Mutex::new(sub)),
+            symbol: symbol.trim().to_string(),
+            mode: stream_mode.into(),
+        })
+    }
+
+    /// Subscribe to pushed depth-of-market book events with a typed `BookSubscription`.
+    #[cfg(feature = "async")]
+    fn book_subscription(
+        &self,
+        py: Python<'_>,
+        symbol: &str,
+    ) -> PyResult<streaming::PyBookSubscription> {
+        let sub = py
+            .detach(|| self.inner.subscribe_book(symbol))
+            .map_err(to_py_err)?;
+        Ok(streaming::PyBookSubscription {
+            inner: Arc::new(tokio::sync::Mutex::new(sub)),
+            symbol: symbol.trim().to_string(),
+        })
+    }
+
+    /// Subscribe to pushed broker trade events with a typed `TradeSubscription`.
+    #[cfg(feature = "async")]
+    fn trade_subscription(&self, py: Python<'_>) -> PyResult<streaming::PyTradeSubscription> {
+        let sub = py
+            .detach(|| self.inner.subscribe_trade())
+            .map_err(to_py_err)?;
+        Ok(streaming::PyTradeSubscription {
+            inner: Arc::new(tokio::sync::Mutex::new(sub)),
+        })
+    }
+
+    /// Start a polling `TickStream` with configurable interval, buffer size, and backpressure policy.
+    #[cfg(feature = "async")]
+    #[pyo3(signature = (symbol, poll_interval_ms=50, buffer_size=1024, backpressure=None))]
+    fn stream_ticks(
+        &self,
+        symbol: &str,
+        poll_interval_ms: u64,
+        buffer_size: usize,
+        backpressure: Option<streaming::BackpressurePolicyArg>,
+    ) -> PyResult<streaming::PyTickStream> {
+        let policy = streaming::parse_backpressure_policy(backpressure)?;
+        let rt = streaming::stream_runtime()?;
+        let _guard = rt.enter();
+        let cfg = mt5_bridge::StreamConfig {
+            buffer_size: buffer_size.max(1),
+            poll_interval: Duration::from_millis(poll_interval_ms.max(1)),
+            backpressure: policy,
+        };
+        let rx = mt5_bridge::stream_ticks_with_config(Arc::clone(&self.inner), symbol, cfg);
+        Ok(streaming::PyTickStream {
+            rx: Arc::new(tokio::sync::Mutex::new(rx)),
+        })
+    }
+
+    /// Start a polling `BarStream` for closed (and optionally incomplete) OHLCV bars.
+    #[cfg(feature = "async")]
+    #[pyo3(signature = (symbol, timeframe, poll_interval_ms=1000, include_incomplete=false))]
+    fn stream_bars(
+        &self,
+        symbol: &str,
+        timeframe: &str,
+        poll_interval_ms: u64,
+        include_incomplete: bool,
+    ) -> PyResult<streaming::PyBarStream> {
+        let tf = Timeframe::from_str(timeframe).map_err(PyValueError::new_err)?;
+        let rt = streaming::stream_runtime()?;
+        let _guard = rt.enter();
+        let rx = mt5_bridge::stream_bars(
+            Arc::clone(&self.inner),
+            symbol,
+            tf,
+            Duration::from_millis(poll_interval_ms.max(1)),
+            include_incomplete,
+        );
+        Ok(streaming::PyBarStream {
+            rx: Arc::new(tokio::sync::Mutex::new(rx)),
+        })
+    }
 }
 
 #[cfg(feature = "async")]
@@ -2201,6 +2302,103 @@ impl AsyncClient {
         let symbol = symbol.to_string();
         self.run_blocking(move || inner.unsubscribe_bars(&symbol, tf))
             .await
+    }
+
+    /// Subscribe to pushed ticks with an `AsyncTickSubscription` (`StreamMode.Latest` or `StreamMode.Lossless`).
+    #[pyo3(signature = (symbol, mode=None))]
+    async fn tick_subscription(
+        &self,
+        symbol: &str,
+        mode: Option<streaming::StreamModeArg>,
+    ) -> PyResult<streaming::PyAsyncTickSubscription> {
+        let stream_mode = streaming::parse_stream_mode(mode)?;
+        let inner = Arc::clone(&self.inner);
+        let sym = symbol.trim().to_string();
+        let sym_ret = sym.clone();
+        let sub = self
+            .run_blocking(move || inner.subscribe_ticks_with_mode(&sym, stream_mode))
+            .await?;
+        Ok(streaming::PyAsyncTickSubscription {
+            inner: Arc::new(tokio::sync::Mutex::new(sub)),
+            runtime: Arc::clone(&self.runtime),
+            symbol: sym_ret,
+            mode: stream_mode.into(),
+        })
+    }
+
+    /// Subscribe to pushed depth-of-market book events with an `AsyncBookSubscription`.
+    async fn book_subscription(
+        &self,
+        symbol: &str,
+    ) -> PyResult<streaming::PyAsyncBookSubscription> {
+        let inner = Arc::clone(&self.inner);
+        let sym = symbol.trim().to_string();
+        let sym_ret = sym.clone();
+        let sub = self
+            .run_blocking(move || inner.subscribe_book(&sym))
+            .await?;
+        Ok(streaming::PyAsyncBookSubscription {
+            inner: Arc::new(tokio::sync::Mutex::new(sub)),
+            runtime: Arc::clone(&self.runtime),
+            symbol: sym_ret,
+        })
+    }
+
+    /// Subscribe to pushed broker trade events with an `AsyncTradeSubscription`.
+    async fn trade_subscription(&self) -> PyResult<streaming::PyAsyncTradeSubscription> {
+        let inner = Arc::clone(&self.inner);
+        let sub = self.run_blocking(move || inner.subscribe_trade()).await?;
+        Ok(streaming::PyAsyncTradeSubscription {
+            inner: Arc::new(tokio::sync::Mutex::new(sub)),
+            runtime: Arc::clone(&self.runtime),
+        })
+    }
+
+    /// Start an async polling `AsyncTickStream`.
+    #[pyo3(signature = (symbol, poll_interval_ms=50, buffer_size=1024, backpressure=None))]
+    fn stream_ticks(
+        &self,
+        symbol: &str,
+        poll_interval_ms: u64,
+        buffer_size: usize,
+        backpressure: Option<streaming::BackpressurePolicyArg>,
+    ) -> PyResult<streaming::PyAsyncTickStream> {
+        let policy = streaming::parse_backpressure_policy(backpressure)?;
+        let _guard = self.runtime.enter();
+        let cfg = mt5_bridge::StreamConfig {
+            buffer_size: buffer_size.max(1),
+            poll_interval: Duration::from_millis(poll_interval_ms.max(1)),
+            backpressure: policy,
+        };
+        let rx = mt5_bridge::stream_ticks_with_config(Arc::clone(&self.inner), symbol, cfg);
+        Ok(streaming::PyAsyncTickStream {
+            rx: Arc::new(tokio::sync::Mutex::new(rx)),
+            runtime: Arc::clone(&self.runtime),
+        })
+    }
+
+    /// Start an async polling `AsyncBarStream`.
+    #[pyo3(signature = (symbol, timeframe, poll_interval_ms=1000, include_incomplete=false))]
+    fn stream_bars(
+        &self,
+        symbol: &str,
+        timeframe: &str,
+        poll_interval_ms: u64,
+        include_incomplete: bool,
+    ) -> PyResult<streaming::PyAsyncBarStream> {
+        let tf = Timeframe::from_str(timeframe).map_err(PyValueError::new_err)?;
+        let _guard = self.runtime.enter();
+        let rx = mt5_bridge::stream_bars(
+            Arc::clone(&self.inner),
+            symbol,
+            tf,
+            Duration::from_millis(poll_interval_ms.max(1)),
+            include_incomplete,
+        );
+        Ok(streaming::PyAsyncBarStream {
+            rx: Arc::new(tokio::sync::Mutex::new(rx)),
+            runtime: Arc::clone(&self.runtime),
+        })
     }
 
     /// Return `(code, description)` of the most recent bridge error.
@@ -3097,6 +3295,7 @@ fn mt5_bridge_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyWorkingOrder>()?;
     m.add_class::<PyDeal>()?;
     m.add_class::<PyCalendarEvent>()?;
+    streaming::register(m)?;
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     Ok(())
 }

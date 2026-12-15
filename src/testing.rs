@@ -6,12 +6,18 @@ use std::mem::size_of;
 use crate::client::Mt5Client;
 use crate::error::Result;
 use crate::ffi::{
-    Mt5Deal, Mt5Order, Mt5Position, Mt5Rate, Mt5SymInfo, Mt5Tick, Mt5TradeResult, PacketKind,
-    ProtocolCmd, PROTOCOL_VERSION,
+    Mt5BarEvent, Mt5BookEvent, Mt5Deal, Mt5Order, Mt5Position, Mt5Rate, Mt5SymInfo, Mt5Tick,
+    Mt5TickEvent, Mt5TradeEvent, Mt5TradeResult, PacketKind, ProtocolCmd, PROTOCOL_VERSION,
 };
 use crate::protocol::{read_frame, write_frame, PayloadReader, PayloadWriter};
 use crate::transport::ConnectionConfig;
 use crate::types::parse_wire_id;
+
+fn copy_fixed_str<const N: usize>(dst: &mut [u8; N], src: &str) {
+    let bytes = src.as_bytes();
+    let len = bytes.len().min(N.saturating_sub(1));
+    dst[..len].copy_from_slice(&bytes[..len]);
+}
 
 /// Configuration for [`FakeEaServer`].
 #[derive(Debug, Clone)]
@@ -532,6 +538,174 @@ impl FakeEaServer {
                             false
                         }
                         x if x == ProtocolCmd::SymbolSelect as u16 => {
+                            let _ = write_frame(
+                                &mut server_stream,
+                                PacketKind::Response,
+                                cmd_id,
+                                1,
+                                req_id,
+                                &[],
+                            )
+                            .await;
+                            false
+                        }
+                        x if x == ProtocolCmd::SubscribeTicks as u16 => {
+                            let sym = read_wire_str(&mut reader).unwrap_or_else(|| "EURUSD".into());
+                            let _ = write_frame(
+                                &mut server_stream,
+                                PacketKind::Response,
+                                cmd_id,
+                                1,
+                                req_id,
+                                &[],
+                            )
+                            .await;
+                            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                            for seq in 1u64..=2 {
+                                let mut ev = Mt5TickEvent {
+                                    time_msc: 1_700_000_123_000 + (seq as i64) * 100,
+                                    bid: 1.0850 + (seq as f64) * 0.0001,
+                                    ask: 1.0852 + (seq as f64) * 0.0001,
+                                    last: 1.0851 + (seq as f64) * 0.0001,
+                                    volume: 10 * seq,
+                                    flags: 0,
+                                    event_seq: seq,
+                                    ..Default::default()
+                                };
+                                copy_fixed_str(&mut ev.symbol, &sym);
+                                let _ = write_frame(
+                                    &mut server_stream,
+                                    PacketKind::Event,
+                                    1,
+                                    0,
+                                    0,
+                                    as_bytes(&ev),
+                                )
+                                .await;
+                            }
+                            false
+                        }
+                        x if x == ProtocolCmd::SubscribeTrade as u16 => {
+                            let _ = write_frame(
+                                &mut server_stream,
+                                PacketKind::Response,
+                                cmd_id,
+                                1,
+                                req_id,
+                                &[],
+                            )
+                            .await;
+                            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                            let mut ev = Mt5TradeEvent {
+                                deal: 7001,
+                                order: 8001,
+                                position: 9001,
+                                time: 1_700_000_200,
+                                trans_type: 1,
+                                order_type: 0,
+                                price: 1.0855,
+                                volume: 0.10,
+                                sl: 1.0800,
+                                tp: 1.0900,
+                                deal_entry: 0,
+                                deal_type: 0,
+                                deal_magic: 123,
+                                deal_position_id: 9001,
+                                deal_reason: 0,
+                                event_seq: 1,
+                                ..Default::default()
+                            };
+                            copy_fixed_str(&mut ev.symbol, "EURUSD");
+                            copy_fixed_str(&mut ev.comment, "fake-fill");
+                            let _ = write_frame(
+                                &mut server_stream,
+                                PacketKind::Event,
+                                2,
+                                0,
+                                0,
+                                as_bytes(&ev),
+                            )
+                            .await;
+                            false
+                        }
+                        x if x == ProtocolCmd::SubscribeBook as u16 => {
+                            let sym = read_wire_str(&mut reader).unwrap_or_else(|| "EURUSD".into());
+                            let _ = write_frame(
+                                &mut server_stream,
+                                PacketKind::Response,
+                                cmd_id,
+                                1,
+                                req_id,
+                                &[],
+                            )
+                            .await;
+                            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                            // Emit seq 1 then seq 3 so recv_checked() detects a sequence gap.
+                            for (seq, is_buy, price) in [(1u64, 1i32, 1.0850), (3u64, 0i32, 1.0852)]
+                            {
+                                let mut ev = Mt5BookEvent {
+                                    time_msc: 1_700_000_300_000 + (seq as i64) * 10,
+                                    book_type: is_buy,
+                                    price,
+                                    volume: 5.0,
+                                    event_seq: seq,
+                                    ..Default::default()
+                                };
+                                copy_fixed_str(&mut ev.symbol, &sym);
+                                let _ = write_frame(
+                                    &mut server_stream,
+                                    PacketKind::Event,
+                                    3,
+                                    0,
+                                    0,
+                                    as_bytes(&ev),
+                                )
+                                .await;
+                            }
+                            false
+                        }
+                        x if x == ProtocolCmd::SubscribeBars as u16 => {
+                            let sym = read_wire_str(&mut reader).unwrap_or_else(|| "EURUSD".into());
+                            let tf_const = reader.read_i32().unwrap_or(1);
+                            let _ = write_frame(
+                                &mut server_stream,
+                                PacketKind::Response,
+                                cmd_id,
+                                1,
+                                req_id,
+                                &[],
+                            )
+                            .await;
+                            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                            let mut ev = Mt5BarEvent {
+                                time: 1_700_000_000,
+                                open: 1.0850,
+                                high: 1.0860,
+                                low: 1.0840,
+                                close: 1.0855,
+                                volume: 120,
+                                timeframe: tf_const,
+                                spread: 12,
+                                event_seq: 1,
+                                ..Default::default()
+                            };
+                            copy_fixed_str(&mut ev.symbol, &sym);
+                            let _ = write_frame(
+                                &mut server_stream,
+                                PacketKind::Event,
+                                4,
+                                0,
+                                0,
+                                as_bytes(&ev),
+                            )
+                            .await;
+                            false
+                        }
+                        x if x == ProtocolCmd::UnsubscribeTicks as u16
+                            || x == ProtocolCmd::UnsubscribeTrade as u16
+                            || x == ProtocolCmd::UnsubscribeBook as u16
+                            || x == ProtocolCmd::UnsubscribeBars as u16 =>
+                        {
                             let _ = write_frame(
                                 &mut server_stream,
                                 PacketKind::Response,

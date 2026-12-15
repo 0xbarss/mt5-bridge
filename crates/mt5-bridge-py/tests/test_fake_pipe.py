@@ -309,3 +309,132 @@ def test_fake_pipe_rates_and_chunked_history():
         await aclient.shutdown()
 
     asyncio.run(run_async())
+
+
+def test_fake_pipe_typed_events_and_sequence_tracker():
+    import struct
+
+    tracker = mb.SequenceTracker()
+    assert tracker.last_seq is None
+    assert tracker.gaps == 0
+    assert tracker.reordered == 0
+    assert tracker.observe(0) is None
+    assert tracker.observe(1) is None
+    assert tracker.observe(2) is None
+    assert tracker.observe(5) == (3, 4)
+    assert tracker.gaps == 1
+    assert tracker.observe(4) is None
+    assert tracker.reordered == 1
+    assert tracker.last_seq == 5
+
+    cfg = mb.StreamConfig(buffer_size=256, poll_interval_ms=25, backpressure=mb.BackpressurePolicy.Block)
+    assert cfg.buffer_size == 256
+    assert cfg.poll_interval_ms == 25
+    assert cfg.backpressure == mb.BackpressurePolicy.Block
+
+    # 88-byte Mt5TickEvent: symbol[32], time_msc(q), bid(d), ask(d), last(d), volume(Q), flags(I), pad(i), seq(Q)
+    tick_bytes = struct.pack("<32sqdddQIiQ", b"EURUSD", 1700000123456, 1.0850, 1.0852, 1.0851, 15, 2, 0, 7)
+    te = mb.PyEvent(1, tick_bytes).decode()
+    assert isinstance(te, mb.TickEvent)
+    assert te.symbol == "EURUSD"
+    assert abs(te.spread() - 0.0002) < 1e-9
+    assert abs(te.mid() - 1.0851) < 1e-9
+    assert te.event_seq == 7
+
+    # 72-byte Mt5BookEvent: symbol[32], time_msc(q), book_type(i), pad(i), price(d), volume(d), seq(Q)
+    book_bytes = struct.pack("<32sqiiddQ", b"EURUSD", 1700000200000, 1, 0, 1.0850, 10.0, 3)
+    be = mb.PyEvent(3, book_bytes).decode()
+    assert isinstance(be, mb.BookEvent)
+    assert be.is_buy is True
+    assert abs(be.price - 1.0850) < 1e-9
+
+    # 96-byte Mt5BarEvent: symbol[32], time(q), o,h,l,c(4d), volume(q), tf(i), spread(i), seq(Q)
+    bar_bytes = struct.pack("<32sqddddqiiQ", b"EURUSD", 1700000000, 1.0850, 1.0860, 1.0840, 1.0855, 250, 5, 10, 9)
+    bare = mb.PyEvent(4, bar_bytes).decode()
+    assert isinstance(bare, mb.BarEvent)
+    assert bare.timeframe == "M5"
+    assert abs(bare.bar.close - 1.0855) < 1e-9
+
+
+def test_fake_pipe_typed_subscriptions_and_streams():
+    client = testing.connect_fake()
+
+    tick_sub = client.tick_subscription("EURUSD", mb.StreamMode.Lossless)
+    assert tick_sub.symbol == "EURUSD"
+    assert tick_sub.mode == mb.StreamMode.Lossless
+    t1 = tick_sub.recv(timeout_ms=1000)
+    t2 = tick_sub.recv_checked(timeout_ms=1000)
+    assert isinstance(t1, mb.TickEvent) and t1.event_seq == 1
+    assert isinstance(t2, mb.TickEvent) and t2.event_seq == 2
+    assert tick_sub.last_seq == 2
+    assert tick_sub.gaps == 0
+
+    book_sub = client.book_subscription("EURUSD")
+    b1 = book_sub.recv_checked(timeout_ms=1000)
+    assert isinstance(b1, mb.BookEvent) and b1.event_seq == 1 and b1.is_buy is True
+    try:
+        book_sub.recv_checked(timeout_ms=1000)
+        raise AssertionError("expected StreamGapError on seq 1 -> 3")
+    except mb.StreamGapError as exc:
+        assert isinstance(exc, mb.StreamError)
+        assert isinstance(exc, mb.Mt5Error)
+        assert exc.expected == 2
+        assert exc.got == 3
+    b3 = book_sub.recv_checked(timeout_ms=1000)
+    assert isinstance(b3, mb.BookEvent) and b3.event_seq == 3 and b3.is_buy is False
+    assert book_sub.gaps == 1
+
+    trade_sub = client.trade_subscription()
+    tr1 = trade_sub.recv_checked(timeout_ms=1000)
+    assert isinstance(tr1, mb.TradeEvent)
+    assert tr1.deal == 7001
+    assert tr1.order == 8001
+    assert tr1.symbol == "EURUSD"
+
+    tstream = client.stream_ticks(
+        "EURUSD",
+        poll_interval_ms=10,
+        buffer_size=16,
+        backpressure=mb.BackpressurePolicy.DropLatest,
+    )
+    st1 = tstream.recv(timeout_ms=1000)
+    assert isinstance(st1, mb.TickEvent)
+    assert st1.bid > 1.08
+
+    bstream = client.stream_bars("EURUSD", "M1", poll_interval_ms=10, include_incomplete=True)
+    sb1 = bstream.recv(timeout_ms=1000)
+    assert isinstance(sb1, mb.PyBar)
+    client.shutdown()
+
+    async def run_async():
+        aclient = testing.connect_fake_async()
+        atick_sub = await aclient.tick_subscription("EURUSD", mb.StreamMode.Latest)
+        at1 = await atick_sub.recv(timeout_ms=1000)
+        assert isinstance(at1, mb.TickEvent) and at1.event_seq == 1
+
+        abook_sub = await aclient.book_subscription("EURUSD")
+        ab1 = await abook_sub.recv_checked(timeout_ms=1000)
+        assert isinstance(ab1, mb.BookEvent) and ab1.event_seq == 1
+        try:
+            await abook_sub.recv_checked(timeout_ms=1000)
+            raise AssertionError("expected async StreamGapError on seq 1 -> 3")
+        except mb.StreamGapError as exc:
+            assert exc.expected == 2
+            assert exc.got == 3
+        ab3 = await abook_sub.recv_checked(timeout_ms=1000)
+        assert isinstance(ab3, mb.BookEvent) and ab3.event_seq == 3
+
+        atrade_sub = await aclient.trade_subscription()
+        atr1 = await atrade_sub.recv_checked(timeout_ms=1000)
+        assert isinstance(atr1, mb.TradeEvent) and atr1.deal == 7001
+
+        atstream = aclient.stream_ticks("EURUSD", poll_interval_ms=10, buffer_size=16)
+        ast1 = await atstream.recv(timeout_ms=1000)
+        assert isinstance(ast1, mb.TickEvent)
+
+        abstream = aclient.stream_bars("EURUSD", "M1", poll_interval_ms=10, include_incomplete=True)
+        asb1 = await abstream.recv(timeout_ms=1000)
+        assert isinstance(asb1, mb.PyBar)
+        await aclient.shutdown()
+
+    asyncio.run(run_async())

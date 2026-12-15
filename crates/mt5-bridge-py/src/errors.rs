@@ -47,6 +47,24 @@ create_exception!(
     Mt5Error,
     "Order or operation definitively rejected by MT5 or idempotency/ownership guard."
 );
+create_exception!(
+    mt5_bridge_py,
+    StreamError,
+    Mt5Error,
+    "Base exception for market data and event streaming errors."
+);
+create_exception!(
+    mt5_bridge_py,
+    StreamLaggedError,
+    StreamError,
+    "Stream consumer fell behind broadcast buffer and skipped events."
+);
+create_exception!(
+    mt5_bridge_py,
+    StreamGapError,
+    StreamError,
+    "Upstream event sequence gap detected."
+);
 
 /// Classification of MT5 trade return codes according to execution certainty.
 #[pyclass(name = "RetcodeClass", eq, eq_int)]
@@ -278,6 +296,32 @@ pub(crate) fn to_py_err(err: RustMt5Error) -> PyErr {
     }
 }
 
+/// Convert a Rust [`mt5_bridge::StreamError`] into a Python [`StreamError`] subclass.
+#[cfg(feature = "async")]
+pub(crate) fn stream_err_to_py(err: mt5_bridge::StreamError) -> PyErr {
+    let msg = err.to_string();
+    match err {
+        mt5_bridge::StreamError::Lagged { skipped } => {
+            record_last_error(-1, &msg);
+            make_err::<StreamLaggedError>(msg, |py, e| {
+                set_attr(py, e, "skipped", skipped);
+            })
+        }
+        mt5_bridge::StreamError::Gap { expected, got } => {
+            record_last_error(-1, &msg);
+            make_err::<StreamGapError>(msg, |py, e| {
+                set_attr(py, e, "expected", expected);
+                set_attr(py, e, "got", got);
+            })
+        }
+        other => {
+            record_last_error(-1, &msg);
+            let _ = other;
+            make_err::<StreamError>(msg, |_, _| {})
+        }
+    }
+}
+
 /// Register the exception hierarchy and retcode helpers on the Python module.
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let py = m.py();
@@ -294,6 +338,9 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("PreflightRejected", py.get_type::<PreflightRejected>())?;
     m.add("Transmission", py.get_type::<Transmission>())?;
     m.add("Rejected", py.get_type::<Rejected>())?;
+    m.add("StreamError", py.get_type::<StreamError>())?;
+    m.add("StreamLaggedError", py.get_type::<StreamLaggedError>())?;
+    m.add("StreamGapError", py.get_type::<StreamGapError>())?;
     m.add_class::<PyRetcodeClass>()?;
     m.add_function(wrap_pyfunction!(classify_retcode, m)?)?;
     m.add_function(wrap_pyfunction!(mt5_retcode_description, m)?)?;

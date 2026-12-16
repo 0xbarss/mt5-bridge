@@ -521,7 +521,9 @@ def test_fake_pipe_constants_and_enums():
 
 
 def test_fake_pipe_numpy_and_namedtuples():
+    import array
     import sys
+
     import numpy as np
 
     bar_fields = ("time", "open", "high", "low", "close", "volume")
@@ -599,10 +601,12 @@ def test_fake_pipe_numpy_and_namedtuples():
     assert detailed_np.dtype == rates_np.dtype
     assert np.array_equal(detailed_np, rates_np)
     cols = detailed.to_columns()
-    assert cols._fields == rate_fields
-    assert len(cols.time) == len(detailed.rates)
+    assert isinstance(cols, dict)
+    assert tuple(cols) == rate_fields
+    assert all(isinstance(column, array.array) for column in cols.values())
+    assert len(cols["time"]) == len(detailed.rates)
     for field in rate_fields:
-        assert list(getattr(cols, field)) == [getattr(r, field) for r in detailed.rates]
+        assert list(cols[field]) == [getattr(r, field) for r in detailed.rates]
 
     # Per-record namedtuple conversions.
     bar = bars[0]
@@ -671,34 +675,49 @@ def test_fake_pipe_numpy_and_namedtuples():
         9,
     )
 
-    # Verify fallback to columnar namedtuples when numpy cannot be imported.
+    # Verify fallback to typed column arrays when numpy cannot be imported.
     saved_numpy = sys.modules.get("numpy")
     sys.modules["numpy"] = None
     try:
         bars_fb = client.copy_bars_np("EURUSD", "H1", 1_700_000_000, 1_700_010_000)
-        assert bars_fb._fields == bar_fields
-        assert list(bars_fb.time) == [b.time for b in bars]
-        assert list(bars_fb.close) == [b.close for b in bars]
+        assert isinstance(bars_fb, dict)
+        assert tuple(bars_fb) == bar_fields
+        assert all(isinstance(column, array.array) for column in bars_fb.values())
+        assert bars_fb["time"].typecode == "q"
+        assert bars_fb["open"].typecode == "d"
+        assert bars_fb["volume"].typecode == "d"
+        for field in bar_fields:
+            assert list(bars_fb[field]) == [getattr(bar, field) for bar in bars]
 
         rates_fb = client.copy_rates_np("EURUSD", "M5", 1_700_000_000, 1_700_010_000)
-        assert rates_fb._fields == rate_fields
-        assert list(rates_fb.tick_volume) == [r.tick_volume for r in rates]
-        assert list(rates_fb.spread) == [r.spread for r in rates]
+        assert isinstance(rates_fb, dict)
+        assert tuple(rates_fb) == rate_fields
+        assert all(isinstance(column, array.array) for column in rates_fb.values())
+        assert rates_fb["time"].typecode == "q"
+        assert rates_fb["open"].typecode == "d"
+        assert rates_fb["tick_volume"].typecode == "q"
+        assert rates_fb["spread"].typecode == "i"
+        for field in rate_fields:
+            assert list(rates_fb[field]) == [getattr(rate, field) for rate in rates]
 
         chunked_fb = client.copy_rates_chunked_np(
             "EURUSD", "M5", 1_700_000_000, 1_700_010_000, chunk_bars=100
         )
-        assert chunked_fb._fields == rate_fields
-        assert len(chunked_fb.time) == len(rates)
-        assert list(chunked_fb.real_volume) == [r.real_volume for r in rates]
+        assert isinstance(chunked_fb, dict)
+        assert tuple(chunked_fb) == rate_fields
+        assert len(chunked_fb["time"]) == len(rates)
+        assert list(chunked_fb["real_volume"]) == [r.real_volume for r in rates]
 
         detailed_fb = detailed.to_numpy()
-        assert detailed_fb._fields == rate_fields
-        assert list(detailed_fb.close) == [r.close for r in detailed.rates]
+        assert isinstance(detailed_fb, dict)
+        assert tuple(detailed_fb) == rate_fields
+        assert list(detailed_fb["close"]) == [r.close for r in detailed.rates]
 
         cols_fallback = detailed.to_columns()
-        assert cols_fallback._fields == rate_fields
-        assert list(cols_fallback.time) == [r.time for r in detailed.rates]
+        assert isinstance(cols_fallback, dict)
+        assert tuple(cols_fallback) == rate_fields
+        assert all(isinstance(column, array.array) for column in cols_fallback.values())
+        assert list(cols_fallback["time"]) == [r.time for r in detailed.rates]
 
         assert bars[0].as_namedtuple()._fields == bar_fields
         assert rates[0].as_namedtuple()._fields == rate_fields
@@ -739,7 +758,9 @@ def test_fake_pipe_numpy_and_namedtuples():
         adetailed_np = adetailed.to_numpy()
         assert isinstance(adetailed_np, np.ndarray)
         assert np.array_equal(adetailed_np, arates_np)
-        assert adetailed.to_columns()._fields == rate_fields
+        adetailed_columns = adetailed.to_columns()
+        assert isinstance(adetailed_columns, dict)
+        assert tuple(adetailed_columns) == rate_fields
 
         saved_numpy = sys.modules.get("numpy")
         sys.modules["numpy"] = None
@@ -747,24 +768,28 @@ def test_fake_pipe_numpy_and_namedtuples():
             abars_fb = await aclient.copy_bars_np(
                 "EURUSD", mb.Timeframe.H1, 1_700_000_000, 1_700_010_000
             )
-            assert abars_fb._fields == bar_fields
-            assert len(abars_fb.time) == len(abars)
+            assert isinstance(abars_fb, dict)
+            assert tuple(abars_fb) == bar_fields
+            assert len(abars_fb["time"]) == len(abars)
 
             arates_fb = await aclient.copy_rates_np(
                 "EURUSD", mb.Timeframe.M5, 1_700_000_000, 1_700_010_000
             )
-            assert arates_fb._fields == rate_fields
-            assert len(arates_fb.time) == len(arates)
+            assert isinstance(arates_fb, dict)
+            assert tuple(arates_fb) == rate_fields
+            assert len(arates_fb["time"]) == len(arates)
 
             achunked_fb = await aclient.copy_rates_chunked_np(
                 "EURUSD", "M5", 1_700_000_000, 1_700_010_000
             )
-            assert achunked_fb._fields == rate_fields
-            assert len(achunked_fb.time) == len(arates)
+            assert isinstance(achunked_fb, dict)
+            assert tuple(achunked_fb) == rate_fields
+            assert len(achunked_fb["time"]) == len(arates)
 
             adetailed_fb = adetailed.to_numpy()
-            assert adetailed_fb._fields == rate_fields
-            assert len(adetailed_fb.time) == len(adetailed.rates)
+            assert isinstance(adetailed_fb, dict)
+            assert tuple(adetailed_fb) == rate_fields
+            assert len(adetailed_fb["time"]) == len(adetailed.rates)
         finally:
             if saved_numpy is not None:
                 sys.modules["numpy"] = saved_numpy

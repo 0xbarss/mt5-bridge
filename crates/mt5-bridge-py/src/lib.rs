@@ -541,12 +541,12 @@ impl PyHistoryResult {
         self.state == "complete" || self.state == "cancelled"
     }
 
-    /// Convert `rates` to a NumPy structured array, or `RatesColumns` namedtuple if NumPy is unavailable.
+    /// Convert rates to a NumPy structured array, or typed column arrays if NumPy is unavailable.
     fn to_numpy(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
         rates_to_numpy_or_columns(py, &self.rates)
     }
 
-    /// Convert `rates` to a `RatesColumns` namedtuple of Python lists.
+    /// Convert rates to a dict of typed arrays.
     fn to_columns(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
         rates_to_columns(py, &self.rates)
     }
@@ -1290,7 +1290,7 @@ impl Client {
         Ok(rates.into_iter().map(PyRate::from).collect())
     }
 
-    /// Fetch historical OHLCV bars as a NumPy structured array (or `BarsColumns` namedtuple if NumPy is unavailable).
+    /// Fetch OHLCV bars as a NumPy structured array, or typed column arrays without NumPy.
     fn copy_bars_np(
         &self,
         py: Python<'_>,
@@ -1306,7 +1306,7 @@ impl Client {
         bars_to_numpy_or_columns(py, &bars)
     }
 
-    /// Fetch raw historical rates as a NumPy structured array (or `RatesColumns` namedtuple if NumPy is unavailable).
+    /// Fetch rates as a NumPy structured array, or typed column arrays without NumPy.
     fn copy_rates_np(
         &self,
         py: Python<'_>,
@@ -1322,7 +1322,7 @@ impl Client {
         rates_to_numpy_or_columns(py, &rates)
     }
 
-    /// Fetch historical rates in chunks as a NumPy structured array (or `RatesColumns` namedtuple if NumPy is unavailable).
+    /// Fetch chunked rates as a NumPy structured array, or typed column arrays without NumPy.
     #[pyo3(signature = (symbol, timeframe, start, end, chunk_bars=2000))]
     fn copy_rates_chunked_np(
         &self,
@@ -2040,7 +2040,7 @@ impl AsyncClient {
         Ok(rates.into_iter().map(PyRate::from).collect())
     }
 
-    /// Fetch historical OHLCV bars as a NumPy structured array (or `BarsColumns` namedtuple if NumPy is unavailable).
+    /// Fetch OHLCV bars as a NumPy structured array, or typed column arrays without NumPy.
     async fn copy_bars_np(
         &self,
         symbol: &str,
@@ -2057,7 +2057,7 @@ impl AsyncClient {
         Python::attach(|py| bars_to_numpy_or_columns(py, &bars))
     }
 
-    /// Fetch raw historical rates as a NumPy structured array (or `RatesColumns` namedtuple if NumPy is unavailable).
+    /// Fetch rates as a NumPy structured array, or typed column arrays without NumPy.
     async fn copy_rates_np(
         &self,
         symbol: &str,
@@ -2074,7 +2074,7 @@ impl AsyncClient {
         Python::attach(|py| rates_to_numpy_or_columns(py, &rates))
     }
 
-    /// Fetch historical rates in chunks as a NumPy structured array (or `RatesColumns` namedtuple if NumPy is unavailable).
+    /// Fetch chunked rates as a NumPy structured array, or typed column arrays without NumPy.
     #[pyo3(signature = (symbol, timeframe, start, end, chunk_bars=2000))]
     async fn copy_rates_chunked_np(
         &self,

@@ -111,8 +111,8 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 | `client.symbols_get(group=None)` | `list[PySymbolInfo]` | Official-MT5-compatible alias for `symbols(group=...)` |
 | `client.copy_bars(symbol, timeframe, from, to)` | `list[PyBar]` | OHLCV bars (M1–D1, etc.) |
 | `client.copy_rates_range(symbol, timeframe, from, to)` | `list[Rate]` | Raw MT5 rates with `spread` and `real_volume` (alias `copy_rates`) |
-| `client.copy_bars_np(symbol, timeframe, from, to)` | `Any` | Bars as a 48-byte NumPy structured array, or `BarsColumns` namedtuple if NumPy is unavailable |
-| `client.copy_rates_np(symbol, timeframe, from, to)` | `Any` | Raw rates as a 60-byte NumPy structured array, or `RatesColumns` namedtuple if NumPy is unavailable |
+| `client.copy_bars_np(symbol, timeframe, from, to)` | `Any` | Bars as a 48-byte NumPy structured array, or dict of typed `array.array` columns if NumPy is unavailable |
+| `client.copy_rates_np(symbol, timeframe, from, to)` | `Any` | Raw rates as a 60-byte NumPy structured array, or dict of typed `array.array` columns if NumPy is unavailable |
 | `client.copy_rates_chunked_np(symbol, timeframe, start, end, chunk_bars=2000)` | `Any` | Chunked raw rates in the same NumPy/columnar format |
 | `client.copy_rates_chunked_detailed(symbol, timeframe, start, end, chunk_bars=2000)` | `HistoryResult` | Chunked raw rates with completeness state, `.to_numpy()`, and `.to_columns()` |
 
@@ -187,8 +187,8 @@ MT5 order comments are limited to 31 bytes. Comments longer than the limit are t
 | `await client.symbols_get(group=None)` | `list[PySymbolInfo]` | Alias for `symbols(group=...)` |
 | `await client.copy_bars(symbol, timeframe, from, to)` | `list[PyBar]` | OHLCV bars |
 | `await client.copy_rates_range(symbol, timeframe, from, to)` | `list[Rate]` | Raw rates with `spread` and `real_volume` (alias `copy_rates`) |
-| `await client.copy_bars_np(symbol, timeframe, from, to)` | `Any` | Bars as a 48-byte NumPy structured array or `BarsColumns` fallback |
-| `await client.copy_rates_np(symbol, timeframe, from, to)` | `Any` | Raw rates as a 60-byte NumPy structured array or `RatesColumns` fallback |
+| `await client.copy_bars_np(symbol, timeframe, from, to)` | `Any` | Bars as a 48-byte NumPy structured array or dict of typed `array.array` columns |
+| `await client.copy_rates_np(symbol, timeframe, from, to)` | `Any` | Raw rates as a 60-byte NumPy structured array or dict of typed `array.array` columns |
 | `await client.copy_rates_chunked_np(symbol, timeframe, start, end, chunk_bars=2000)` | `Any` | Chunked raw rates in the same NumPy/columnar format |
 | `await client.copy_rates_chunked_detailed(symbol, timeframe, start, end, chunk_bars=2000)` | `HistoryResult` | Chunked raw rates with completeness state, `.to_numpy()`, and `.to_columns()` |
 | `await client.order_send(...)` | `PyTradeResult` | Place order (same params as sync) |
@@ -198,7 +198,7 @@ MT5 order comments are limited to 31 bytes. Comments longer than the limit are t
 ### NumPy & namedtuple outputs
 
 - `copy_bars_np`, `copy_rates_np`, and `copy_rates_chunked_np` return writable NumPy structured arrays when `numpy` is installed. Bars use six fields in 48 bytes; rates use eight fields in 60 bytes (`time`, `open`, `high`, `low`, `close`, `tick_volume`, `spread`, `real_volume`).
-- If `numpy` is unavailable, the same methods fall back to `BarsColumns` / `RatesColumns` namedtuples of Python lists. `HistoryResult.to_numpy()` uses the same behavior, while `HistoryResult.to_columns()` always returns `RatesColumns`.
+- If `numpy` is unavailable, these methods and `HistoryResult.to_numpy()` return a dict mapping field names to native typed `array.array` columns. Bars use `q` for `time` and `d` for prices/volume; rates use `q` for timestamps/volumes, `d` for prices, and `i` for `spread`. `HistoryResult.to_columns()` always returns this columnar dict, regardless of NumPy availability.
 - `PyTick`, `PyBar`, `Rate`, and `TickEvent` expose `.as_namedtuple()` for per-record namedtuple compatibility.
 
 ### Event System
@@ -302,7 +302,7 @@ def trade_both_sync():
 
 Offline smoke and fake-pipe tests (no live MT5 terminal required, run in CI):
 - `crates/mt5-bridge-py/tests/test_import.py` (8 tests: exports, exceptions, retcodes, `OrderManager`, `.pyi` stubs)
-- `crates/mt5-bridge-py/tests/test_fake_pipe.py` (13 tests: market data, filters, chunked history, NumPy/namedtuple output, `OrderManager`, streaming, `AsyncClient`, latency metrics)
+- `crates/mt5-bridge-py/tests/test_fake_pipe.py` (13 tests: market data, filters, chunked history, NumPy/namedtuple/typed-column output, `OrderManager`, streaming, `AsyncClient`, latency metrics)
 
 Live-terminal integration suites (run against a running MT5 terminal under Windows or Wine Python 3.11+):
 - `crates/mt5-bridge-py/tests/test_all_features.py` (9 integration test functions)

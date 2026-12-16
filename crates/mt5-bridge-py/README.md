@@ -215,14 +215,14 @@ acct = client.account_info()            # PyAccountInfo
 info = client.symbol_info("EURUSD")     # PySymbolInfo
 tick = client.symbol_tick("EURUSD")     # PyTick
 bars = client.copy_bars("EURUSD", "M15", from_ts, to_ts)  # list[PyBar]
-bars_np = client.copy_bars_np("EURUSD", "M15", from_ts, to_ts)  # NumPy array or BarsColumns
-rates_np = client.copy_rates_np("EURUSD", "M15", from_ts, to_ts)  # NumPy array or RatesColumns
+bars_np = client.copy_bars_np("EURUSD", "M15", from_ts, to_ts)  # NumPy array or dict of arrays
+rates_np = client.copy_rates_np("EURUSD", "M15", from_ts, to_ts)  # NumPy array or dict of arrays
 total = client.symbols_total()          # int
 page = client.symbols_page(0, 100)      # list[PySymbolInfo]
 symbols = client.symbols(group="*USD*,!*EUR*")  # list[PySymbolInfo]
 ```
 
-NumPy structured arrays are optional: `copy_bars_np` returns packed 48-byte bar records, while `copy_rates_np` / `copy_rates_chunked_np` return packed 60-byte rate records. If `numpy` is unavailable, these methods fall back to `BarsColumns` / `RatesColumns` namedtuples of Python lists; `HistoryResult.to_numpy()` behaves the same way, and `HistoryResult.to_columns()` always returns the columnar namedtuple. `PyTick`, `PyBar`, `Rate`, and `TickEvent` also provide `.as_namedtuple()`.
+NumPy structured arrays are optional: `copy_bars_np` returns packed 48-byte bar records, while `copy_rates_np` / `copy_rates_chunked_np` return packed 60-byte rate records. If `numpy` is unavailable, these methods and `HistoryResult.to_numpy()` return a dict of typed `array.array` columns; `HistoryResult.to_columns()` always returns this columnar dict. `PyTick`, `PyBar`, `Rate`, and `TickEvent` also provide `.as_namedtuple()`.
 
 **History & calendar**
 
@@ -465,8 +465,8 @@ All data classes are constructible directly and also returned by the client.
 | `client.symbols_get(group=None)` | list[PySymbolInfo] | Alias for `symbols(group=...)` |
 | `client.copy_bars(symbol, timeframe, from, to)` | list[PyBar] | OHLCV bars |
 | `client.copy_rates_range(symbol, timeframe, from, to)` | list[Rate] | Raw rates with `spread` and `real_volume` (alias `copy_rates`) |
-| `client.copy_bars_np(symbol, timeframe, from, to)` | Any | 48-byte NumPy structured array (`BarsColumns` fallback) |
-| `client.copy_rates_np(symbol, timeframe, from, to)` | Any | 60-byte NumPy structured array (`RatesColumns` fallback) |
+| `client.copy_bars_np(symbol, timeframe, from, to)` | Any | 48-byte NumPy structured array (dict of typed arrays fallback) |
+| `client.copy_rates_np(symbol, timeframe, from, to)` | Any | 60-byte NumPy structured array (dict of typed arrays fallback) |
 | `client.copy_rates_chunked_np(symbol, timeframe, start, end, chunk_bars=2000)` | Any | Chunked rates in the same NumPy/columnar format |
 | `client.copy_rates_chunked_detailed(symbol, timeframe, start, end, chunk_bars=2000)` | HistoryResult | Chunked rates with `.to_numpy()` / `.to_columns()` |
 | `client.positions()` | list[PyPosition] | Open positions |
@@ -503,8 +503,8 @@ All data classes are constructible directly and also returned by the client.
 | `await client.symbols_get(group=None)` | list[PySymbolInfo] | Alias for `symbols(group=...)` |
 | `await client.copy_bars(symbol, timeframe, from, to)` | list[PyBar] | OHLCV bars |
 | `await client.copy_rates_range(symbol, timeframe, from, to)` | list[Rate] | Raw rates with `spread` and `real_volume` (alias `copy_rates`) |
-| `await client.copy_bars_np(symbol, timeframe, from, to)` | Any | 48-byte NumPy structured array (`BarsColumns` fallback) |
-| `await client.copy_rates_np(symbol, timeframe, from, to)` | Any | 60-byte NumPy structured array (`RatesColumns` fallback) |
+| `await client.copy_bars_np(symbol, timeframe, from, to)` | Any | 48-byte NumPy structured array (dict of typed arrays fallback) |
+| `await client.copy_rates_np(symbol, timeframe, from, to)` | Any | 60-byte NumPy structured array (dict of typed arrays fallback) |
 | `await client.copy_rates_chunked_np(symbol, timeframe, start, end, chunk_bars=2000)` | Any | Chunked rates in the same NumPy/columnar format |
 | `await client.copy_rates_chunked_detailed(symbol, timeframe, start, end, chunk_bars=2000)` | HistoryResult | Chunked rates with `.to_numpy()` / `.to_columns()` |
 | `await client.ping()` | `PyPingResult` | Server time, RTT |

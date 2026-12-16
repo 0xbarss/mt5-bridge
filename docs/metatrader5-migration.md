@@ -41,9 +41,9 @@ To automate terminal login and EA attachment on Windows or Wine, use the scripts
 
 | Official `MetaTrader5` | `mt5_bridge_py` | Notes |
 | :--- | :--- | :--- |
-| `mt5.copy_rates_range(symbol, tf, date_from, date_to)` | `client.copy_rates_range(symbol, tf, from_, to)` / `client.copy_rates_np(...)` | `copy_rates_range` (alias `copy_rates`) returns `list[Rate]` with `volume` (also `tick_volume`), `spread`, and `real_volume`; `copy_rates_np` returns a 60-byte NumPy structured array (or `RatesColumns` namedtuple if NumPy is not installed). |
+| `mt5.copy_rates_range(symbol, tf, date_from, date_to)` | `client.copy_rates_range(symbol, tf, from_, to)` / `client.copy_rates_np(...)` | `copy_rates_range` (alias `copy_rates`) returns `list[Rate]` with `volume` (also `tick_volume`), `spread`, and `real_volume`; `copy_rates_np` returns a 60-byte NumPy structured array (or dict of typed arrays if NumPy is not installed). |
 | *(large ranges)* | `client.copy_rates_chunked(...)` / `copy_rates_chunked_np(...)` | Automatically splits large ranges into chunks. `copy_rates_chunked_cancellable` accepts a `CancelToken`. |
-| *(OHLCV bars)* | `client.copy_bars(symbol, tf, from_, to)` / `client.copy_bars_np(...)` | Returns `list[PyBar]` or 48-byte NumPy structured array (`BarsColumns` fallback). |
+| *(OHLCV bars)* | `client.copy_bars(symbol, tf, from_, to)` / `client.copy_bars_np(...)` | Returns `list[PyBar]` or 48-byte NumPy structured array (dict of typed arrays as the fallback). |
 
 ### Trading, Orders, Positions & Deals
 
@@ -78,7 +78,7 @@ All standard MT5 constants are exposed at both the package root (`mt5_bridge_py`
 - The official `MetaTrader5` package returns `namedtuple` objects for single-record queries and `numpy.ndarray` structured arrays for `copy_rates_*`.
 - `mt5_bridge_py` returns typed Rust-backed classes (`PyAccountInfo`, `PySymbolInfo`, `PyTick`, `PyBar`, `Rate`, `PyPosition`, `PyWorkingOrder`, `PyDeal`, `PyTradeResult`) with property access and helper methods.
 - For drop-in `namedtuple` compatibility on quotes/bars/rates, call `.as_namedtuple()` on `PyTick`, `TickEvent`, `PyBar`, or `Rate`.
-- For NumPy structured arrays, use `copy_bars_np`, `copy_rates_np`, `copy_rates_chunked_np`, or `HistoryResult.to_numpy()`. When `numpy` is not installed, these methods fall back to a columnar `namedtuple` (`BarsColumns` / `RatesColumns`) of Python lists (`HistoryResult.to_columns()` always returns the columnar `namedtuple`).
+- For NumPy structured arrays, use `copy_bars_np`, `copy_rates_np`, `copy_rates_chunked_np`, or `HistoryResult.to_numpy()`. When `numpy` is not installed, these methods return a dict of typed `array.array` columns; `HistoryResult.to_columns()` always returns the same columnar dict.
 
 ---
 

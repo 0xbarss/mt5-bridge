@@ -1,5 +1,5 @@
-//! Optional NumPy structured-array and pure-Python namedtuple/columnar
-//! conversions for market history bars, rates, and ticks.
+//! Optional NumPy structured-array and pure-Python columnar conversions for
+//! market history bars, rates, and ticks.
 
 use mt5_bridge::{Bar, Rate};
 use pyo3::prelude::*;
@@ -9,8 +9,7 @@ use pyo3::types::{PyBytes, PyDict, PyList};
 use crate::streaming::PyTickEvent;
 use crate::{PyBar, PyRate, PyTick};
 
-static BARS_COLUMNS_CLS: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
-static RATES_COLUMNS_CLS: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
+static ARRAY_CLASS: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 static BAR_TUPLE_CLS: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 static RATE_TUPLE_CLS: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 static TICK_TUPLE_CLS: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
@@ -193,6 +192,31 @@ fn namedtuple_class<'py>(
     Ok(cls)
 }
 
+fn array_class<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    if let Some(cls) = ARRAY_CLASS.get(py) {
+        return Ok(cls.bind(py).clone());
+    }
+    let module = py.import("array")?;
+    let cls = module.getattr("array")?;
+    let _ = ARRAY_CLASS.set(py, cls.clone().unbind());
+    Ok(cls)
+}
+
+fn array_from_values<'py, T, const N: usize>(
+    py: Python<'py>,
+    typecode: &str,
+    values: impl Iterator<Item = T>,
+    to_ne_bytes: impl Fn(T) -> [u8; N],
+) -> PyResult<Bound<'py, PyAny>> {
+    let mut bytes = Vec::new();
+    for value in values {
+        bytes.extend_from_slice(&to_ne_bytes(value));
+    }
+    let array = array_class(py)?.call1((typecode,))?;
+    array.call_method1("frombytes", (PyBytes::new(py, &bytes),))?;
+    Ok(array)
+}
+
 fn build_structured_array<'py>(
     py: Python<'py>,
     np: &Bound<'py, PyModule>,
@@ -210,8 +234,7 @@ fn build_structured_array<'py>(
     Ok(arr.unbind())
 }
 
-/// Convert a slice of `Bar` into a NumPy structured array when `numpy` is
-/// available, or fall back to a `BarsColumns` namedtuple of Python lists.
+/// Convert bars to a NumPy structured array, or a dict of typed arrays without NumPy.
 pub fn bars_to_numpy_or_columns(py: Python<'_>, bars: &[Bar]) -> PyResult<Py<PyAny>> {
     if let Ok(np) = py.import("numpy") {
         // 48-byte packed record: time(i64) + 5 * f64.
@@ -238,21 +261,38 @@ pub fn bars_to_numpy_or_columns(py: Python<'_>, bars: &[Bar]) -> PyResult<Py<PyA
     bars_to_columns(py, bars)
 }
 
-/// Convert a slice of `Bar` into a `BarsColumns` namedtuple of Python lists.
+/// Convert bars to a dict of typed arrays.
 pub fn bars_to_columns(py: Python<'_>, bars: &[Bar]) -> PyResult<Py<PyAny>> {
-    let cls = namedtuple_class(py, &BARS_COLUMNS_CLS, "BarsColumns", &BAR_FIELDS)?;
-    let time = PyList::new(py, bars.iter().map(|b| b.time))?;
-    let open = PyList::new(py, bars.iter().map(|b| b.open))?;
-    let high = PyList::new(py, bars.iter().map(|b| b.high))?;
-    let low = PyList::new(py, bars.iter().map(|b| b.low))?;
-    let close = PyList::new(py, bars.iter().map(|b| b.close))?;
-    let volume = PyList::new(py, bars.iter().map(|b| b.volume))?;
-    let obj = cls.call1((time, open, high, low, close, volume))?;
-    Ok(obj.unbind())
+    let columns = PyDict::new(py);
+    columns.set_item(
+        "time",
+        array_from_values(py, "q", bars.iter().map(|b| b.time), i64::to_ne_bytes)?,
+    )?;
+    columns.set_item(
+        "open",
+        array_from_values(py, "d", bars.iter().map(|b| b.open), f64::to_ne_bytes)?,
+    )?;
+    columns.set_item(
+        "high",
+        array_from_values(py, "d", bars.iter().map(|b| b.high), f64::to_ne_bytes)?,
+    )?;
+    columns.set_item(
+        "low",
+        array_from_values(py, "d", bars.iter().map(|b| b.low), f64::to_ne_bytes)?,
+    )?;
+    columns.set_item(
+        "close",
+        array_from_values(py, "d", bars.iter().map(|b| b.close), f64::to_ne_bytes)?,
+    )?;
+    columns.set_item(
+        "volume",
+        array_from_values(py, "d", bars.iter().map(|b| b.volume), f64::to_ne_bytes)?,
+    )?;
+    Ok(columns.into())
 }
 
 /// Convert a slice of `Rate` or `PyRate` into a NumPy structured array when
-/// `numpy` is available, or fall back to a `RatesColumns` namedtuple of lists.
+/// `numpy` is available, or a dict of typed arrays when it is unavailable.
 pub fn rates_to_numpy_or_columns<R: RateView>(py: Python<'_>, rates: &[R]) -> PyResult<Py<PyAny>> {
     if let Ok(np) = py.import("numpy") {
         // 60-byte packed record matching Mt5Rate wire layout.
@@ -283,28 +323,57 @@ pub fn rates_to_numpy_or_columns<R: RateView>(py: Python<'_>, rates: &[R]) -> Py
     rates_to_columns(py, rates)
 }
 
-/// Convert a slice of `Rate` or `PyRate` into a `RatesColumns` namedtuple of lists.
+/// Convert rates to a dict of typed arrays.
 pub fn rates_to_columns<R: RateView>(py: Python<'_>, rates: &[R]) -> PyResult<Py<PyAny>> {
-    let cls = namedtuple_class(py, &RATES_COLUMNS_CLS, "RatesColumns", &RATE_FIELDS)?;
-    let time = PyList::new(py, rates.iter().map(RateView::time))?;
-    let open = PyList::new(py, rates.iter().map(RateView::open))?;
-    let high = PyList::new(py, rates.iter().map(RateView::high))?;
-    let low = PyList::new(py, rates.iter().map(RateView::low))?;
-    let close = PyList::new(py, rates.iter().map(RateView::close))?;
-    let tick_volume = PyList::new(py, rates.iter().map(RateView::volume))?;
-    let spread = PyList::new(py, rates.iter().map(RateView::spread))?;
-    let real_volume = PyList::new(py, rates.iter().map(RateView::real_volume))?;
-    let obj = cls.call1((
-        time,
-        open,
-        high,
-        low,
-        close,
-        tick_volume,
-        spread,
-        real_volume,
-    ))?;
-    Ok(obj.unbind())
+    let columns = PyDict::new(py);
+    columns.set_item(
+        "time",
+        array_from_values(py, "q", rates.iter().map(RateView::time), i64::to_ne_bytes)?,
+    )?;
+    columns.set_item(
+        "open",
+        array_from_values(py, "d", rates.iter().map(RateView::open), f64::to_ne_bytes)?,
+    )?;
+    columns.set_item(
+        "high",
+        array_from_values(py, "d", rates.iter().map(RateView::high), f64::to_ne_bytes)?,
+    )?;
+    columns.set_item(
+        "low",
+        array_from_values(py, "d", rates.iter().map(RateView::low), f64::to_ne_bytes)?,
+    )?;
+    columns.set_item(
+        "close",
+        array_from_values(py, "d", rates.iter().map(RateView::close), f64::to_ne_bytes)?,
+    )?;
+    columns.set_item(
+        "tick_volume",
+        array_from_values(
+            py,
+            "q",
+            rates.iter().map(RateView::volume),
+            i64::to_ne_bytes,
+        )?,
+    )?;
+    columns.set_item(
+        "spread",
+        array_from_values(
+            py,
+            "i",
+            rates.iter().map(RateView::spread),
+            i32::to_ne_bytes,
+        )?,
+    )?;
+    columns.set_item(
+        "real_volume",
+        array_from_values(
+            py,
+            "q",
+            rates.iter().map(RateView::real_volume),
+            i64::to_ne_bytes,
+        )?,
+    )?;
+    Ok(columns.into())
 }
 
 /// Convert a `PyBar` to a `BarTuple` namedtuple.

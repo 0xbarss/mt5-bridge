@@ -178,7 +178,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install maturin and pytest
-        run: pip install maturin pytest
+        run: pip install maturin numpy pytest
 
       - name: Build wheel
         run: maturin build --release --out dist
@@ -211,7 +211,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install maturin and pytest
-        run: pip install maturin pytest
+        run: pip install maturin numpy pytest
 
       - name: Build wheel
         run: maturin build --release --out dist

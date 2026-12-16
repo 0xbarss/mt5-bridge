@@ -10,7 +10,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .unwrap_or_default();
     let server = env::var("MT5_SERVER").unwrap_or_default();
 
-    let mut client = Mt5Client::connect(login, &password, &server)?;
+    let client = Mt5Client::connect(login, &password, &server)?;
     // Configure in-memory cache TTL for symbol specifications
     client.set_symbol_cache_ttl(std::time::Duration::from_secs(120));
 

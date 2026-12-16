@@ -5,6 +5,8 @@ edition = "2021"
 publish = false
 description = "Coverage-guided fuzz targets for mt5-bridge wire and WAL parsers"
 
+[workspace]
+
 [package.metadata]
 cargo-fuzz = true
 

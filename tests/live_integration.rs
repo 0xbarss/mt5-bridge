@@ -182,7 +182,11 @@ fn test_live_pending_order_lifecycle() {
 
     // 1. Place BuyLimit 200 points below current Bid
     let limit_price = info.round_price(tick.bid - (200.0 * info.point));
+    let initial_sl = info.round_price(limit_price - (100.0 * info.point));
+    let initial_tp = info.round_price(limit_price + (100.0 * info.point));
     let req = OrderRequest::pending("EURUSD", OrderType::BuyLimit, info.min_lot, limit_price)
+        .stop_loss(initial_sl)
+        .take_profit(initial_tp)
         .comment("live_test_suite")
         .deviation(10);
 
@@ -206,8 +210,8 @@ fn test_live_pending_order_lifecycle() {
     };
 
     // 2. Modify pending order SL/TP
-    let sl = info.round_price(limit_price - (100.0 * info.point));
-    let tp = info.round_price(limit_price + (100.0 * info.point));
+    let sl = info.round_price(limit_price - (150.0 * info.point));
+    let tp = info.round_price(limit_price + (150.0 * info.point));
     let mod_res = client
         .order_modify(
             ticket,

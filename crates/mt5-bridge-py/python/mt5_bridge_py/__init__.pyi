@@ -1,7 +1,7 @@
 """Type stubs for `mt5_bridge_py`."""
 
 from enum import IntEnum
-from typing import Any, AsyncIterator, Callable, Iterator
+from typing import Any, AsyncIterator, Callable, Iterator, TypeAlias
 
 from . import constants as constants
 from . import testing as testing
@@ -81,8 +81,8 @@ from .constants import (
 
 __version__: str
 
-type TimeframeArg = str | int | Timeframe
-type OrderTypeArg = str | int | OrderType
+TimeframeArg: TypeAlias = str | int | Timeframe
+OrderTypeArg: TypeAlias = str | int | OrderType
 
 # ---------------------------------------------------------------------------
 # Exceptions & retcode helpers

@@ -87,7 +87,7 @@ MetaQuotes provides an official Python integration (`MetaTrader5`), but:
 | **Subscriptions** | `subscribe_ticks`, `subscribe_trade`, `subscribe_book`, `subscribe_bars` and unsubscribe counterparts |
 | **Event Streaming** | `register_event_callback`, `poll_event`, `events_dropped_total`, `get_orphan_count`, `async for event in client.events()` |
 | **Data Classes** | `PyAccountInfo`, `PySymbolInfo`, `PyTick`, `PyBar`, `PyTradeResult`, `PyPosition`, `PyWorkingOrder`, `PyDeal`, `PyCalendarEvent`, `PyPingResult`, `PyBridgeStats`, `PyEvent` |
-| **Platforms** | Windows natively; Linux via Wine (Named Pipes over Unix domain sockets) |
+| **Platforms** | Windows natively; Wine on Linux with the Windows extension (no native Linux wheels are published) |
 
 ---
 
@@ -132,6 +132,8 @@ crates/mt5-bridge-py/
 ```bash
 pip install mt5-bridge-py
 ```
+
+PyPI currently provides Windows wheels only; it does not provide a native Linux wheel.
 
 #### From source (maturin)
 

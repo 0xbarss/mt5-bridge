@@ -14,6 +14,17 @@ def test_version_is_exposed():
     assert mb.__version__.count(".") >= 1
 
 
+def test_platform_classifiers_match_published_wheels():
+    import tomllib
+    from pathlib import Path
+
+    pyproject = Path(__file__).resolve().parents[1] / "pyproject.toml"
+    classifiers = tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]["classifiers"]
+
+    assert "Operating System :: Microsoft :: Windows" in classifiers
+    assert "Operating System :: POSIX :: Linux" not in classifiers
+
+
 def test_public_types_are_exported():
     for name in (
         "Client",

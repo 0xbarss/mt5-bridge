@@ -101,7 +101,7 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 | Method | Returns | Description |
 | :--- | :--- | :--- |
 | `client.ping()` | `PyPingResult` | Server time, protocol, RTT |
-| `client.stats()` | `PyBridgeStats` | Bridge uptime, requests, drops, latency |
+| `client.stats()` | `PyBridgeStats` | Bridge uptime, requests, drops, latency (percentiles populated by the `metrics` feature) |
 | `client.account_info()` | `PyAccountInfo` | Balance, equity, margin |
 | `client.symbol_info(symbol)` | `PySymbolInfo` | Contract specs |
 | `client.symbol_tick(symbol)` | `PyTick` | Latest quote |
@@ -300,7 +300,7 @@ def trade_both_sync():
 
 Offline smoke and fake-pipe tests (no live MT5 terminal required, run in CI):
 - `crates/mt5-bridge-py/tests/test_import.py` (8 tests: exports, exceptions, retcodes, `OrderManager`, `.pyi` stubs)
-- `crates/mt5-bridge-py/tests/test_fake_pipe.py` (12 tests: market data, filters, chunked history, NumPy/namedtuple output, `OrderManager`, streaming, `AsyncClient`)
+- `crates/mt5-bridge-py/tests/test_fake_pipe.py` (13 tests: market data, filters, chunked history, NumPy/namedtuple output, `OrderManager`, streaming, `AsyncClient`, latency metrics)
 
 Live-terminal integration suites (run against a running MT5 terminal under Windows or Wine Python 3.11+):
 - `crates/mt5-bridge-py/tests/test_all_features.py` (9 integration test functions)

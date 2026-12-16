@@ -74,7 +74,7 @@ MetaTrader 5 runs under Wine on Linux:
    wine target/x86_64-pc-windows-gnu/debug/examples/01_account_info.exe
    ```
 
-For Python, build `mt5_bridge_py` (`crates/mt5-bridge-py`) for `x86_64-pc-windows-gnu` and run it under Wine Python 3.11+.
+For Python, build `mt5_bridge_py` (`crates/mt5-bridge-py`) for `x86_64-pc-windows-gnu` and run it under Wine Python 3.11+. The extension enables the library's `async`, `serde_json`, `wal`, and `metrics` features.
 
 ---
 

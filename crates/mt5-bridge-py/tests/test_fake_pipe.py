@@ -34,6 +34,18 @@ def test_fake_pipe_account_market_and_ping():
     client.shutdown()
 
 
+def test_fake_pipe_stats_include_latency_metrics():
+    client = testing.connect_fake()
+    try:
+        for _ in range(3):
+            client.ping()
+        stats = client.stats()
+        assert stats.latency_p50_us > 0
+        assert stats.latency_p50_us <= stats.latency_p95_us <= stats.latency_p99_us
+    finally:
+        client.shutdown()
+
+
 def test_fake_pipe_rejected_order_raises_typed_error_with_retcode():
     client = testing.connect_fake(reject_retcode=10019)
     try:

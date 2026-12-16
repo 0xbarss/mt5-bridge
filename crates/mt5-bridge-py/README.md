@@ -538,6 +538,8 @@ All data classes are constructible directly and also returned by the client.
 
 Fields: `id`, `pipe_name`, `secret`, `login`, `password`, `server`.
 
+The Python extension enables the `mt5-bridge` library features `serde_json` (JSON journal and audit log), `wal` (write-ahead log store), `metrics` (request-latency percentiles in `stats()`), and `async` (the `AsyncClient` and streaming APIs). The `cli` and `schema` features are not included in the extension.
+
 ---
 
 ## Testing & Quality Assurance

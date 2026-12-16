@@ -782,7 +782,7 @@ fn test_order_request_client_order_id_and_comment() {
         format!("cid:{}:scalp", wire_id("abc-123"))
     );
 
-    // Comment truncation at 31 chars
+    // Comment truncation at 31 bytes
     let long_cmt = "1234567890123456789012345678901234567890";
     let req_trunc = OrderRequest::buy("EURUSD", 0.1).comment(long_cmt);
     assert_eq!(req_trunc.effective_comment().len(), 31);
@@ -802,6 +802,20 @@ fn test_order_request_client_order_id_and_comment() {
             wire_id("very-long-client-order-id-1234567890")
         )
     );
+}
+
+#[test]
+fn test_order_comment_truncation_respects_utf8_byte_limit() {
+    let text = "界".repeat(20);
+    let req = OrderRequest::buy("EURUSD", 0.1).comment(text);
+    assert_eq!(req.effective_comment(), "界".repeat(10));
+
+    let req_with_id = OrderRequest::buy("EURUSD", 0.1)
+        .client_order_id("unicode-comment")
+        .comment("界".repeat(10));
+    let expected = format!("cid:{}:{}", wire_id("unicode-comment"), "界".repeat(4));
+    assert_eq!(req_with_id.effective_comment(), expected);
+    assert!(req_with_id.effective_comment().len() <= 31);
 }
 
 #[test]

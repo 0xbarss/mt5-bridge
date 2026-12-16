@@ -155,6 +155,8 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 | `client.order_modify(ticket, sl_mode, sl, tp_mode, tp)` | `PyTradeResult` | Modify SL/TP (modes: keep, clear, set) |
 | `client.order_modify_with_magic(ticket, magic, sl_level, tp_level)` | `PyTradeResult` | Modify with magic check (keep, clear, set:<price>) |
 
+MT5 order comments are limited to 31 bytes. Comments longer than the limit are truncated at a UTF-8 character boundary.
+
 > Bridge safety policy: `order_send` requires `sl > 0` (a stop loss is mandatory). Orders without SL are rejected with "a stop loss is required for every order".
 
 ---

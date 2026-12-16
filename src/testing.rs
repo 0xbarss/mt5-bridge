@@ -1,0 +1,863 @@
+//! Deterministic in-memory fake EA pipe server for tests without a live MT5 terminal.
+
+use std::collections::HashMap;
+use std::mem::size_of;
+
+use crate::client::Mt5Client;
+use crate::error::Result;
+use crate::ffi::{
+    Mt5BarEvent, Mt5BookEvent, Mt5Deal, Mt5Order, Mt5Position, Mt5Rate, Mt5SymInfo, Mt5Tick,
+    Mt5TickEvent, Mt5TradeEvent, Mt5TradeResult, PacketKind, ProtocolCmd, PROTOCOL_VERSION,
+};
+use crate::protocol::{read_frame, write_frame, PayloadReader, PayloadWriter};
+use crate::transport::ConnectionConfig;
+use crate::types::parse_wire_id;
+
+fn copy_fixed_str<const N: usize>(dst: &mut [u8; N], src: &str) {
+    let bytes = src.as_bytes();
+    let len = bytes.len().min(N.saturating_sub(1));
+    dst[..len].copy_from_slice(&bytes[..len]);
+}
+
+/// Configuration for [`FakeEaServer`].
+#[derive(Debug, Clone)]
+pub struct FakeEaConfig {
+    pub balance: f64,
+    pub equity: f64,
+    pub currency: String,
+    pub reject_retcode: Option<u32>,
+    pub disconnect_on_order_send: bool,
+    pub execute_before_disconnect: bool,
+}
+
+impl Default for FakeEaConfig {
+    fn default() -> Self {
+        Self {
+            balance: 10_000.0,
+            equity: 10_000.0,
+            currency: "USD".to_string(),
+            reject_retcode: None,
+            disconnect_on_order_send: false,
+            execute_before_disconnect: false,
+        }
+    }
+}
+
+struct ServerState {
+    next_ticket: u64,
+    positions: Vec<Mt5Position>,
+    pending_orders: Vec<Mt5Order>,
+    deals: Vec<Mt5Deal>,
+    ea_cache: HashMap<String, Mt5TradeResult>,
+    disconnected_once: bool,
+}
+
+impl ServerState {
+    fn new() -> Self {
+        Self {
+            next_ticket: 1000,
+            positions: Vec::new(),
+            pending_orders: Vec::new(),
+            deals: Vec::new(),
+            ea_cache: HashMap::new(),
+            disconnected_once: false,
+        }
+    }
+}
+
+fn as_bytes<T: Copy>(val: &T) -> &[u8] {
+    // Safety: all FFI wire structs are #[repr(C, packed)] POD types with no padding invariants.
+    unsafe { std::slice::from_raw_parts((val as *const T) as *const u8, size_of::<T>()) }
+}
+
+fn write_fixed_cstr(dst: &mut [u8], s: &str) {
+    let bytes = s.as_bytes();
+    let n = bytes.len().min(dst.len().saturating_sub(1));
+    dst[..n].copy_from_slice(&bytes[..n]);
+}
+
+fn read_wire_str(reader: &mut PayloadReader<'_>) -> Option<String> {
+    let len = reader.read_u32().ok()? as usize;
+    let bytes = reader.read_bytes(len).ok()?;
+    Some(String::from_utf8_lossy(bytes).to_string())
+}
+
+fn matches_cstr_filter(raw: &[u8], sym: &str) -> bool {
+    if sym.is_empty() {
+        return true;
+    }
+    let end = raw.iter().position(|&b| b == 0).unwrap_or(raw.len());
+    std::str::from_utf8(&raw[..end]).unwrap_or("") == sym
+}
+
+fn push_list_bytes<T: Copy>(items: &[T]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(std::mem::size_of_val(items));
+    for item in items {
+        out.extend_from_slice(as_bytes(item));
+    }
+    out
+}
+
+/// Deterministic in-memory fake EA server speaking the MT5 binary pipe protocol over `tokio::io::duplex`.
+pub struct FakeEaServer;
+
+impl FakeEaServer {
+    /// Spawn a fake EA server on a background thread and return a connected [`Mt5Client`].
+    pub fn connect(config: FakeEaConfig) -> Result<Mt5Client> {
+        let (client_stream, mut server_stream) = tokio::io::duplex(64 * 1024);
+
+        std::thread::spawn(move || {
+            let rt = match tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+            {
+                Ok(rt) => rt,
+                Err(_) => return,
+            };
+
+            rt.block_on(async move {
+                let mut state = ServerState::new();
+                while let Ok(frame) = read_frame(&mut server_stream).await {
+                    let cmd_id = frame.header.id;
+                    let req_id = frame.header.request_id;
+                    let mut reader = PayloadReader::new(&frame.payload);
+
+                    let should_close = match cmd_id {
+                        x if x == ProtocolCmd::Init as u16 => {
+                            let _ = write_frame(
+                                &mut server_stream,
+                                PacketKind::Response,
+                                cmd_id,
+                                1,
+                                req_id,
+                                &[],
+                            )
+                            .await;
+                            false
+                        }
+                        x if x == ProtocolCmd::Shutdown as u16 => {
+                            let _ = write_frame(
+                                &mut server_stream,
+                                PacketKind::Response,
+                                cmd_id,
+                                1,
+                                req_id,
+                                &[],
+                            )
+                            .await;
+                            true
+                        }
+                        x if x == ProtocolCmd::Ping as u16 => {
+                            let mut p = Vec::with_capacity(20);
+                            p.extend_from_slice(&1_700_000_000i64.to_le_bytes());
+                            p.extend_from_slice(&42_000u64.to_le_bytes());
+                            p.extend_from_slice(&PROTOCOL_VERSION.to_le_bytes());
+                            let _ = write_frame(
+                                &mut server_stream,
+                                PacketKind::Response,
+                                cmd_id,
+                                1,
+                                req_id,
+                                &p,
+                            )
+                            .await;
+                            false
+                        }
+                        x if x == ProtocolCmd::Account as u16 => {
+                            let mut p = Vec::with_capacity(48);
+                            p.extend_from_slice(&config.balance.to_le_bytes());
+                            p.extend_from_slice(&config.equity.to_le_bytes());
+                            p.extend_from_slice(&0.0f64.to_le_bytes());
+                            p.extend_from_slice(&config.equity.to_le_bytes());
+                            p.extend_from_slice(&100.0f64.to_le_bytes());
+                            p.extend_from_slice(config.currency.as_bytes());
+                            p.push(0);
+                            let _ = write_frame(
+                                &mut server_stream,
+                                PacketKind::Response,
+                                cmd_id,
+                                1,
+                                req_id,
+                                &p,
+                            )
+                            .await;
+                            false
+                        }
+                        x if x == ProtocolCmd::SymTick as u16 => {
+                            let _sym = read_wire_str(&mut reader);
+                            let tick = Mt5Tick {
+                                time: 1_700_000_123,
+                                bid: 1.0850,
+                                ask: 1.0852,
+                                last: 1.0851,
+                                volume: 10,
+                                flags: 0,
+                            };
+                            let _ = write_frame(
+                                &mut server_stream,
+                                PacketKind::Response,
+                                cmd_id,
+                                1,
+                                req_id,
+                                as_bytes(&tick),
+                            )
+                            .await;
+                            false
+                        }
+                        x if x == ProtocolCmd::SymInfo as u16 => {
+                            let _sym = read_wire_str(&mut reader);
+                            let info = Mt5SymInfo {
+                                point: 0.00001,
+                                digits: 5,
+                                spread: 2.0,
+                                bid: 1.0850,
+                                ask: 1.0852,
+                                min_lot: 0.01,
+                                max_lot: 100.0,
+                                lot_step: 0.01,
+                                tick_value: 1.0,
+                                tick_size: 0.00001,
+                            };
+                            let _ = write_frame(
+                                &mut server_stream,
+                                PacketKind::Response,
+                                cmd_id,
+                                1,
+                                req_id,
+                                as_bytes(&info),
+                            )
+                            .await;
+                            false
+                        }
+                        x if x == ProtocolCmd::Rates as u16 => {
+                            let _symbol = read_wire_str(&mut reader).unwrap_or_default();
+                            let tf_const = reader.read_i32().unwrap_or(1);
+                            let from = reader.read_i64().unwrap_or(0);
+                            let to = reader.read_i64().unwrap_or(0);
+                            let cap = reader.read_i32().unwrap_or(1000).max(0) as usize;
+                            let step_secs: i64 = match tf_const {
+                                1 => 60,
+                                2 => 120,
+                                3 => 180,
+                                4 => 240,
+                                5 => 300,
+                                6 => 360,
+                                10 => 600,
+                                12 => 720,
+                                15 => 900,
+                                20 => 1200,
+                                30 => 1800,
+                                16385 => 3600,
+                                16386 => 7200,
+                                16387 => 10800,
+                                16388 => 14400,
+                                16390 => 21600,
+                                16392 => 28800,
+                                16396 => 43200,
+                                16408 => 86400,
+                                32769 => 604800,
+                                49153 => 2592000,
+                                _ => 60,
+                            };
+                            let mut rates = Vec::new();
+                            let mut t = if from % step_secs == 0 {
+                                from
+                            } else {
+                                from + (step_secs - from.rem_euclid(step_secs))
+                            };
+                            let mut idx = 0i64;
+                            while t <= to && rates.len() < cap {
+                                let base = 1.0850 + (idx % 10) as f64 * 0.0001;
+                                rates.push(Mt5Rate {
+                                    time: t,
+                                    open: base,
+                                    high: base + 0.0010,
+                                    low: base - 0.0005,
+                                    close: base + 0.0005,
+                                    volume: 100 + idx,
+                                    spread: 12,
+                                    _rv: 500 + idx * 10,
+                                });
+                                t += step_secs;
+                                idx += 1;
+                            }
+                            let p = push_list_bytes(&rates);
+                            let _ = write_frame(
+                                &mut server_stream,
+                                PacketKind::Response,
+                                cmd_id,
+                                rates.len() as i32,
+                                req_id,
+                                &p,
+                            )
+                            .await;
+                            false
+                        }
+                        x if x == ProtocolCmd::OrderSend as u16 => {
+                            let sym = read_wire_str(&mut reader).unwrap_or_default();
+                            let otype = reader.read_i32().unwrap_or(0);
+                            let vol = reader.read_f64().unwrap_or(0.0);
+                            let price = reader.read_f64().unwrap_or(0.0);
+                            let sl = reader.read_f64().unwrap_or(0.0);
+                            let tp = reader.read_f64().unwrap_or(0.0);
+                            let comment = read_wire_str(&mut reader).unwrap_or_default();
+                            let _dev = reader.read_u32().unwrap_or(10);
+                            let _exp = reader.read_i64().unwrap_or(0);
+                            let magic = reader.read_u64().unwrap_or(0);
+
+                            if config.disconnect_on_order_send && !state.disconnected_once {
+                                state.disconnected_once = true;
+                                if config.execute_before_disconnect {
+                                    record_execution(
+                                        &mut state, &sym, otype, vol, price, sl, tp, &comment,
+                                        magic,
+                                    );
+                                }
+                                break;
+                            }
+
+                            if let Some(retcode) = config.reject_retcode {
+                                let res = Mt5TradeResult {
+                                    retcode,
+                                    ..Default::default()
+                                };
+                                let _ = write_frame(
+                                    &mut server_stream,
+                                    PacketKind::Response,
+                                    cmd_id,
+                                    0,
+                                    req_id,
+                                    as_bytes(&res),
+                                )
+                                .await;
+                                false
+                            } else {
+                                let wire_key = parse_wire_id(&comment).map(str::to_string);
+                                let res = if let Some(cached) =
+                                    wire_key.as_ref().and_then(|k| state.ea_cache.get(k))
+                                {
+                                    *cached
+                                } else {
+                                    let executed = record_execution(
+                                        &mut state, &sym, otype, vol, price, sl, tp, &comment,
+                                        magic,
+                                    );
+                                    if let Some(k) = wire_key {
+                                        state.ea_cache.insert(k, executed);
+                                    }
+                                    executed
+                                };
+                                let _ = write_frame(
+                                    &mut server_stream,
+                                    PacketKind::Response,
+                                    cmd_id,
+                                    1,
+                                    req_id,
+                                    as_bytes(&res),
+                                )
+                                .await;
+                                false
+                            }
+                        }
+                        x if x == ProtocolCmd::OrderClose as u16 => {
+                            let ticket = reader.read_u64().unwrap_or(0);
+                            let _magic = reader.read_u64().unwrap_or(0);
+                            let _deviation = reader.read_u32().unwrap_or(20);
+                            let close_vol = reader.read_f64().unwrap_or(0.0);
+                            let mut closed_vol = 0.1;
+                            if close_vol > 0.0 {
+                                if let Some(pos) =
+                                    state.positions.iter_mut().find(|p| p.ticket == ticket)
+                                {
+                                    if pos.volume > close_vol + 1e-9 {
+                                        pos.volume -= close_vol;
+                                        closed_vol = close_vol;
+                                    } else {
+                                        closed_vol = pos.volume;
+                                        state.positions.retain(|p| p.ticket != ticket);
+                                    }
+                                } else {
+                                    closed_vol = close_vol;
+                                    state.positions.retain(|p| p.ticket != ticket);
+                                }
+                            } else {
+                                if let Some(pos) =
+                                    state.positions.iter().find(|p| p.ticket == ticket)
+                                {
+                                    closed_vol = pos.volume;
+                                }
+                                state.positions.retain(|p| p.ticket != ticket);
+                            }
+                            let res = Mt5TradeResult {
+                                retcode: 10009,
+                                deal: state.next_ticket,
+                                order: ticket,
+                                volume: closed_vol,
+                                price: 1.0860,
+                                ..Default::default()
+                            };
+                            state.next_ticket += 1;
+                            let _ = write_frame(
+                                &mut server_stream,
+                                PacketKind::Response,
+                                cmd_id,
+                                1,
+                                req_id,
+                                as_bytes(&res),
+                            )
+                            .await;
+                            false
+                        }
+                        x if x == ProtocolCmd::OrderModify as u16 => {
+                            let ticket = reader.read_u64().unwrap_or(0);
+                            let res = Mt5TradeResult {
+                                retcode: 10009,
+                                order: ticket,
+                                ..Default::default()
+                            };
+                            let _ = write_frame(
+                                &mut server_stream,
+                                PacketKind::Response,
+                                cmd_id,
+                                1,
+                                req_id,
+                                as_bytes(&res),
+                            )
+                            .await;
+                            false
+                        }
+                        x if x == ProtocolCmd::PositionsGet as u16 => {
+                            let magic = reader.read_u64().unwrap_or(0);
+                            let sym = read_wire_str(&mut reader).unwrap_or_default();
+                            let filtered: Vec<Mt5Position> = state
+                                .positions
+                                .iter()
+                                .copied()
+                                .filter(|p| {
+                                    (magic == 0 || p.magic == magic)
+                                        && matches_cstr_filter(&p.symbol, &sym)
+                                })
+                                .collect();
+                            let payload = push_list_bytes(&filtered);
+                            let _ = write_frame(
+                                &mut server_stream,
+                                PacketKind::Response,
+                                cmd_id,
+                                1,
+                                req_id,
+                                &payload,
+                            )
+                            .await;
+                            false
+                        }
+                        x if x == ProtocolCmd::OrdersGet as u16 => {
+                            let magic = reader.read_u64().unwrap_or(0);
+                            let sym = read_wire_str(&mut reader).unwrap_or_default();
+                            let filtered: Vec<Mt5Order> = state
+                                .pending_orders
+                                .iter()
+                                .copied()
+                                .filter(|o| {
+                                    (magic == 0 || o.magic == magic)
+                                        && matches_cstr_filter(&o.symbol, &sym)
+                                })
+                                .collect();
+                            let payload = push_list_bytes(&filtered);
+                            let _ = write_frame(
+                                &mut server_stream,
+                                PacketKind::Response,
+                                cmd_id,
+                                1,
+                                req_id,
+                                &payload,
+                            )
+                            .await;
+                            false
+                        }
+                        x if x == ProtocolCmd::DealsGet as u16 => {
+                            let from = reader.read_i64().unwrap_or(i64::MIN);
+                            let to = reader.read_i64().unwrap_or(i64::MAX);
+                            let magic = reader.read_u64().unwrap_or(0);
+                            let sym = read_wire_str(&mut reader).unwrap_or_default();
+                            let filtered: Vec<Mt5Deal> = state
+                                .deals
+                                .iter()
+                                .copied()
+                                .filter(|d| {
+                                    d.time >= from
+                                        && d.time <= to
+                                        && (magic == 0 || d.magic == magic)
+                                        && matches_cstr_filter(&d.symbol, &sym)
+                                })
+                                .collect();
+                            let payload = push_list_bytes(&filtered);
+                            let _ = write_frame(
+                                &mut server_stream,
+                                PacketKind::Response,
+                                cmd_id,
+                                1,
+                                req_id,
+                                &payload,
+                            )
+                            .await;
+                            false
+                        }
+                        x if x == ProtocolCmd::SymbolsTotal as u16 => {
+                            let _ = write_frame(
+                                &mut server_stream,
+                                PacketKind::Response,
+                                cmd_id,
+                                2,
+                                req_id,
+                                &[],
+                            )
+                            .await;
+                            false
+                        }
+                        x if x == ProtocolCmd::SymbolsGet as u16 => {
+                            let info = Mt5SymInfo {
+                                digits: 5,
+                                ..Default::default()
+                            };
+                            let mut p = Vec::new();
+                            for sym in ["EURUSD", "GBPUSD"] {
+                                let mut w = PayloadWriter::new();
+                                w.push_str(sym);
+                                p.extend_from_slice(&w.into_bytes());
+                                p.extend_from_slice(as_bytes(&info));
+                            }
+                            let _ = write_frame(
+                                &mut server_stream,
+                                PacketKind::Response,
+                                cmd_id,
+                                2,
+                                req_id,
+                                &p,
+                            )
+                            .await;
+                            false
+                        }
+                        x if x == ProtocolCmd::SymbolSelect as u16 => {
+                            let _ = write_frame(
+                                &mut server_stream,
+                                PacketKind::Response,
+                                cmd_id,
+                                1,
+                                req_id,
+                                &[],
+                            )
+                            .await;
+                            false
+                        }
+                        x if x == ProtocolCmd::SubscribeTicks as u16 => {
+                            let sym = read_wire_str(&mut reader).unwrap_or_else(|| "EURUSD".into());
+                            let _ = write_frame(
+                                &mut server_stream,
+                                PacketKind::Response,
+                                cmd_id,
+                                1,
+                                req_id,
+                                &[],
+                            )
+                            .await;
+                            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                            for seq in 1u64..=2 {
+                                let mut ev = Mt5TickEvent {
+                                    time_msc: 1_700_000_123_000 + (seq as i64) * 100,
+                                    bid: 1.0850 + (seq as f64) * 0.0001,
+                                    ask: 1.0852 + (seq as f64) * 0.0001,
+                                    last: 1.0851 + (seq as f64) * 0.0001,
+                                    volume: 10 * seq,
+                                    flags: 0,
+                                    event_seq: seq,
+                                    ..Default::default()
+                                };
+                                copy_fixed_str(&mut ev.symbol, &sym);
+                                let _ = write_frame(
+                                    &mut server_stream,
+                                    PacketKind::Event,
+                                    1,
+                                    0,
+                                    0,
+                                    as_bytes(&ev),
+                                )
+                                .await;
+                            }
+                            false
+                        }
+                        x if x == ProtocolCmd::SubscribeTrade as u16 => {
+                            let _ = write_frame(
+                                &mut server_stream,
+                                PacketKind::Response,
+                                cmd_id,
+                                1,
+                                req_id,
+                                &[],
+                            )
+                            .await;
+                            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                            let mut ev = Mt5TradeEvent {
+                                deal: 7001,
+                                order: 8001,
+                                position: 9001,
+                                time: 1_700_000_200,
+                                trans_type: 1,
+                                order_type: 0,
+                                price: 1.0855,
+                                volume: 0.10,
+                                sl: 1.0800,
+                                tp: 1.0900,
+                                deal_entry: 0,
+                                deal_type: 0,
+                                deal_magic: 123,
+                                deal_position_id: 9001,
+                                deal_reason: 0,
+                                event_seq: 1,
+                                ..Default::default()
+                            };
+                            copy_fixed_str(&mut ev.symbol, "EURUSD");
+                            copy_fixed_str(&mut ev.comment, "fake-fill");
+                            let _ = write_frame(
+                                &mut server_stream,
+                                PacketKind::Event,
+                                2,
+                                0,
+                                0,
+                                as_bytes(&ev),
+                            )
+                            .await;
+                            false
+                        }
+                        x if x == ProtocolCmd::SubscribeBook as u16 => {
+                            let sym = read_wire_str(&mut reader).unwrap_or_else(|| "EURUSD".into());
+                            let _ = write_frame(
+                                &mut server_stream,
+                                PacketKind::Response,
+                                cmd_id,
+                                1,
+                                req_id,
+                                &[],
+                            )
+                            .await;
+                            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                            // Emit seq 1 then seq 3 so recv_checked() detects a sequence gap.
+                            for (seq, is_buy, price) in [(1u64, 1i32, 1.0850), (3u64, 0i32, 1.0852)]
+                            {
+                                let mut ev = Mt5BookEvent {
+                                    time_msc: 1_700_000_300_000 + (seq as i64) * 10,
+                                    book_type: is_buy,
+                                    price,
+                                    volume: 5.0,
+                                    event_seq: seq,
+                                    ..Default::default()
+                                };
+                                copy_fixed_str(&mut ev.symbol, &sym);
+                                let _ = write_frame(
+                                    &mut server_stream,
+                                    PacketKind::Event,
+                                    3,
+                                    0,
+                                    0,
+                                    as_bytes(&ev),
+                                )
+                                .await;
+                            }
+                            false
+                        }
+                        x if x == ProtocolCmd::SubscribeBars as u16 => {
+                            let sym = read_wire_str(&mut reader).unwrap_or_else(|| "EURUSD".into());
+                            let tf_const = reader.read_i32().unwrap_or(1);
+                            let _ = write_frame(
+                                &mut server_stream,
+                                PacketKind::Response,
+                                cmd_id,
+                                1,
+                                req_id,
+                                &[],
+                            )
+                            .await;
+                            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                            let mut ev = Mt5BarEvent {
+                                time: 1_700_000_000,
+                                open: 1.0850,
+                                high: 1.0860,
+                                low: 1.0840,
+                                close: 1.0855,
+                                volume: 120,
+                                timeframe: tf_const,
+                                spread: 12,
+                                event_seq: 1,
+                                ..Default::default()
+                            };
+                            copy_fixed_str(&mut ev.symbol, &sym);
+                            let _ = write_frame(
+                                &mut server_stream,
+                                PacketKind::Event,
+                                4,
+                                0,
+                                0,
+                                as_bytes(&ev),
+                            )
+                            .await;
+                            false
+                        }
+                        x if x == ProtocolCmd::UnsubscribeTicks as u16
+                            || x == ProtocolCmd::UnsubscribeTrade as u16
+                            || x == ProtocolCmd::UnsubscribeBook as u16
+                            || x == ProtocolCmd::UnsubscribeBars as u16 =>
+                        {
+                            let _ = write_frame(
+                                &mut server_stream,
+                                PacketKind::Response,
+                                cmd_id,
+                                1,
+                                req_id,
+                                &[],
+                            )
+                            .await;
+                            false
+                        }
+                        _ => {
+                            let _ = write_frame(
+                                &mut server_stream,
+                                PacketKind::Response,
+                                cmd_id,
+                                -1,
+                                req_id,
+                                &[],
+                            )
+                            .await;
+                            false
+                        }
+                    };
+
+                    if should_close {
+                        break;
+                    }
+                }
+            });
+        });
+
+        Mt5Client::from_stream(client_stream, ConnectionConfig::default(), 0, "", "", true)
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn record_execution(
+    state: &mut ServerState,
+    sym: &str,
+    otype: i32,
+    vol: f64,
+    price: f64,
+    sl: f64,
+    tp: f64,
+    comment: &str,
+    magic: u64,
+) -> Mt5TradeResult {
+    let order_ticket = state.next_ticket;
+    let deal_ticket = state.next_ticket + 1;
+    state.next_ticket += 2;
+    let exec_price = if price > 0.0 { price } else { 1.0852 };
+
+    let mut pos = Mt5Position {
+        ticket: order_ticket,
+        time: 1_700_000_200,
+        position_type: otype,
+        volume: vol,
+        price_open: exec_price,
+        price_current: exec_price,
+        sl,
+        tp,
+        magic,
+        ..Default::default()
+    };
+    write_fixed_cstr(&mut pos.symbol, sym);
+    write_fixed_cstr(&mut pos.comment, comment);
+    state.positions.push(pos);
+
+    let mut deal = Mt5Deal {
+        ticket: deal_ticket,
+        order: order_ticket,
+        position_id: order_ticket,
+        time: 1_700_000_200,
+        deal_type: otype,
+        entry: 0,
+        volume: vol,
+        price: exec_price,
+        magic,
+        ..Default::default()
+    };
+    write_fixed_cstr(&mut deal.symbol, sym);
+    write_fixed_cstr(&mut deal.comment, comment);
+    state.deals.push(deal);
+
+    Mt5TradeResult {
+        retcode: 10009,
+        deal: deal_ticket,
+        order: order_ticket,
+        volume: vol,
+        price: exec_price,
+        ..Default::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::OrderRequest;
+
+    #[test]
+    fn fake_ea_server_copy_rates_range_returns_full_rates() {
+        let client = FakeEaServer::connect(FakeEaConfig::default()).unwrap();
+        let from = 1_700_000_040;
+        let to = from + 4 * 60;
+        let rates = client
+            .copy_rates_range("EURUSD", crate::Timeframe::M1, from, to)
+            .unwrap();
+        assert_eq!(rates.len(), 5);
+        assert_eq!(rates[0].spread, 12);
+        assert_eq!(rates[0].real_volume, 500);
+        assert_eq!(rates[0].volume, 100);
+        assert_eq!(
+            rates,
+            client
+                .copy_rates("EURUSD", crate::Timeframe::M1, from, to)
+                .unwrap()
+        );
+    }
+
+    #[test]
+    fn fake_ea_server_symbols_and_filtered_list() {
+        let client = FakeEaServer::connect(FakeEaConfig::default()).unwrap();
+        let symbols = client.symbols().unwrap();
+        assert_eq!(
+            symbols
+                .iter()
+                .map(|s| s.symbol.as_str())
+                .collect::<Vec<_>>(),
+            vec!["EURUSD", "GBPUSD"]
+        );
+        let filtered = client
+            .symbols_filtered(|s| s.symbol.starts_with("EUR"))
+            .unwrap();
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered[0].symbol, "EURUSD");
+    }
+
+    #[test]
+    fn fake_ea_server_handles_account_ping_and_order_send() {
+        let client = FakeEaServer::connect(FakeEaConfig::default()).unwrap();
+        let acct = client.account_info().unwrap();
+        assert_eq!(acct.balance, 10_000.0);
+        assert_eq!(acct.currency, "USD");
+
+        let ping = client.ping().unwrap();
+        assert_eq!(ping.protocol, PROTOCOL_VERSION);
+
+        let res = client
+            .order_send(&OrderRequest::buy("EURUSD", 0.1).stop_loss(1.0800).magic(42))
+            .unwrap();
+        assert_eq!(res.retcode, 10009);
+        assert_eq!(client.positions().unwrap().len(), 1);
+    }
+}

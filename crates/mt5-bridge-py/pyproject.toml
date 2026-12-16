@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "mt5-bridge-py"
-version = "0.6.0"
+version = "0.7.0"
 description = "Python bindings (PyO3) for mt5-bridge — MetaTrader 5 API bridge client for Python"
 requires-python = ">=3.11"
 authors = [{ name = "0xbarss", email = "baris.ozdemir.se@gmail.com" }]
@@ -17,7 +17,6 @@ classifiers = [
     "Intended Audience :: Financial and Insurance Industry",
     "License :: OSI Approved :: MIT License",
     "Operating System :: Microsoft :: Windows",
-    "Operating System :: POSIX :: Linux",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
@@ -32,14 +31,15 @@ homepage = "https://github.com/0xbarss/mt5-bridge"
 
 [tool.maturin]
 features = ["async"]
-module-name = "mt5_bridge_py"
+python-source = "python"
+module-name = "mt5_bridge_py._mt5_bridge_py"
 manifest-path = "Cargo.toml"
 
 [project.optional-dependencies]
 dev = ["pytest>=7.0", "pytest-asyncio>=0.21.0"]
 
 [project.urls]
-Documentation = "https://github.com/0xbarss/mt5-bridge/blob/main/crates/mt5-bridge-py/tests/test_all_features.py"
+Documentation = "https://github.com/0xbarss/mt5-bridge/blob/main/docs/python-api.md"
 Source = "https://github.com/0xbarss/mt5-bridge"
 Changelog = "https://github.com/0xbarss/mt5-bridge/blob/main/CHANGELOG.md"
 Issues = "https://github.com/0xbarss/mt5-bridge/issues"

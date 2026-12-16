@@ -121,7 +121,19 @@ Error codes (`status < 0`):
 
 ## 5. Authoritative Packed Struct Layouts (`#pragma pack(push, 1)`)
 
-All structs are packed with 1-byte alignment. Struct sizes are compile-time asserted across C++, Rust, and MQL5.
+All structs are packed with 1-byte alignment. Struct sizes are compile-time asserted in Rust and matched by the MQL5 wire helpers.
+
+### Fixed-width strings
+
+The fixed `char[32]` symbol and comment fields in wire structs are 32-byte arrays, not
+32-character strings. The EA zero-fills each field and copies at most 31 bytes, leaving room
+for a NUL terminator; values longer than that are truncated. Rust decoders read through the
+first NUL, decode invalid UTF-8 lossily, and trim surrounding whitespace.
+
+Order comments sent by the Rust client are limited to 31 UTF-8 bytes and truncated at a
+character boundary. When a `client_order_id` is present, the comment begins with
+`cid:<13 Crockford-base32 characters>`; when free text is also present, it follows a colon
+and is truncated to fit within the 31-byte limit.
 
 ### `PacketHdr` (16 bytes)
 ```c
@@ -319,11 +331,12 @@ typedef struct {
 
 ## 6. Client Order ID & Wire Tokens
 
-To achieve idempotent order submissions without exceeding the 31-character limit on MT5 order comments:
+To achieve idempotent order submissions without exceeding MT5's 31-byte order-comment limit:
 
-- **Token Format:** `w:<CrockfordBase32(10 chars)>` or `w:<12-char Crockford token>`.
+- **Token Format:** `cid:<13 Crockford-base32 characters>`.
 - **Character Set:** `0-9` and uppercase `A-Z` excluding `I`, `L`, `O`, `U`.
-- **Attribution:** The EA embeds the wire token into the order comment. On fills, partial executions, and closes, the token propagates to MT5 deal history and `OnTradeTransaction()`, allowing zero-latency attribution of broker events to the client order manager.
+- **Comment Capacity:** The `cid:` prefix and 13-character token use 17 bytes. If free text is appended, a colon uses one more byte, leaving at most 13 bytes for that text.
+- **Attribution:** The EA embeds the wire token into the order comment. On fills, partial executions, and closes, the token propagates to MT5 deal history and `OnTradeTransaction()`, allowing attribution of broker events to the client order manager.
 
 ---
 

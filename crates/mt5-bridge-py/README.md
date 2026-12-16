@@ -81,13 +81,13 @@ MetaQuotes provides an official Python integration (`MetaTrader5`), but:
 | Domain | Capability |
 |--------|------------|
 | **Connection** | Sync `Client`, async `AsyncClient`, multi-terminal `Mt5Manager`; secret-token or login/password/server auth |
-| **Market Data** | `account_info`, `symbol_info`, `symbol_tick`, `copy_bars`, `ping`, `stats`, symbol page/total |
+| **Market Data** | `account_info`, `symbol_info`, `symbol_tick`, `copy_bars`, `copy_bars_np`, `copy_rates_np`, `ping`, `stats`, symbol page/total |
 | **History & Calendar** | `positions`, `pending_orders`, `deals`, `calendar_events`, `calendar_countries` |
 | **Trading** | `order_send` (market/pending), `order_close`, `order_close_with_magic`, `order_modify`, `order_modify_with_magic` |
 | **Subscriptions** | `subscribe_ticks`, `subscribe_trade`, `subscribe_book`, `subscribe_bars` and unsubscribe counterparts |
 | **Event Streaming** | `register_event_callback`, `poll_event`, `events_dropped_total`, `get_orphan_count`, `async for event in client.events()` |
 | **Data Classes** | `PyAccountInfo`, `PySymbolInfo`, `PyTick`, `PyBar`, `PyTradeResult`, `PyPosition`, `PyWorkingOrder`, `PyDeal`, `PyCalendarEvent`, `PyPingResult`, `PyBridgeStats`, `PyEvent` |
-| **Platforms** | Windows natively; Linux via Wine (Named Pipes over Unix domain sockets) |
+| **Platforms** | Windows natively; Wine on Linux with the Windows extension (no native Linux wheels are published) |
 
 ---
 
@@ -117,7 +117,7 @@ crates/mt5-bridge-py/
 2. The **`mt5_bridge.mq5` Expert Advisor** compiled and attached to a chart in MT5:
    - Copy `mql5/Experts/mt5_bridge.mq5` to MT5's `MQL5/Experts/` folder.
    - Compile in MetaEditor (F7) — expect `0 errors, 0 warnings`.
-   - Enable **"Allow algorithmic trading"** and **"Allow DLL imports"** (Tools → Options → Expert Advisors).
+   - Enable **"Allow algorithmic trading"** and **"Allow DLL imports"** (Tools → Options → Expert Advisors). The EA needs DLL imports for its Windows named-pipe APIs (`kernel32.dll` and `advapi32.dll`), not for the removed C++ bridge DLL.
    - Click the green **"Algo Trading"** button in the MT5 toolbar.
    - Drag `mt5_bridge` from the Navigator onto any active chart.
    - The **Experts** tab should show: `MT5Bridge: pipe server ready — waiting for Rust client`.
@@ -132,6 +132,8 @@ crates/mt5-bridge-py/
 ```bash
 pip install mt5-bridge-py
 ```
+
+PyPI currently provides Windows wheels only; it does not provide a native Linux wheel.
 
 #### From source (maturin)
 
@@ -193,8 +195,8 @@ client.shutdown()
 **Connection**
 
 ```python
-client = mb.Client.connect_with_secret("test")
-client = mb.Client.connect(login=12345678, password="test", server="")
+client = mb.Client.connect_with_secret("test")  # recommended: pipe secret only
+client = mb.Client.connect(login=12345678, password="test", server="")  # password is the pipe secret; login/server cross-check the attached terminal
 client = mb.Client.connect_with_pipe("mt5bridge", secret="test")
 ```
 
@@ -213,9 +215,14 @@ acct = client.account_info()            # PyAccountInfo
 info = client.symbol_info("EURUSD")     # PySymbolInfo
 tick = client.symbol_tick("EURUSD")     # PyTick
 bars = client.copy_bars("EURUSD", "M15", from_ts, to_ts)  # list[PyBar]
+bars_np = client.copy_bars_np("EURUSD", "M15", from_ts, to_ts)  # NumPy array or dict of arrays
+rates_np = client.copy_rates_np("EURUSD", "M15", from_ts, to_ts)  # NumPy array or dict of arrays
 total = client.symbols_total()          # int
 page = client.symbols_page(0, 100)      # list[PySymbolInfo]
+symbols = client.symbols(group="*USD*,!*EUR*")  # list[PySymbolInfo]
 ```
+
+NumPy structured arrays are optional: `copy_bars_np` returns packed 48-byte bar records, while `copy_rates_np` / `copy_rates_chunked_np` return packed 60-byte rate records. If `numpy` is unavailable, these methods and `HistoryResult.to_numpy()` return a dict of typed `array.array` columns; `HistoryResult.to_columns()` always returns this columnar dict. `PyTick`, `PyBar`, `Rate`, and `TickEvent` also provide `.as_namedtuple()`.
 
 **History & calendar**
 
@@ -441,9 +448,9 @@ All data classes are constructible directly and also returned by the client.
 
 | Method | Returns | Description |
 |--------|---------|-------------|
-| `Client.connect_with_secret(secret)` | `Client` | Class method — connect with pipe secret token |
-| `Client.connect(login, password, server)` | `Client` | Class method — connect with login/password/server |
-| `Client.connect_with_pipe(pipe_name, secret=None, login=0, password="", server="")` | `Client` | Class method — connect directly to a named pipe |
+| `Client.connect_with_secret(secret)` | `Client` | Class method — connect with pipe secret token (recommended) |
+| `Client.connect(login, password, server)` | `Client` | Class method — connect with terminal cross-checks; `password` is the pipe secret (`InpPipeSecret`), and `login`/`server` must match the already-attached terminal |
+| `Client.connect_with_pipe(pipe_name, secret=None, login=0, password="", server="")` | `Client` | Class method — connect directly to a named pipe (`secret` takes precedence over `password`; both are pipe secrets) |
 | `client.is_alive()` | bool | True if the transport pipe is connected |
 | `client.pipe_name()` | Optional[str] | The named pipe name in use |
 | `client.shutdown()` | None | Gracefully disconnect |
@@ -454,7 +461,14 @@ All data classes are constructible directly and also returned by the client.
 | `client.symbol_tick(symbol)` | `PyTick` | Latest quote |
 | `client.symbols_total()` | int | Total symbols |
 | `client.symbols_page(page, page_size)` | list[PySymbolInfo] | Paged symbol list |
+| `client.symbols(group=None)` | list[PySymbolInfo] | Full symbol list with optional group glob mask |
+| `client.symbols_get(group=None)` | list[PySymbolInfo] | Alias for `symbols(group=...)` |
 | `client.copy_bars(symbol, timeframe, from, to)` | list[PyBar] | OHLCV bars |
+| `client.copy_rates_range(symbol, timeframe, from, to)` | list[Rate] | Raw rates with `spread` and `real_volume` (alias `copy_rates`) |
+| `client.copy_bars_np(symbol, timeframe, from, to)` | Any | 48-byte NumPy structured array (dict of typed arrays fallback) |
+| `client.copy_rates_np(symbol, timeframe, from, to)` | Any | 60-byte NumPy structured array (dict of typed arrays fallback) |
+| `client.copy_rates_chunked_np(symbol, timeframe, start, end, chunk_bars=2000)` | Any | Chunked rates in the same NumPy/columnar format |
+| `client.copy_rates_chunked_detailed(symbol, timeframe, start, end, chunk_bars=2000)` | HistoryResult | Chunked rates with `.to_numpy()` / `.to_columns()` |
 | `client.positions()` | list[PyPosition] | Open positions |
 | `client.pending_orders()` | list[PyWorkingOrder] | Working pending orders |
 | `client.deals(from, to)` | list[PyDeal] | Deal history in time range |
@@ -479,12 +493,20 @@ All data classes are constructible directly and also returned by the client.
 
 | Method | Returns | Description |
 |--------|---------|-------------|
-| `AsyncClient.connect_with_secret(secret)` | `AsyncClient` | Class method — connect with pipe secret |
-| `AsyncClient.connect_with_pipe(pipe_name, secret=None, login=0, password="", server="")` | `AsyncClient` | Class method — connect directly to a named pipe |
+| `AsyncClient.connect_with_secret(secret)` | `AsyncClient` | Class method — connect with pipe secret token (recommended) |
+| `AsyncClient.connect(login, password, server)` | `AsyncClient` | Class method — connect using the pipe secret in `password` and optional terminal cross-checks in `login`/`server` |
+| `AsyncClient.connect_with_pipe(pipe_name, secret=None, login=0, password="", server="")` | `AsyncClient` | Class method — connect directly to a named pipe (`secret` takes precedence over `password`; both are pipe secrets) |
 | `await client.account_info()` | `PyAccountInfo` | Account info |
 | `await client.symbol_info(symbol)` | `PySymbolInfo` | Contract specs |
 | `await client.symbol_tick(symbol)` | `PyTick` | Latest quote |
+| `await client.symbols(group=None)` | list[PySymbolInfo] | Full symbol list with optional group glob mask |
+| `await client.symbols_get(group=None)` | list[PySymbolInfo] | Alias for `symbols(group=...)` |
 | `await client.copy_bars(symbol, timeframe, from, to)` | list[PyBar] | OHLCV bars |
+| `await client.copy_rates_range(symbol, timeframe, from, to)` | list[Rate] | Raw rates with `spread` and `real_volume` (alias `copy_rates`) |
+| `await client.copy_bars_np(symbol, timeframe, from, to)` | Any | 48-byte NumPy structured array (dict of typed arrays fallback) |
+| `await client.copy_rates_np(symbol, timeframe, from, to)` | Any | 60-byte NumPy structured array (dict of typed arrays fallback) |
+| `await client.copy_rates_chunked_np(symbol, timeframe, start, end, chunk_bars=2000)` | Any | Chunked rates in the same NumPy/columnar format |
+| `await client.copy_rates_chunked_detailed(symbol, timeframe, start, end, chunk_bars=2000)` | HistoryResult | Chunked rates with `.to_numpy()` / `.to_columns()` |
 | `await client.ping()` | `PyPingResult` | Server time, RTT |
 | `await client.stats()` | `PyBridgeStats` | Bridge stats |
 | `await client.order_send(...)` | `PyTradeResult` | Place order (same params as sync) |
@@ -517,6 +539,8 @@ All data classes are constructible directly and also returned by the client.
 `TerminalConfig(id, pipe_name="mt5bridge", secret=None, login=0, password="", server="")`
 
 Fields: `id`, `pipe_name`, `secret`, `login`, `password`, `server`.
+
+The Python extension enables the `mt5-bridge` library features `serde_json` (JSON journal and audit log), `wal` (write-ahead log store), `metrics` (request-latency percentiles in `stats()`), and `async` (the `AsyncClient` and streaming APIs). The `cli` and `schema` features are not included in the extension.
 
 ---
 

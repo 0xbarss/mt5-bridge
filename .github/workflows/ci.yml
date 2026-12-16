@@ -178,7 +178,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install maturin and pytest
-        run: pip install maturin pytest
+        run: pip install maturin numpy pytest
 
       - name: Build wheel
         run: maturin build --release --out dist
@@ -188,8 +188,40 @@ jobs:
         shell: pwsh
         run: Get-ChildItem crates/mt5-bridge-py/dist -Filter *.whl | ForEach-Object { pip install $_.FullName }
 
-      - name: Import smoke tests
-        run: pytest tests/test_import.py
+      - name: Import and fake-pipe tests
+        run: pytest tests/test_import.py tests/test_fake_pipe.py
+        working-directory: crates/mt5-bridge-py
+
+  python-fake-pipe:
+    name: Python Fake-Pipe (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install maturin and pytest
+        run: pip install maturin numpy pytest
+
+      - name: Build wheel
+        run: maturin build --release --out dist
+        working-directory: crates/mt5-bridge-py
+
+      - name: Install wheel
+        run: pip install crates/mt5-bridge-py/dist/*.whl
+
+      - name: Run Python import and fake-pipe tests
+        run: pytest tests/test_import.py tests/test_fake_pipe.py
         working-directory: crates/mt5-bridge-py
 
   windows-build:

@@ -1,5 +1,6 @@
 use crate::error::Result;
 use crate::types::*;
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use super::client::Mt5Client;
@@ -9,8 +10,13 @@ pub const DEFAULT_SYMBOL_CACHE_TTL: Duration = Duration::from_secs(60);
 
 impl Mt5Client {
     /// Set a custom cache TTL for symbol specifications.
-    pub fn set_symbol_cache_ttl(&mut self, ttl: Duration) {
-        self.symbol_cache_ttl = ttl;
+    pub fn set_symbol_cache_ttl(&self, ttl: Duration) {
+        let nanos = ttl.as_nanos().min(u64::MAX as u128) as u64;
+        self.symbol_cache_ttl_ns.store(nanos, Ordering::Relaxed);
+    }
+
+    fn symbol_cache_ttl(&self) -> Duration {
+        Duration::from_nanos(self.symbol_cache_ttl_ns.load(Ordering::Relaxed))
     }
 
     /// Query current account balance, equity, and margin information.
@@ -31,7 +37,7 @@ impl Mt5Client {
             .get(&upper)
             .cloned()
         {
-            if timestamp.elapsed() < self.symbol_cache_ttl {
+            if timestamp.elapsed() < self.symbol_cache_ttl() {
                 return Ok(info);
             }
         }

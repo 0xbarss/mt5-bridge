@@ -74,6 +74,20 @@ impl Mt5Client {
             })
     }
 
+    /// Fetch historical rates (OHLCV plus `spread` and `real_volume`) within `[from, to]`.
+    ///
+    /// Matches the official MetaTrader 5 `copy_rates_range` name. Timestamps are
+    /// converted to UTC by default (`InpConvertToUTC = true` on the EA).
+    pub fn copy_rates_range(
+        &self,
+        symbol: &str,
+        timeframe: Timeframe,
+        from: i64,
+        to: i64,
+    ) -> Result<Vec<Rate>> {
+        self.copy_rates(symbol, timeframe, from, to)
+    }
+
     /// Robust, chunked historical data downloader with completeness and missing range tracking.
     pub fn copy_rates_chunked_detailed(
         &self,

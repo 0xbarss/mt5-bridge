@@ -8,9 +8,8 @@ use static_assertions::{assert_eq_size, const_assert_eq};
 
 /// Wire format for symbol specification (76 bytes).
 ///
-/// Matches the C++ side, which asserts `sizeof(Mt5SymInfo) == 76` in
-/// `mt5_bridge.cpp`. Fields: seven `f64` price/lot fields, one `i32` digits,
-/// then `bid` and `ask`.
+/// Matches the MQL5 wire layout. Fields: seven `f64` price/lot fields, one
+/// `i32` digits, then `bid` and `ask`.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[repr(C, packed)]
 #[derive(Debug, Clone, Copy, Default, PartialEq)]

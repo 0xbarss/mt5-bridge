@@ -18,7 +18,7 @@ use mt5_bridge::{Mt5Client, StreamMode};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let client = Mt5Client::connect(12345678, "password", "Broker-Demo")?;
+    let client = Mt5Client::connect_with_secret("my_pipe_secret")?;
 
     // Option A: Real-time event push subscription directly from MT5 OnTick()
     // StreamMode::Latest (default): Execution stream, drops stale quotes if consumer lags
@@ -67,7 +67,7 @@ use std::time::Duration;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let client = Arc::new(Mt5Client::connect(12345678, "password", "Broker-Demo")?);
+    let client = Arc::new(Mt5Client::connect_with_secret("my_pipe_secret")?);
 
     // Listen for newly closed 1-minute bars
     let mut rx = stream_bars(client, "EURUSD", Timeframe::M1, Duration::from_millis(500), false);

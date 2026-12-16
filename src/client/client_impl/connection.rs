@@ -19,6 +19,8 @@ impl Mt5Client {
     /// The `password` parameter is matched by the EA against the bridge's shared `InpPipeSecret`
     /// token. You do NOT need to pass your live broker account password over the local IPC pipe;
     /// provide your configured `InpPipeSecret` token instead (or use [`connect_with_secret`](Self::connect_with_secret)).
+    /// A non-zero `login` or non-empty `server` is only cross-checked against the account and
+    /// broker server already attached to the running terminal; it does not log the terminal in.
     pub fn connect(login: i64, password: &str, server: &str) -> Result<Self> {
         #[cfg(windows)]
         {
@@ -46,6 +48,8 @@ impl Mt5Client {
 
     /// Connect directly to a specific named pipe (e.g. `"mt5bridge_account1"`).
     ///
+    /// `password` is the shared pipe secret (`InpPipeSecret`), not a broker account password.
+    /// A non-zero `login` or non-empty `server` is cross-checked against the running terminal.
     /// Supports multiple concurrent connections to different MT5 terminals in
     /// the same process without mutating `MT5_PIPE_NAME`.
     #[cfg(windows)]
@@ -94,7 +98,11 @@ impl Mt5Client {
         Ok(Mt5Client {
             direct: Box::new(direct),
             symbol_cache: Arc::new(Mutex::new(HashMap::new())),
-            symbol_cache_ttl: super::cache::DEFAULT_SYMBOL_CACHE_TTL,
+            symbol_cache_ttl_ns: std::sync::atomic::AtomicU64::new(
+                super::cache::DEFAULT_SYMBOL_CACHE_TTL
+                    .as_nanos()
+                    .min(u64::MAX as u128) as u64,
+            ),
             #[cfg(feature = "async")]
             event_bus,
             is_shutdown: std::sync::atomic::AtomicBool::new(false),
@@ -141,7 +149,11 @@ impl Mt5Client {
         Ok(Mt5Client {
             direct: Box::new(direct),
             symbol_cache: Arc::new(Mutex::new(HashMap::new())),
-            symbol_cache_ttl: super::cache::DEFAULT_SYMBOL_CACHE_TTL,
+            symbol_cache_ttl_ns: std::sync::atomic::AtomicU64::new(
+                super::cache::DEFAULT_SYMBOL_CACHE_TTL
+                    .as_nanos()
+                    .min(u64::MAX as u128) as u64,
+            ),
             #[cfg(feature = "async")]
             event_bus,
             is_shutdown: std::sync::atomic::AtomicBool::new(false),

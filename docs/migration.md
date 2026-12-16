@@ -1,6 +1,6 @@
 # Protocol & API Migration Guide — `mt5-bridge`
 
-This document details protocol evolution across versions and provides migration guidance for integrators updating across `mt5-bridge` releases.
+This document details protocol evolution across versions and provides migration guidance for integrators updating across `mt5-bridge` releases. For migrating Python code from the official MetaQuotes `MetaTrader5` package, see the [MetaTrader5 Migration Guide](metatrader5-migration.md).
 
 ---
 

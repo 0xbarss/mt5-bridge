@@ -14,7 +14,7 @@
 //!
 //! let manager = OrderManager::try_new(20240101).expect("valid magic");
 //! let shared = SharedOrderManager::new(manager);
-//! let client = Arc::new(Mt5Client::connect(12345678, "password", "Server")?);
+//! let client = Arc::new(Mt5Client::connect_with_secret("my_pipe_secret")?);
 //! let tm = TradeManager::new(shared.clone(), client);
 //!
 //! // The gateway or application loop drives `check_rules` on every tick:

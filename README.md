@@ -37,7 +37,7 @@ MetaQuotes provides an official Python integration (`MetaTrader5`), but:
 - There are **no official libraries for Rust, Go, C++, or other modern systems languages**.
 - Many third-party solutions rely on heavy web-sockets, slow REST gateways, or paid commercial bridges.
 
-`mt5-bridge` solves this with an ultra-low-latency, zero-dependency IPC architecture:
+`mt5-bridge` uses local Windows Named Pipes for IPC, with an MQL5 Expert Advisor, a Rust client, and optional Python bindings:
 
 1. An **MQL5 Expert Advisor** runs natively inside MetaTrader 5 as a local Named Pipe server.
 2. A **safe, idiomatic Rust crate** connects directly to the Windows Named Pipe (`\\.\pipe\mt5bridge`) and provides typed models, async Tokio streams, multi-terminal management, retry stabilization loops, and full trade management.
@@ -69,7 +69,7 @@ MetaQuotes provides an official Python integration (`MetaTrader5`), but:
 
 1. Copy [`mql5/Experts/mt5_bridge.mq5`](mql5/Experts/mt5_bridge.mq5) to MT5's `MQL5/Experts/` folder.
 2. Compile in MetaEditor (F7) — expect `0 errors, 0 warnings`.
-3. Enable **"Allow algorithmic trading"** and **"Allow DLL imports"** in Tools → Options → Expert Advisors.
+3. Enable **"Allow algorithmic trading"** and **"Allow DLL imports"** in Tools → Options → Expert Advisors. The DLL imports setting is required for the EA's Windows named-pipe APIs (`kernel32.dll` and `advapi32.dll`), not for the removed C++ bridge DLL.
 4. Set **"Max bars in chart"** to **Unlimited** (or `1000000`) in Tools → Options → Charts.
 5. Enable the **"Algo Trading"** button (green) in the MT5 toolbar.
 6. Drag `mt5_bridge` from the Navigator onto any active chart.
@@ -82,7 +82,7 @@ cargo add mt5-bridge
 
 ```toml
 [dependencies]
-mt5-bridge = "0.6"
+mt5-bridge = "0.7"
 tokio = { version = "1.0", features = ["full"] }
 ```
 
@@ -118,7 +118,7 @@ Detailed documentation has been split into focused files under [`docs/`](docs):
 | [Benchmarks](docs/benchmarks.md) | Latency, throughput, fanout, jitter, Python streaming stats |
 | [Multi-Instance](docs/multi-instance.md) | Running multiple MT5 terminals/accounts concurrently |
 | [Troubleshooting](docs/troubleshooting.md) | Common issues & fixes |
-| [Examples](docs/examples.md) | Consolidated code examples (1–13 + Python) |
+| [Examples](docs/examples.md) | Consolidated code examples (1–15 + Python) |
 | [Protocol Specification](docs/protocol.md) | Binary wire protocol, packet framing, command table, packed struct layouts |
 
 ---

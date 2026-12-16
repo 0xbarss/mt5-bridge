@@ -1,6 +1,6 @@
 # Rust API Reference
 
-Comprehensive reference for public structs, enums, methods, and functions in `mt5-bridge` (version 0.6.0).
+Comprehensive reference for public structs, enums, methods, and functions in `mt5-bridge` (version 0.7.0).
 
 ---
 
@@ -12,9 +12,9 @@ Comprehensive reference for public structs, enums, methods, and functions in `mt
 
 | Method | Signature | Description |
 | :--- | :--- | :--- |
-| `connect` | `pub fn connect(login: i64, password: &str, server: &str) -> Result<Self>` | Connects directly to MT5 over the configured named pipe (`MT5_PIPE_NAME` or `"mt5bridge"`). |
-| `connect_with_pipe` | `pub fn connect_with_pipe(pipe_name: &str, login: i64, password: &str, server: &str) -> Result<Self>` | Connects directly to an explicit named pipe (supports multiple concurrent clients per process). |
-| `connect_with_secret` | `pub fn connect_with_secret(secret: &str) -> Result<Self>` | Connects using only the pipe secret token (recommended; keeps broker credentials off IPC). |
+| `connect` | `pub fn connect(login: i64, password: &str, server: &str) -> Result<Self>` | Connects directly over the configured named pipe (`MT5_PIPE_NAME` or `"mt5bridge"`). `password` is matched against `InpPipeSecret`, not the broker account password; a non-zero `login` or non-empty `server` is only cross-checked against the attached terminal account. |
+| `connect_with_pipe` | `pub fn connect_with_pipe(pipe_name: &str, login: i64, password: &str, server: &str) -> Result<Self>` | Connects directly to an explicit named pipe (supports multiple concurrent clients per process). Uses the same pipe-secret and terminal cross-check semantics as `connect`. |
+| `connect_with_secret` | `pub fn connect_with_secret(secret: &str) -> Result<Self>` | Connects using only the pipe secret token (`InpPipeSecret`); recommended because it avoids exposing login/server fields over IPC. |
 | `set_symbol_cache_ttl` | `pub fn set_symbol_cache_ttl(&mut self, ttl: Duration)` | Overrides in-memory cache TTL for `symbol_info` lookups (default: 60 seconds). |
 | `shutdown` | `pub fn shutdown(&self) -> Result<()>` | Gracefully disconnects from the MT5 pipe server. Automatically called on `Drop`. |
 
@@ -45,6 +45,7 @@ Comprehensive reference for public structs, enums, methods, and functions in `mt
 
 | Method | Signature | Description |
 | :--- | :--- | :--- |
+| `copy_rates_range` | `pub fn copy_rates_range(&self, symbol: &str, timeframe: Timeframe, from: i64, to: i64) -> Result<Vec<Rate>>` | Alias for `copy_rates` using the official MT5 name. Returns raw `Rate` structs (including `spread` and `real_volume`) within UTC timestamp range `[from, to]`. |
 | `copy_rates` | `pub fn copy_rates(&self, symbol: &str, timeframe: Timeframe, from: i64, to: i64) -> Result<Vec<Rate>>` | Raw `Rate` structs within UTC timestamp range `[from, to]`. Rejects requests exceeding 1M bars. |
 | `copy_bars` | `pub fn copy_bars(&self, symbol: &str, timeframe: Timeframe, from: i64, to: i64) -> Result<Vec<Bar>>` | Convenience wrapper around `copy_rates` returning clean `Bar` records. |
 | `copy_rates_chunked` | `pub fn copy_rates_chunked(&self, symbol: &str, timeframe: Timeframe, start: i64, end: i64, chunk_bars: usize) -> Result<Vec<Rate>>` | Deep history downloader with stabilization retries. |
@@ -123,6 +124,24 @@ pub struct AccountInfo {
 
 - `profit(&self) -> f64`: Floating profit/loss (`equity - balance`).
 - `margin_level(&self) -> Option<f64>`: Margin percentage (`equity / margin * 100.0`), or `None` if margin is zero.
+
+### `SymbolRegistry`
+
+In-memory, thread-safe symbol cache constructed with a refresh callback:
+
+```rust
+let registry = SymbolRegistry::new(|| client.symbols());
+registry.refresh()?;
+let all = registry.symbols();
+let majors = registry.symbols_filtered(|s| s.symbol.ends_with("USD"));
+let eurusd = registry.find("EURUSD");
+```
+
+- `refresh(&self) -> Result<usize>`: Replaces the cached snapshot and returns the number of cached symbols.
+- `symbols(&self) -> Vec<SymbolInfo>`: Returns a cloned snapshot of all cached symbols.
+- `symbols_filtered(&self, f: impl Fn(&SymbolInfo) -> bool) -> Vec<SymbolInfo>`: Returns cached symbols matching `f`.
+- `find(&self, symbol: &str) -> Option<SymbolInfo>`: Finds a cached symbol by exact name.
+- `len(&self) -> usize` / `is_empty(&self) -> bool`: Cache size checks.
 
 ### `SymbolInfo`
 
@@ -222,7 +241,7 @@ pub struct HistoryResult {
 
 ### `Timeframe`
 
-Standard chart intervals: M1, M2, M3, M5, M6, M10, M12, M15, M20, M30, H1, H2, H3, H4, H6, H8, H12, D1, W1, MN1.
+Standard chart intervals: M1, M2, M3, M4, M5, M6, M10, M12, M15, M20, M30, H1, H2, H3, H4, H6, H8, H12, D1, W1, MN1.
 - `to_mt5_const(self) -> i32`: MT5 `ENUM_TIMEFRAMES` constant.
 - `seconds(self) -> i64`: Bar duration in seconds.
 - `is_calendar_interval(self) -> bool`: True for W1, MN1.

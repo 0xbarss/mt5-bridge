@@ -30,7 +30,7 @@ It connects a client process to MetaTrader 5 through a local Windows Named Pipe:
 5. In MT5, press **F4** to open **MetaEditor** (or double-click `mt5_bridge.mq5`).
 6. Press **F7** (Compile). Ensure `0 errors, 0 warnings`. This produces `mt5_bridge.ex5`.
 7. In the main MT5 terminal:
-   - **Tools → Options → Expert Advisors**: check **"Allow algorithmic trading"** and **"Allow DLL imports"** (essential — the EA uses `kernel32.dll` to create named pipes).
+   - **Tools → Options → Expert Advisors**: check **"Allow algorithmic trading"** and **"Allow DLL imports"** (essential — the EA imports `kernel32.dll` and `advapi32.dll` for its Windows named-pipe APIs; this is unrelated to the removed C++ bridge DLL).
    - **Charts tab**: set **"Max bars in chart"** to **"Unlimited"** (or `1000000`) so deep OHLCV queries are not truncated.
    - Click **OK**.
 8. Ensure the **"Algo Trading"** button in the top toolbar is **Green** (enabled).
@@ -74,7 +74,7 @@ MetaTrader 5 runs under Wine on Linux:
    wine target/x86_64-pc-windows-gnu/debug/examples/01_account_info.exe
    ```
 
-For Python, build `mt5_bridge_py` (`crates/mt5-bridge-py`) for `x86_64-pc-windows-gnu` and run it under Wine Python 3.11+.
+For Python, build `mt5_bridge_py` (`crates/mt5-bridge-py`) for `x86_64-pc-windows-gnu` and run it under Wine Python 3.11+. The extension enables the library's `async`, `serde_json`, `wal`, and `metrics` features.
 
 ---
 
@@ -88,14 +88,14 @@ Or in `Cargo.toml`:
 
 ```toml
 [dependencies]
-mt5-bridge = "0.6"
+mt5-bridge = "0.7"
 tokio = { version = "1.0", features = ["full"] }
 ```
 
 Enable features as needed:
 
 ```toml
-mt5-bridge = { version = "0.6", features = ["async", "serde_json", "wal", "cli", "schema"] }
+mt5-bridge = { version = "0.7", features = ["async", "serde_json", "wal", "cli", "schema"] }
 ```
 
 | Feature | Default? | Description |
@@ -118,8 +118,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Connect using only the pipe secret token (recommended):
     let mut client = Mt5Client::connect_with_secret("my_pipe_secret")?;
 
-    // Alternatively: login + password + server
-    // let mut client = Mt5Client::connect(12345678, "password", "Broker-Demo")?;
+    // Alternatively: account cross-check login + pipe secret + server
+    // (the password argument is the pipe secret, not the broker account password)
+    // let mut client = Mt5Client::connect(12345678, "my_pipe_secret", "Broker-Demo")?;
 
     println!("Connected to MT5!");
     client.shutdown()?;

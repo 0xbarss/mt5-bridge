@@ -26,6 +26,7 @@ Thumbs.db
 docs/*
 !docs/protocol.md
 !docs/migration.md
+!docs/metatrader5-migration.md
 !docs/api-reference.md
 !docs/architecture.md
 !docs/benchmarks.md

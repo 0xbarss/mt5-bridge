@@ -6,7 +6,7 @@
 use mt5_bridge::{Level, Mt5Client, OrderRequest, EA_DEFAULT_MAGIC};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let client = Mt5Client::connect(12345678, "password", "Broker-Demo")?;
+    let client = Mt5Client::connect_with_secret("my_pipe_secret")?;
     let symbol = "EURUSD";
 
     let tick = client.symbol_tick(symbol)?;
@@ -61,7 +61,7 @@ use chrono::Utc;
 use mt5_bridge::{Mt5Client, OrderRequest, OrderType};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let client = Mt5Client::connect(12345678, "password", "Broker-Demo")?;
+    let client = Mt5Client::connect_with_secret("my_pipe_secret")?;
     let symbol = "EURUSD";
 
     let tick = client.symbol_tick(symbol)?;
@@ -128,7 +128,7 @@ fn place_trade(client: &Mt5Client, req: &OrderRequest) {
 use mt5_bridge::Mt5Client;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let client = Mt5Client::connect(0, "test", "")?;
+    let client = Mt5Client::connect_with_secret("test")?;
 
     // Query all open positions (optionally filtered by magic number or symbol)
     let positions = client.positions_filtered(Some(998877), Some("EURUSD"))?;

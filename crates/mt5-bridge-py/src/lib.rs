@@ -12,6 +12,20 @@
 //! print(account.balance, account.equity)
 //! ```
 
+mod constants;
+mod errors;
+mod numpy_out;
+mod order_manager;
+mod streaming;
+use constants::{parse_order_type, parse_timeframe, PyOrderTypeArg, PyTimeframeArg};
+use errors::to_py_err;
+use numpy_out::{
+    bar_to_namedtuple, bars_to_numpy_or_columns, rate_to_namedtuple, rates_to_columns,
+    rates_to_numpy_or_columns, tick_to_namedtuple,
+};
+
+use std::time::Duration;
+
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 #[cfg(feature = "async")]
@@ -22,13 +36,13 @@ use pyo3::Py;
 use mt5_bridge::client::{Mt5Client, Mt5Manager, TerminalConfig, TerminalHandle, TerminalStatus};
 use mt5_bridge::error::Mt5Error;
 use mt5_bridge::types::{
-    AccountInfo, Bar, BridgeStats, DealEntry, Level, OrderRequest, OrderType, PingResult,
-    SymbolInfo, Tick, Timeframe, TradeResult,
+    AccountInfo, Bar, BridgeStats, DealEntry, HistoryResult, HistoryState, Level, OrderRequest,
+    PingResult, Rate, SymbolInfo, Tick, TradeResult,
 };
 use mt5_bridge::{CalendarEvent, Deal, Position, WorkingOrder};
 #[cfg(feature = "async")]
 use std::os::raw::c_int;
-use std::str::FromStr;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 #[cfg(feature = "async")]
@@ -141,11 +155,69 @@ impl PySymbolInfo {
         Self::default()
     }
 
+    /// Rounds `lot` to the nearest valid lot step clamped to `[min_lot, max_lot]`, or `0.0` if below `min_lot`.
+    fn round_lot(&self, lot: f64) -> f64 {
+        self.to_rust().round_lot(lot)
+    }
+
+    /// Floors `lot` down to the nearest valid lot step without exceeding it, or `0.0` if below `min_lot`.
+    fn floor_lot(&self, lot: f64) -> f64 {
+        self.to_rust().floor_lot(lot)
+    }
+
+    /// Ceils `lot` up to the nearest valid lot step clamped to `[min_lot, max_lot]`.
+    fn ceil_lot(&self, lot: f64) -> f64 {
+        self.to_rust().ceil_lot(lot)
+    }
+
+    /// Returns `True` if `lot` satisfies `min_lot`, `max_lot`, and `lot_step` constraints.
+    fn is_valid_lot(&self, lot: f64) -> bool {
+        self.to_rust().is_valid_lot(lot)
+    }
+
+    /// Number of decimal digits for trade volumes on this symbol based on `lot_step`.
+    fn lot_digits(&self) -> u32 {
+        self.to_rust().lot_digits()
+    }
+
+    /// Monetary value of a 1-point price move for `volume` lots.
+    fn point_value(&self, volume: f64) -> f64 {
+        self.to_rust().point_value(volume)
+    }
+
+    /// Normalizes `price` according to `tick_size` and `digits`.
+    fn round_price(&self, price: f64) -> f64 {
+        self.to_rust().round_price(price)
+    }
+
+    /// Price-move to account-currency multiplier per unit volume (`tick_value / tick_size`).
+    fn price_multiplier(&self) -> f64 {
+        self.to_rust().price_multiplier()
+    }
+
     fn __repr__(&self) -> String {
         format!(
             "SymbolInfo(symbol={}, bid={}, ask={}, digits={})",
             self.symbol, self.bid, self.ask, self.digits
         )
+    }
+}
+
+impl PySymbolInfo {
+    fn to_rust(&self) -> SymbolInfo {
+        SymbolInfo {
+            symbol: self.symbol.clone(),
+            point: self.point,
+            tick_value: self.tick_value,
+            tick_size: self.tick_size,
+            lot_step: self.lot_step,
+            min_lot: self.min_lot,
+            max_lot: self.max_lot,
+            spread: self.spread,
+            digits: self.digits,
+            bid: self.bid,
+            ask: self.ask,
+        }
     }
 }
 
@@ -203,6 +275,10 @@ impl PyTick {
 
     fn mid(&self) -> f64 {
         (self.ask + self.bid) / 2.0
+    }
+
+    fn as_namedtuple(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        tick_to_namedtuple(py, self)
     }
 
     fn __repr__(&self) -> String {
@@ -276,6 +352,10 @@ impl PyBar {
         self.close > self.open
     }
 
+    fn as_namedtuple(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        bar_to_namedtuple(py, self)
+    }
+
     fn __repr__(&self) -> String {
         format!(
             "Bar(time={}, open={}, high={}, low={}, close={}, volume={})",
@@ -293,6 +373,211 @@ impl From<Bar> for PyBar {
             low: b.low,
             close: b.close,
             volume: b.volume,
+        }
+    }
+}
+
+/// Raw rate bar returned by `copy_rates*`, including `spread` and `real_volume`.
+#[pyclass(name = "Rate")]
+#[derive(Clone, Copy)]
+pub struct PyRate {
+    #[pyo3(get, set)]
+    pub time: i64,
+    #[pyo3(get, set)]
+    pub open: f64,
+    #[pyo3(get, set)]
+    pub high: f64,
+    #[pyo3(get, set)]
+    pub low: f64,
+    #[pyo3(get, set)]
+    pub close: f64,
+    #[pyo3(get, set)]
+    pub volume: i64,
+    #[pyo3(get, set)]
+    pub spread: i32,
+    #[pyo3(get, set)]
+    pub real_volume: i64,
+}
+
+#[pymethods]
+impl PyRate {
+    #[new]
+    #[pyo3(signature = (time, open, high, low, close, volume, spread=0, real_volume=0))]
+    #[allow(clippy::too_many_arguments)]
+    fn new(
+        time: i64,
+        open: f64,
+        high: f64,
+        low: f64,
+        close: f64,
+        volume: i64,
+        spread: i32,
+        real_volume: i64,
+    ) -> Self {
+        Self {
+            time,
+            open,
+            high,
+            low,
+            close,
+            volume,
+            spread,
+            real_volume,
+        }
+    }
+
+    /// Alias for `volume` matching the MetaTrader5 `tick_volume` field name.
+    #[getter]
+    fn tick_volume(&self) -> i64 {
+        self.volume
+    }
+
+    fn mid(&self) -> f64 {
+        (self.high + self.low) / 2.0
+    }
+
+    fn typical_price(&self) -> f64 {
+        (self.high + self.low + self.close) / 3.0
+    }
+
+    fn range(&self) -> f64 {
+        self.high - self.low
+    }
+
+    fn is_bullish(&self) -> bool {
+        self.close > self.open
+    }
+
+    fn as_namedtuple(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        rate_to_namedtuple(py, self)
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "Rate(time={}, open={}, high={}, low={}, close={}, volume={}, spread={}, real_volume={})",
+            self.time,
+            self.open,
+            self.high,
+            self.low,
+            self.close,
+            self.volume,
+            self.spread,
+            self.real_volume
+        )
+    }
+}
+
+impl From<Rate> for PyRate {
+    fn from(r: Rate) -> Self {
+        Self {
+            time: r.time,
+            open: r.open,
+            high: r.high,
+            low: r.low,
+            close: r.close,
+            volume: r.volume,
+            spread: r.spread,
+            real_volume: r.real_volume,
+        }
+    }
+}
+
+/// Cooperative cancellation token for `copy_rates_chunked_cancellable`.
+#[pyclass(name = "CancelToken", from_py_object)]
+#[derive(Clone, Default)]
+pub struct PyCancelToken {
+    flag: Arc<AtomicBool>,
+}
+
+#[pymethods]
+impl PyCancelToken {
+    #[new]
+    fn new() -> Self {
+        Self {
+            flag: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    fn cancel(&self) {
+        self.flag.store(true, Ordering::Release);
+    }
+
+    fn is_cancelled(&self) -> bool {
+        self.flag.load(Ordering::Acquire)
+    }
+
+    fn reset(&self) {
+        self.flag.store(false, Ordering::Release);
+    }
+
+    fn __repr__(&self) -> String {
+        format!("CancelToken(cancelled={})", self.is_cancelled())
+    }
+}
+
+/// Detailed historical rate download result with lifecycle `state` and `missing_ranges`.
+#[pyclass(name = "HistoryResult")]
+#[derive(Clone)]
+pub struct PyHistoryResult {
+    #[pyo3(get)]
+    pub rates: Vec<PyRate>,
+    #[pyo3(get)]
+    pub state: String,
+    #[pyo3(get)]
+    pub missing_ranges: Vec<(i64, i64)>,
+}
+
+#[pymethods]
+impl PyHistoryResult {
+    fn is_complete(&self) -> bool {
+        self.state == "complete"
+    }
+
+    fn is_cancelled(&self) -> bool {
+        self.state == "cancelled"
+    }
+
+    fn is_terminal(&self) -> bool {
+        self.state == "complete" || self.state == "cancelled"
+    }
+
+    /// Convert rates to a NumPy structured array, or typed column arrays if NumPy is unavailable.
+    fn to_numpy(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        rates_to_numpy_or_columns(py, &self.rates)
+    }
+
+    /// Convert rates to a dict of typed arrays.
+    fn to_columns(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        rates_to_columns(py, &self.rates)
+    }
+
+    fn __len__(&self) -> usize {
+        self.rates.len()
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "HistoryResult(rates={}, state='{}', missing_ranges={})",
+            self.rates.len(),
+            self.state,
+            self.missing_ranges.len()
+        )
+    }
+}
+
+impl From<HistoryResult> for PyHistoryResult {
+    fn from(res: HistoryResult) -> Self {
+        let state = match res.state {
+            HistoryState::Pending => "pending",
+            HistoryState::Partial => "partial",
+            HistoryState::Complete => "complete",
+            HistoryState::Cancelled => "cancelled",
+        }
+        .to_string();
+        Self {
+            rates: res.rates.into_iter().map(PyRate::from).collect(),
+            state,
+            missing_ranges: res.missing_ranges,
         }
     }
 }
@@ -526,6 +811,10 @@ impl PyEvent {
             event_type,
             payload,
         }
+    }
+
+    fn decode(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        streaming::decode_event_bytes(py, self.event_type, &self.payload)
     }
 
     fn __repr__(&self) -> String {
@@ -813,8 +1102,8 @@ impl From<CalendarEvent> for PyCalendarEvent {
 
 #[pyclass]
 #[derive(Clone)]
-struct Client {
-    inner: Arc<Mt5Client>,
+pub(crate) struct Client {
+    pub(crate) inner: Arc<Mt5Client>,
 }
 
 #[pymethods]
@@ -900,6 +1189,26 @@ impl Client {
         Ok(PySymbolInfo::from(info).into_pyobject(py)?.unbind())
     }
 
+    /// Query symbol specifications directly from MT5, bypassing the in-memory cache.
+    fn symbol_info_fresh<'py>(&self, py: Python<'py>, symbol: &str) -> PyResult<Py<PySymbolInfo>> {
+        let info = py
+            .detach(|| self.inner.symbol_info_fresh(symbol))
+            .map_err(to_py_err)?;
+        Ok(PySymbolInfo::from(info).into_pyobject(py)?.unbind())
+    }
+
+    /// Clear all cached symbol specifications.
+    fn clear_symbol_cache(&self) {
+        self.inner.clear_symbol_cache();
+    }
+
+    /// Set the in-memory symbol cache TTL in seconds.
+    fn set_symbol_cache_ttl(&self, ttl_secs: f64) -> PyResult<()> {
+        let ttl = parse_ttl_secs(ttl_secs)?;
+        self.inner.set_symbol_cache_ttl(ttl);
+        Ok(())
+    }
+
     fn symbol_tick<'py>(&self, py: Python<'py>, symbol: &str) -> PyResult<Py<PyTick>> {
         let tick = py
             .detach(|| self.inner.symbol_tick(symbol))
@@ -911,11 +1220,11 @@ impl Client {
         &self,
         py: Python<'py>,
         symbol: &str,
-        timeframe: &str,
+        timeframe: PyTimeframeArg,
         from: i64,
         to: i64,
     ) -> PyResult<Py<PyAny>> {
-        let tf = Timeframe::from_str(timeframe).map_err(PyValueError::new_err)?;
+        let tf = parse_timeframe(timeframe)?;
         let bars = py
             .detach(|| self.inner.copy_bars(symbol, tf, from, to))
             .map_err(to_py_err)?;
@@ -924,6 +1233,165 @@ impl Client {
             py_list.append(PyBar::from(b))?;
         }
         Ok(py_list.into_any().unbind())
+    }
+
+    /// Fetch raw historical rates (including `spread` and `real_volume`) within `[from, to]` (UTC seconds).
+    fn copy_rates(
+        &self,
+        py: Python<'_>,
+        symbol: &str,
+        timeframe: PyTimeframeArg,
+        from: i64,
+        to: i64,
+    ) -> PyResult<Vec<PyRate>> {
+        let tf = parse_timeframe(timeframe)?;
+        let rates = py
+            .detach(|| self.inner.copy_rates(symbol, tf, from, to))
+            .map_err(to_py_err)?;
+        Ok(rates.into_iter().map(PyRate::from).collect())
+    }
+
+    /// Fetch raw historical rates (including `spread` and `real_volume`) within `[from, to]` (UTC seconds).
+    ///
+    /// Alias matching the official MetaTrader 5 `copy_rates_range` name.
+    fn copy_rates_range(
+        &self,
+        py: Python<'_>,
+        symbol: &str,
+        timeframe: PyTimeframeArg,
+        from: i64,
+        to: i64,
+    ) -> PyResult<Vec<PyRate>> {
+        let tf = parse_timeframe(timeframe)?;
+        let rates = py
+            .detach(|| self.inner.copy_rates_range(symbol, tf, from, to))
+            .map_err(to_py_err)?;
+        Ok(rates.into_iter().map(PyRate::from).collect())
+    }
+
+    /// Fetch historical rates in chunks, bypassing the 1M-bar single-call limit.
+    #[pyo3(signature = (symbol, timeframe, start, end, chunk_bars=2000))]
+    fn copy_rates_chunked(
+        &self,
+        py: Python<'_>,
+        symbol: &str,
+        timeframe: PyTimeframeArg,
+        start: i64,
+        end: i64,
+        chunk_bars: usize,
+    ) -> PyResult<Vec<PyRate>> {
+        let tf = parse_timeframe(timeframe)?;
+        let rates = py
+            .detach(|| {
+                self.inner
+                    .copy_rates_chunked(symbol, tf, start, end, chunk_bars)
+            })
+            .map_err(to_py_err)?;
+        Ok(rates.into_iter().map(PyRate::from).collect())
+    }
+
+    /// Fetch OHLCV bars as a NumPy structured array, or typed column arrays without NumPy.
+    fn copy_bars_np(
+        &self,
+        py: Python<'_>,
+        symbol: &str,
+        timeframe: PyTimeframeArg,
+        from: i64,
+        to: i64,
+    ) -> PyResult<Py<PyAny>> {
+        let tf = parse_timeframe(timeframe)?;
+        let bars = py
+            .detach(|| self.inner.copy_bars(symbol, tf, from, to))
+            .map_err(to_py_err)?;
+        bars_to_numpy_or_columns(py, &bars)
+    }
+
+    /// Fetch rates as a NumPy structured array, or typed column arrays without NumPy.
+    fn copy_rates_np(
+        &self,
+        py: Python<'_>,
+        symbol: &str,
+        timeframe: PyTimeframeArg,
+        from: i64,
+        to: i64,
+    ) -> PyResult<Py<PyAny>> {
+        let tf = parse_timeframe(timeframe)?;
+        let rates = py
+            .detach(|| self.inner.copy_rates(symbol, tf, from, to))
+            .map_err(to_py_err)?;
+        rates_to_numpy_or_columns(py, &rates)
+    }
+
+    /// Fetch chunked rates as a NumPy structured array, or typed column arrays without NumPy.
+    #[pyo3(signature = (symbol, timeframe, start, end, chunk_bars=2000))]
+    fn copy_rates_chunked_np(
+        &self,
+        py: Python<'_>,
+        symbol: &str,
+        timeframe: PyTimeframeArg,
+        start: i64,
+        end: i64,
+        chunk_bars: usize,
+    ) -> PyResult<Py<PyAny>> {
+        let tf = parse_timeframe(timeframe)?;
+        let rates = py
+            .detach(|| {
+                self.inner
+                    .copy_rates_chunked(symbol, tf, start, end, chunk_bars)
+            })
+            .map_err(to_py_err)?;
+        rates_to_numpy_or_columns(py, &rates)
+    }
+
+    /// Fetch historical rates in chunks and return a `HistoryResult` with state and missing ranges.
+    #[pyo3(signature = (symbol, timeframe, start, end, chunk_bars=2000))]
+    fn copy_rates_chunked_detailed(
+        &self,
+        py: Python<'_>,
+        symbol: &str,
+        timeframe: PyTimeframeArg,
+        start: i64,
+        end: i64,
+        chunk_bars: usize,
+    ) -> PyResult<PyHistoryResult> {
+        let tf = parse_timeframe(timeframe)?;
+        let res = py
+            .detach(|| {
+                self.inner
+                    .copy_rates_chunked_detailed(symbol, tf, start, end, chunk_bars)
+            })
+            .map_err(to_py_err)?;
+        Ok(PyHistoryResult::from(res))
+    }
+
+    /// Fetch historical rates in chunks with optional cooperative `CancelToken`.
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (symbol, timeframe, start, end, chunk_bars=2000, cancel=None))]
+    fn copy_rates_chunked_cancellable(
+        &self,
+        py: Python<'_>,
+        symbol: &str,
+        timeframe: PyTimeframeArg,
+        start: i64,
+        end: i64,
+        chunk_bars: usize,
+        cancel: Option<&PyCancelToken>,
+    ) -> PyResult<PyHistoryResult> {
+        let tf = parse_timeframe(timeframe)?;
+        let cancel_flag = cancel.map(|c| Arc::clone(&c.flag));
+        let res = py
+            .detach(|| {
+                self.inner.copy_rates_chunked_cancellable(
+                    symbol,
+                    tf,
+                    start,
+                    end,
+                    chunk_bars,
+                    cancel_flag.as_deref(),
+                )
+            })
+            .map_err(to_py_err)?;
+        Ok(PyHistoryResult::from(res))
     }
 
     fn ping<'py>(&self, py: Python<'py>) -> PyResult<Py<PyPingResult>> {
@@ -936,13 +1404,17 @@ impl Client {
         Ok(PyBridgeStats::from(stats).into_pyobject(py)?.unbind())
     }
 
+    /// Raw, unguarded order send directly to the MT5 terminal.
+    ///
+    /// Bypasses `OrderManager` idempotency/unknown-state gating and `RiskEngine`
+    /// portfolio limits. Prefer `OrderManager.submit_order` for managed trading.
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (symbol, order_type, volume, price, sl=0.0, tp=0.0, comment="", deviation=None, expiration=None, magic=None))]
+    #[pyo3(signature = (symbol, order_type, volume, price, sl=0.0, tp=0.0, comment="", deviation=None, expiration=None, magic=None, client_order_id=None))]
     fn order_send<'py>(
         &self,
         py: Python<'py>,
         symbol: &str,
-        order_type: &str,
+        order_type: PyOrderTypeArg,
         volume: f64,
         price: f64,
         sl: f64,
@@ -951,20 +1423,9 @@ impl Client {
         deviation: Option<u32>,
         expiration: Option<i64>,
         magic: Option<u64>,
+        client_order_id: Option<String>,
     ) -> PyResult<Py<PyTradeResult>> {
-        let ot = match order_type {
-            "buy" => OrderType::Buy,
-            "sell" => OrderType::Sell,
-            "buy_limit" => OrderType::BuyLimit,
-            "sell_limit" => OrderType::SellLimit,
-            "buy_stop" => OrderType::BuyStop,
-            "sell_stop" => OrderType::SellStop,
-            _ => {
-                return Err(PyValueError::new_err(format!(
-                    "unknown order type: {order_type}"
-                )))
-            }
-        };
+        let ot = parse_order_type(order_type)?;
         let req = OrderRequest {
             symbol: symbol.to_string(),
             order_type: ot,
@@ -976,7 +1437,7 @@ impl Client {
             deviation,
             expiration,
             magic,
-            client_order_id: None,
+            client_order_id,
         };
         let result = py
             .detach(|| self.inner.order_send(&req))
@@ -984,9 +1445,17 @@ impl Client {
         Ok(PyTradeResult::from(result).into_pyobject(py)?.unbind())
     }
 
-    fn order_close<'py>(&self, py: Python<'py>, ticket: u64) -> PyResult<Py<PyTradeResult>> {
+    #[pyo3(signature = (ticket, volume=None, deviation=None, magic=None))]
+    fn order_close<'py>(
+        &self,
+        py: Python<'py>,
+        ticket: u64,
+        volume: Option<f64>,
+        deviation: Option<u32>,
+        magic: Option<u64>,
+    ) -> PyResult<Py<PyTradeResult>> {
         let result = py
-            .detach(|| self.inner.order_close(ticket))
+            .detach(|| close_order_sync(&self.inner, ticket, volume, deviation, magic))
             .map_err(to_py_err)?;
         Ok(PyTradeResult::from(result).into_pyobject(py)?.unbind())
     }
@@ -999,6 +1468,40 @@ impl Client {
     ) -> PyResult<Py<PyTradeResult>> {
         let result = py
             .detach(|| self.inner.order_close_with_magic(ticket, magic))
+            .map_err(to_py_err)?;
+        Ok(PyTradeResult::from(result).into_pyobject(py)?.unbind())
+    }
+
+    /// Cancel an active pending order by ticket.
+    fn order_cancel<'py>(&self, py: Python<'py>, ticket: u64) -> PyResult<Py<PyTradeResult>> {
+        let result = py
+            .detach(|| self.inner.order_cancel(ticket))
+            .map_err(to_py_err)?;
+        Ok(PyTradeResult::from(result).into_pyobject(py)?.unbind())
+    }
+
+    /// Close an open market position by ticket (optionally specifying volume, deviation, magic).
+    #[pyo3(signature = (ticket, volume=None, deviation=None, magic=None))]
+    fn close_position<'py>(
+        &self,
+        py: Python<'py>,
+        ticket: u64,
+        volume: Option<f64>,
+        deviation: Option<u32>,
+        magic: Option<u64>,
+    ) -> PyResult<Py<PyTradeResult>> {
+        self.order_close(py, ticket, volume, deviation, magic)
+    }
+
+    /// Close an open market position by ticket, verifying strategy magic ownership.
+    fn close_position_with_magic<'py>(
+        &self,
+        py: Python<'py>,
+        ticket: u64,
+        magic: u64,
+    ) -> PyResult<Py<PyTradeResult>> {
+        let result = py
+            .detach(|| self.inner.close_position_with_magic(ticket, magic))
             .map_err(to_py_err)?;
         Ok(PyTradeResult::from(result).into_pyobject(py)?.unbind())
     }
@@ -1039,8 +1542,18 @@ impl Client {
         Ok(PyTradeResult::from(result).into_pyobject(py)?.unbind())
     }
 
-    fn positions<'py>(&self, py: Python<'py>) -> PyResult<Py<PyAny>> {
-        let list = py.detach(|| self.inner.positions()).map_err(to_py_err)?;
+    #[pyo3(signature = (magic=None, symbol=None, group=None, ticket=None))]
+    fn positions<'py>(
+        &self,
+        py: Python<'py>,
+        magic: Option<u64>,
+        symbol: Option<&str>,
+        group: Option<&str>,
+        ticket: Option<u64>,
+    ) -> PyResult<Py<PyAny>> {
+        let list = py
+            .detach(|| query_positions_filtered(&self.inner, magic, symbol, group, ticket))
+            .map_err(to_py_err)?;
         let py_list = PyList::empty(py);
         for p in list {
             py_list.append(PyPosition::from(p))?;
@@ -1048,9 +1561,17 @@ impl Client {
         Ok(py_list.into_any().unbind())
     }
 
-    fn pending_orders<'py>(&self, py: Python<'py>) -> PyResult<Py<PyAny>> {
+    #[pyo3(signature = (magic=None, symbol=None, group=None, ticket=None))]
+    fn pending_orders<'py>(
+        &self,
+        py: Python<'py>,
+        magic: Option<u64>,
+        symbol: Option<&str>,
+        group: Option<&str>,
+        ticket: Option<u64>,
+    ) -> PyResult<Py<PyAny>> {
         let list = py
-            .detach(|| self.inner.pending_orders())
+            .detach(|| query_orders_filtered(&self.inner, magic, symbol, group, ticket))
             .map_err(to_py_err)?;
         let py_list = PyList::empty(py);
         for w in list {
@@ -1059,15 +1580,45 @@ impl Client {
         Ok(py_list.into_any().unbind())
     }
 
-    fn deals<'py>(&self, py: Python<'py>, from: i64, to: i64) -> PyResult<Py<PyAny>> {
+    #[pyo3(signature = (from, to, magic=None, symbol=None))]
+    fn deals<'py>(
+        &self,
+        py: Python<'py>,
+        from: i64,
+        to: i64,
+        magic: Option<u64>,
+        symbol: Option<&str>,
+    ) -> PyResult<Py<PyAny>> {
         let list = py
-            .detach(|| self.inner.deals(from, to))
+            .detach(|| self.inner.deals_filtered(from, to, magic, symbol))
             .map_err(to_py_err)?;
         let py_list = PyList::empty(py);
         for d in list {
             py_list.append(PyDeal::from(d))?;
         }
         Ok(py_list.into_any().unbind())
+    }
+
+    /// Return the number of active pending orders.
+    fn orders_total(&self, py: Python<'_>) -> PyResult<usize> {
+        let list = py
+            .detach(|| self.inner.pending_orders())
+            .map_err(to_py_err)?;
+        Ok(list.len())
+    }
+
+    /// Return the number of open positions.
+    fn positions_total(&self, py: Python<'_>) -> PyResult<usize> {
+        let list = py.detach(|| self.inner.positions()).map_err(to_py_err)?;
+        Ok(list.len())
+    }
+
+    /// Return the number of completed deals in `[from, to]`.
+    fn history_deals_total(&self, py: Python<'_>, from: i64, to: i64) -> PyResult<usize> {
+        let list = py
+            .detach(|| self.inner.deals(from, to))
+            .map_err(to_py_err)?;
+        Ok(list.len())
     }
 
     fn symbols_total(&self, py: Python<'_>) -> PyResult<u32> {
@@ -1083,6 +1634,30 @@ impl Client {
             py_list.append(PySymbolInfo::from(s))?;
         }
         Ok(py_list.into_any().unbind())
+    }
+
+    /// Query all symbols, optionally filtered by an MT5 group mask (e.g. `"*USD*,!*EUR*"`).
+    #[pyo3(signature = (group=None))]
+    fn symbols<'py>(&self, py: Python<'py>, group: Option<&str>) -> PyResult<Py<PyAny>> {
+        let list = py
+            .detach(|| query_symbols_filtered(&self.inner, group))
+            .map_err(to_py_err)?;
+        let py_list = PyList::empty(py);
+        for s in list {
+            py_list.append(PySymbolInfo::from(s))?;
+        }
+        Ok(py_list.into_any().unbind())
+    }
+
+    /// Alias for `symbols(group=...)`.
+    #[pyo3(signature = (group=None))]
+    fn symbols_get<'py>(&self, py: Python<'py>, group: Option<&str>) -> PyResult<Py<PyAny>> {
+        self.symbols(py, group)
+    }
+
+    /// Return `(code, description)` of the most recent bridge error.
+    fn last_error(&self) -> (i32, String) {
+        errors::last_error()
     }
 
     fn symbol_select(&self, py: Python<'_>, symbol: &str, enable: bool) -> PyResult<()> {
@@ -1152,18 +1727,124 @@ impl Client {
     }
 
     #[cfg(feature = "async")]
-    fn subscribe_bars(&self, py: Python<'_>, symbol: &str, timeframe: &str) -> PyResult<bool> {
-        let tf = Timeframe::from_str(timeframe).map_err(PyValueError::new_err)?;
+    fn subscribe_bars(
+        &self,
+        py: Python<'_>,
+        symbol: &str,
+        timeframe: PyTimeframeArg,
+    ) -> PyResult<bool> {
+        let tf = parse_timeframe(timeframe)?;
         py.detach(|| self.inner.subscribe_bars(symbol, tf))
             .map_err(to_py_err)?;
         Ok(true)
     }
 
     #[cfg(feature = "async")]
-    fn unsubscribe_bars(&self, py: Python<'_>, symbol: &str, timeframe: &str) -> PyResult<()> {
-        let tf = Timeframe::from_str(timeframe).map_err(PyValueError::new_err)?;
+    fn unsubscribe_bars(
+        &self,
+        py: Python<'_>,
+        symbol: &str,
+        timeframe: PyTimeframeArg,
+    ) -> PyResult<()> {
+        let tf = parse_timeframe(timeframe)?;
         py.detach(|| self.inner.unsubscribe_bars(symbol, tf))
             .map_err(to_py_err)
+    }
+
+    /// Subscribe to pushed ticks with a typed `TickSubscription` (`StreamMode.Latest` or `StreamMode.Lossless`).
+    #[cfg(feature = "async")]
+    #[pyo3(signature = (symbol, mode=None))]
+    fn tick_subscription(
+        &self,
+        py: Python<'_>,
+        symbol: &str,
+        mode: Option<streaming::StreamModeArg>,
+    ) -> PyResult<streaming::PyTickSubscription> {
+        let stream_mode = streaming::parse_stream_mode(mode)?;
+        let sub = py
+            .detach(|| self.inner.subscribe_ticks_with_mode(symbol, stream_mode))
+            .map_err(to_py_err)?;
+        Ok(streaming::PyTickSubscription {
+            inner: Arc::new(tokio::sync::Mutex::new(sub)),
+            symbol: symbol.trim().to_string(),
+            mode: stream_mode.into(),
+        })
+    }
+
+    /// Subscribe to pushed depth-of-market book events with a typed `BookSubscription`.
+    #[cfg(feature = "async")]
+    fn book_subscription(
+        &self,
+        py: Python<'_>,
+        symbol: &str,
+    ) -> PyResult<streaming::PyBookSubscription> {
+        let sub = py
+            .detach(|| self.inner.subscribe_book(symbol))
+            .map_err(to_py_err)?;
+        Ok(streaming::PyBookSubscription {
+            inner: Arc::new(tokio::sync::Mutex::new(sub)),
+            symbol: symbol.trim().to_string(),
+        })
+    }
+
+    /// Subscribe to pushed broker trade events with a typed `TradeSubscription`.
+    #[cfg(feature = "async")]
+    fn trade_subscription(&self, py: Python<'_>) -> PyResult<streaming::PyTradeSubscription> {
+        let sub = py
+            .detach(|| self.inner.subscribe_trade())
+            .map_err(to_py_err)?;
+        Ok(streaming::PyTradeSubscription {
+            inner: Arc::new(tokio::sync::Mutex::new(sub)),
+        })
+    }
+
+    /// Start a polling `TickStream` with configurable interval, buffer size, and backpressure policy.
+    #[cfg(feature = "async")]
+    #[pyo3(signature = (symbol, poll_interval_ms=50, buffer_size=1024, backpressure=None))]
+    fn stream_ticks(
+        &self,
+        symbol: &str,
+        poll_interval_ms: u64,
+        buffer_size: usize,
+        backpressure: Option<streaming::BackpressurePolicyArg>,
+    ) -> PyResult<streaming::PyTickStream> {
+        let policy = streaming::parse_backpressure_policy(backpressure)?;
+        let rt = streaming::stream_runtime()?;
+        let _guard = rt.enter();
+        let cfg = mt5_bridge::StreamConfig {
+            buffer_size: buffer_size.max(1),
+            poll_interval: Duration::from_millis(poll_interval_ms.max(1)),
+            backpressure: policy,
+        };
+        let rx = mt5_bridge::stream_ticks_with_config(Arc::clone(&self.inner), symbol, cfg);
+        Ok(streaming::PyTickStream {
+            rx: Arc::new(tokio::sync::Mutex::new(rx)),
+        })
+    }
+
+    /// Start a polling `BarStream` for closed (and optionally incomplete) OHLCV bars.
+    #[cfg(feature = "async")]
+    #[pyo3(signature = (symbol, timeframe, poll_interval_ms=1000, include_incomplete=false))]
+    fn stream_bars(
+        &self,
+        symbol: &str,
+        timeframe: PyTimeframeArg,
+        poll_interval_ms: u64,
+        include_incomplete: bool,
+    ) -> PyResult<streaming::PyBarStream> {
+        let tf = parse_timeframe(timeframe)?;
+        let rt = streaming::stream_runtime()?;
+        let _guard = rt.enter();
+        let rx = mt5_bridge::stream_bars(
+            Arc::clone(&self.inner),
+            symbol,
+            tf,
+            Duration::from_millis(poll_interval_ms.max(1)),
+            include_incomplete,
+        );
+        Ok(streaming::PyBarStream {
+            rx: Arc::new(tokio::sync::Mutex::new(rx)),
+        })
     }
 }
 
@@ -1249,15 +1930,41 @@ impl AsyncClient {
     async fn symbol_info(&self, symbol: &str) -> PyResult<PySymbolInfo> {
         let inner = Arc::clone(&self.inner);
         let symbol = symbol.to_string();
-        let info = self.run_blocking(move || inner.symbol_info(&symbol)).await?;
+        let info = self
+            .run_blocking(move || inner.symbol_info(&symbol))
+            .await?;
         Ok(PySymbolInfo::from(info))
+    }
+
+    /// Query symbol specifications directly from MT5, bypassing the in-memory cache.
+    async fn symbol_info_fresh(&self, symbol: &str) -> PyResult<PySymbolInfo> {
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        let info = self
+            .run_blocking(move || inner.symbol_info_fresh(&symbol))
+            .await?;
+        Ok(PySymbolInfo::from(info))
+    }
+
+    /// Clear all cached symbol specifications.
+    fn clear_symbol_cache(&self) {
+        self.inner.clear_symbol_cache();
+    }
+
+    /// Set the in-memory symbol cache TTL in seconds.
+    fn set_symbol_cache_ttl(&self, ttl_secs: f64) -> PyResult<()> {
+        let ttl = parse_ttl_secs(ttl_secs)?;
+        self.inner.set_symbol_cache_ttl(ttl);
+        Ok(())
     }
 
     /// Latest tick for a symbol.
     async fn symbol_tick(&self, symbol: &str) -> PyResult<PyTick> {
         let inner = Arc::clone(&self.inner);
         let symbol = symbol.to_string();
-        let tick = self.run_blocking(move || inner.symbol_tick(&symbol)).await?;
+        let tick = self
+            .run_blocking(move || inner.symbol_tick(&symbol))
+            .await?;
         Ok(PyTick::from(tick))
     }
 
@@ -1265,15 +1972,176 @@ impl AsyncClient {
     async fn copy_bars(
         &self,
         symbol: &str,
-        timeframe: &str,
+        timeframe: PyTimeframeArg,
         from: i64,
         to: i64,
     ) -> PyResult<Vec<PyBar>> {
         let inner = Arc::clone(&self.inner);
         let symbol = symbol.to_string();
-        let tf = Timeframe::from_str(timeframe).map_err(PyValueError::new_err)?;
-        let bars = self.run_blocking(move || inner.copy_bars(&symbol, tf, from, to)).await?;
+        let tf = parse_timeframe(timeframe)?;
+        let bars = self
+            .run_blocking(move || inner.copy_bars(&symbol, tf, from, to))
+            .await?;
         Ok(bars.into_iter().map(PyBar::from).collect())
+    }
+
+    /// Fetch raw historical rates (including `spread` and `real_volume`) within `[from, to]` (UTC seconds).
+    async fn copy_rates(
+        &self,
+        symbol: &str,
+        timeframe: PyTimeframeArg,
+        from: i64,
+        to: i64,
+    ) -> PyResult<Vec<PyRate>> {
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        let tf = parse_timeframe(timeframe)?;
+        let rates = self
+            .run_blocking(move || inner.copy_rates(&symbol, tf, from, to))
+            .await?;
+        Ok(rates.into_iter().map(PyRate::from).collect())
+    }
+
+    /// Fetch raw historical rates (including `spread` and `real_volume`) within `[from, to]` (UTC seconds).
+    ///
+    /// Alias matching the official MetaTrader 5 `copy_rates_range` name.
+    async fn copy_rates_range(
+        &self,
+        symbol: &str,
+        timeframe: PyTimeframeArg,
+        from: i64,
+        to: i64,
+    ) -> PyResult<Vec<PyRate>> {
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        let tf = parse_timeframe(timeframe)?;
+        let rates = self
+            .run_blocking(move || inner.copy_rates_range(&symbol, tf, from, to))
+            .await?;
+        Ok(rates.into_iter().map(PyRate::from).collect())
+    }
+
+    /// Fetch historical rates in chunks, bypassing the 1M-bar single-call limit.
+    #[pyo3(signature = (symbol, timeframe, start, end, chunk_bars=2000))]
+    async fn copy_rates_chunked(
+        &self,
+        symbol: &str,
+        timeframe: PyTimeframeArg,
+        start: i64,
+        end: i64,
+        chunk_bars: usize,
+    ) -> PyResult<Vec<PyRate>> {
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        let tf = parse_timeframe(timeframe)?;
+        let rates = self
+            .run_blocking(move || inner.copy_rates_chunked(&symbol, tf, start, end, chunk_bars))
+            .await?;
+        Ok(rates.into_iter().map(PyRate::from).collect())
+    }
+
+    /// Fetch OHLCV bars as a NumPy structured array, or typed column arrays without NumPy.
+    async fn copy_bars_np(
+        &self,
+        symbol: &str,
+        timeframe: PyTimeframeArg,
+        from: i64,
+        to: i64,
+    ) -> PyResult<Py<PyAny>> {
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        let tf = parse_timeframe(timeframe)?;
+        let bars = self
+            .run_blocking(move || inner.copy_bars(&symbol, tf, from, to))
+            .await?;
+        Python::attach(|py| bars_to_numpy_or_columns(py, &bars))
+    }
+
+    /// Fetch rates as a NumPy structured array, or typed column arrays without NumPy.
+    async fn copy_rates_np(
+        &self,
+        symbol: &str,
+        timeframe: PyTimeframeArg,
+        from: i64,
+        to: i64,
+    ) -> PyResult<Py<PyAny>> {
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        let tf = parse_timeframe(timeframe)?;
+        let rates = self
+            .run_blocking(move || inner.copy_rates(&symbol, tf, from, to))
+            .await?;
+        Python::attach(|py| rates_to_numpy_or_columns(py, &rates))
+    }
+
+    /// Fetch chunked rates as a NumPy structured array, or typed column arrays without NumPy.
+    #[pyo3(signature = (symbol, timeframe, start, end, chunk_bars=2000))]
+    async fn copy_rates_chunked_np(
+        &self,
+        symbol: &str,
+        timeframe: PyTimeframeArg,
+        start: i64,
+        end: i64,
+        chunk_bars: usize,
+    ) -> PyResult<Py<PyAny>> {
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        let tf = parse_timeframe(timeframe)?;
+        let rates = self
+            .run_blocking(move || inner.copy_rates_chunked(&symbol, tf, start, end, chunk_bars))
+            .await?;
+        Python::attach(|py| rates_to_numpy_or_columns(py, &rates))
+    }
+
+    /// Fetch historical rates in chunks and return a `HistoryResult` with state and missing ranges.
+    #[pyo3(signature = (symbol, timeframe, start, end, chunk_bars=2000))]
+    async fn copy_rates_chunked_detailed(
+        &self,
+        symbol: &str,
+        timeframe: PyTimeframeArg,
+        start: i64,
+        end: i64,
+        chunk_bars: usize,
+    ) -> PyResult<PyHistoryResult> {
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        let tf = parse_timeframe(timeframe)?;
+        let res = self
+            .run_blocking(move || {
+                inner.copy_rates_chunked_detailed(&symbol, tf, start, end, chunk_bars)
+            })
+            .await?;
+        Ok(PyHistoryResult::from(res))
+    }
+
+    /// Fetch historical rates in chunks with optional cooperative `CancelToken`.
+    #[pyo3(signature = (symbol, timeframe, start, end, chunk_bars=2000, cancel=None))]
+    async fn copy_rates_chunked_cancellable(
+        &self,
+        symbol: &str,
+        timeframe: PyTimeframeArg,
+        start: i64,
+        end: i64,
+        chunk_bars: usize,
+        cancel: Option<PyCancelToken>,
+    ) -> PyResult<PyHistoryResult> {
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        let tf = parse_timeframe(timeframe)?;
+        let cancel_flag = cancel.map(|c| c.flag);
+        let res = self
+            .run_blocking(move || {
+                inner.copy_rates_chunked_cancellable(
+                    &symbol,
+                    tf,
+                    start,
+                    end,
+                    chunk_bars,
+                    cancel_flag.as_deref(),
+                )
+            })
+            .await?;
+        Ok(PyHistoryResult::from(res))
     }
 
     /// Heartbeat ping returning MT5 server time, monotonic microsecond counter, and protocol version.
@@ -1290,13 +2158,16 @@ impl AsyncClient {
         Ok(PyBridgeStats::from(stats))
     }
 
-    /// Open or place an order.
+    /// Raw, unguarded async order send directly to the MT5 terminal.
+    ///
+    /// Bypasses `OrderManager` idempotency/unknown-state gating and `RiskEngine`
+    /// portfolio limits. Prefer `OrderManager.submit_order` for managed trading.
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (symbol, order_type, volume, price, sl=0.0, tp=0.0, comment="", deviation=None, expiration=None, magic=None))]
+    #[pyo3(signature = (symbol, order_type, volume, price, sl=0.0, tp=0.0, comment="", deviation=None, expiration=None, magic=None, client_order_id=None))]
     async fn order_send(
         &self,
         symbol: &str,
-        order_type: &str,
+        order_type: PyOrderTypeArg,
         volume: f64,
         price: f64,
         sl: f64,
@@ -1305,21 +2176,10 @@ impl AsyncClient {
         deviation: Option<u32>,
         expiration: Option<i64>,
         magic: Option<u64>,
+        client_order_id: Option<String>,
     ) -> PyResult<PyTradeResult> {
         let inner = Arc::clone(&self.inner);
-        let ot = match order_type {
-            "buy" => OrderType::Buy,
-            "sell" => OrderType::Sell,
-            "buy_limit" => OrderType::BuyLimit,
-            "sell_limit" => OrderType::SellLimit,
-            "buy_stop" => OrderType::BuyStop,
-            "sell_stop" => OrderType::SellStop,
-            _ => {
-                return Err(PyValueError::new_err(format!(
-                    "unknown order type: {order_type}"
-                )))
-            }
-        };
+        let ot = parse_order_type(order_type)?;
         let symbol = symbol.to_string();
         let comment = comment.to_string();
         let result = self
@@ -1335,7 +2195,7 @@ impl AsyncClient {
                     deviation,
                     expiration,
                     magic,
-                    client_order_id: None,
+                    client_order_id,
                 };
                 inner.order_send(&req)
             })
@@ -1343,11 +2203,388 @@ impl AsyncClient {
         Ok(PyTradeResult::from(result))
     }
 
-    /// Close position by ticket.
-    async fn order_close(&self, ticket: u64) -> PyResult<PyTradeResult> {
+    /// Close or partially close a position, or cancel a pending order, by ticket.
+    #[pyo3(signature = (ticket, volume=None, deviation=None, magic=None))]
+    async fn order_close(
+        &self,
+        ticket: u64,
+        volume: Option<f64>,
+        deviation: Option<u32>,
+        magic: Option<u64>,
+    ) -> PyResult<PyTradeResult> {
         let inner = Arc::clone(&self.inner);
-        let result = self.run_blocking(move || inner.order_close(ticket)).await?;
+        let result = self
+            .run_blocking(move || close_order_sync(&inner, ticket, volume, deviation, magic))
+            .await?;
         Ok(PyTradeResult::from(result))
+    }
+
+    /// Close position by ticket, verifying strategy magic ownership.
+    async fn order_close_with_magic(&self, ticket: u64, magic: u64) -> PyResult<PyTradeResult> {
+        let inner = Arc::clone(&self.inner);
+        let result = self
+            .run_blocking(move || inner.order_close_with_magic(ticket, magic))
+            .await?;
+        Ok(PyTradeResult::from(result))
+    }
+
+    /// Cancel an active pending order by ticket.
+    async fn order_cancel(&self, ticket: u64) -> PyResult<PyTradeResult> {
+        let inner = Arc::clone(&self.inner);
+        let result = self
+            .run_blocking(move || inner.order_cancel(ticket))
+            .await?;
+        Ok(PyTradeResult::from(result))
+    }
+
+    /// Close an open market position by ticket (optionally specifying volume, deviation, magic).
+    #[pyo3(signature = (ticket, volume=None, deviation=None, magic=None))]
+    async fn close_position(
+        &self,
+        ticket: u64,
+        volume: Option<f64>,
+        deviation: Option<u32>,
+        magic: Option<u64>,
+    ) -> PyResult<PyTradeResult> {
+        self.order_close(ticket, volume, deviation, magic).await
+    }
+
+    /// Close an open market position by ticket, verifying strategy magic ownership.
+    async fn close_position_with_magic(&self, ticket: u64, magic: u64) -> PyResult<PyTradeResult> {
+        let inner = Arc::clone(&self.inner);
+        let result = self
+            .run_blocking(move || inner.close_position_with_magic(ticket, magic))
+            .await?;
+        Ok(PyTradeResult::from(result))
+    }
+
+    /// Modify Stop Loss and/or Take Profit of an open position or pending order.
+    async fn order_modify(
+        &self,
+        ticket: u64,
+        sl_mode: &str,
+        sl: f64,
+        tp_mode: &str,
+        tp: f64,
+    ) -> PyResult<PyTradeResult> {
+        let stop_loss = parse_level(sl_mode, sl)?;
+        let take_profit = parse_level(tp_mode, tp)?;
+        let inner = Arc::clone(&self.inner);
+        let result = self
+            .run_blocking(move || inner.order_modify(ticket, stop_loss, take_profit))
+            .await?;
+        Ok(PyTradeResult::from(result))
+    }
+
+    /// Modify Stop Loss and/or Take Profit, verifying strategy magic ownership.
+    async fn order_modify_with_magic(
+        &self,
+        ticket: u64,
+        magic: u64,
+        sl_level: &str,
+        tp_level: &str,
+    ) -> PyResult<PyTradeResult> {
+        let stop_loss = parse_level_str(sl_level)?;
+        let take_profit = parse_level_str(tp_level)?;
+        let inner = Arc::clone(&self.inner);
+        let result = self
+            .run_blocking(move || {
+                inner.order_modify_with_magic(ticket, magic, stop_loss, take_profit)
+            })
+            .await?;
+        Ok(PyTradeResult::from(result))
+    }
+
+    /// Query open positions, optionally filtered by magic, symbol, group mask, or ticket.
+    #[pyo3(signature = (magic=None, symbol=None, group=None, ticket=None))]
+    async fn positions(
+        &self,
+        magic: Option<u64>,
+        symbol: Option<String>,
+        group: Option<String>,
+        ticket: Option<u64>,
+    ) -> PyResult<Vec<PyPosition>> {
+        let inner = Arc::clone(&self.inner);
+        let list = self
+            .run_blocking(move || {
+                query_positions_filtered(&inner, magic, symbol.as_deref(), group.as_deref(), ticket)
+            })
+            .await?;
+        Ok(list.into_iter().map(PyPosition::from).collect())
+    }
+
+    /// Query active pending orders, optionally filtered by magic, symbol, group mask, or ticket.
+    #[pyo3(signature = (magic=None, symbol=None, group=None, ticket=None))]
+    async fn pending_orders(
+        &self,
+        magic: Option<u64>,
+        symbol: Option<String>,
+        group: Option<String>,
+        ticket: Option<u64>,
+    ) -> PyResult<Vec<PyWorkingOrder>> {
+        let inner = Arc::clone(&self.inner);
+        let list = self
+            .run_blocking(move || {
+                query_orders_filtered(&inner, magic, symbol.as_deref(), group.as_deref(), ticket)
+            })
+            .await?;
+        Ok(list.into_iter().map(PyWorkingOrder::from).collect())
+    }
+
+    /// Query completed deals in `[from, to]` (UTC seconds), optionally filtered by magic or symbol.
+    #[pyo3(signature = (from, to, magic=None, symbol=None))]
+    async fn deals(
+        &self,
+        from: i64,
+        to: i64,
+        magic: Option<u64>,
+        symbol: Option<String>,
+    ) -> PyResult<Vec<PyDeal>> {
+        let inner = Arc::clone(&self.inner);
+        let list = self
+            .run_blocking(move || inner.deals_filtered(from, to, magic, symbol.as_deref()))
+            .await?;
+        Ok(list.into_iter().map(PyDeal::from).collect())
+    }
+
+    /// Return the number of active pending orders.
+    async fn orders_total(&self) -> PyResult<usize> {
+        let inner = Arc::clone(&self.inner);
+        let list = self.run_blocking(move || inner.pending_orders()).await?;
+        Ok(list.len())
+    }
+
+    /// Return the number of open positions.
+    async fn positions_total(&self) -> PyResult<usize> {
+        let inner = Arc::clone(&self.inner);
+        let list = self.run_blocking(move || inner.positions()).await?;
+        Ok(list.len())
+    }
+
+    /// Return the number of completed deals in `[from, to]`.
+    async fn history_deals_total(&self, from: i64, to: i64) -> PyResult<usize> {
+        let inner = Arc::clone(&self.inner);
+        let list = self.run_blocking(move || inner.deals(from, to)).await?;
+        Ok(list.len())
+    }
+
+    /// Query the total number of symbols in MT5 Market Watch.
+    async fn symbols_total(&self) -> PyResult<u32> {
+        let inner = Arc::clone(&self.inner);
+        self.run_blocking(move || inner.symbols_total()).await
+    }
+
+    /// Query a page of symbols from MT5 Market Watch.
+    async fn symbols_page(&self, page: u32, page_size: u32) -> PyResult<Vec<PySymbolInfo>> {
+        let inner = Arc::clone(&self.inner);
+        let list = self
+            .run_blocking(move || inner.symbols_page(page, page_size))
+            .await?;
+        Ok(list.into_iter().map(PySymbolInfo::from).collect())
+    }
+
+    /// Query all symbols, optionally filtered by an MT5 group mask (e.g. `"*USD*,!*EUR*"`).
+    #[pyo3(signature = (group=None))]
+    async fn symbols(&self, group: Option<String>) -> PyResult<Vec<PySymbolInfo>> {
+        let inner = Arc::clone(&self.inner);
+        let list = self
+            .run_blocking(move || query_symbols_filtered(&inner, group.as_deref()))
+            .await?;
+        Ok(list.into_iter().map(PySymbolInfo::from).collect())
+    }
+
+    /// Alias for `symbols(group=...)`.
+    #[pyo3(signature = (group=None))]
+    async fn symbols_get(&self, group: Option<String>) -> PyResult<Vec<PySymbolInfo>> {
+        self.symbols(group).await
+    }
+
+    /// Select or deselect a symbol in MT5 Market Watch.
+    async fn symbol_select(&self, symbol: &str, enable: bool) -> PyResult<()> {
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        self.run_blocking(move || inner.symbol_select(&symbol, enable))
+            .await
+    }
+
+    /// Query economic calendar events in `[from, to)` (UTC seconds).
+    async fn calendar_events(&self, from: u64, to: u64) -> PyResult<Vec<PyCalendarEvent>> {
+        let inner = Arc::clone(&self.inner);
+        let list = self
+            .run_blocking(move || inner.calendar_events(from, to))
+            .await?;
+        Ok(list.into_iter().map(PyCalendarEvent::from).collect())
+    }
+
+    /// Query countries that have economic calendar events.
+    async fn calendar_countries(&self) -> PyResult<Vec<String>> {
+        let inner = Arc::clone(&self.inner);
+        self.run_blocking(move || inner.calendar_countries()).await
+    }
+
+    /// Subscribe to live tick events for `symbol`.
+    async fn subscribe_ticks(&self, symbol: &str) -> PyResult<bool> {
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        self.run_blocking(move || inner.subscribe_ticks(&symbol).map(|_| true))
+            .await
+    }
+
+    /// Unsubscribe from live tick events for `symbol`.
+    async fn unsubscribe_ticks(&self, symbol: &str) -> PyResult<()> {
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        self.run_blocking(move || inner.unsubscribe_ticks(&symbol))
+            .await
+    }
+
+    /// Subscribe to live trade events.
+    async fn subscribe_trade(&self) -> PyResult<bool> {
+        let inner = Arc::clone(&self.inner);
+        self.run_blocking(move || inner.subscribe_trade().map(|_| true))
+            .await
+    }
+
+    /// Unsubscribe from live trade events.
+    async fn unsubscribe_trade(&self) -> PyResult<()> {
+        let inner = Arc::clone(&self.inner);
+        self.run_blocking(move || inner.unsubscribe_trade()).await
+    }
+
+    /// Subscribe to order book events for `symbol`.
+    async fn subscribe_book(&self, symbol: &str) -> PyResult<bool> {
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        self.run_blocking(move || inner.subscribe_book(&symbol).map(|_| true))
+            .await
+    }
+
+    /// Unsubscribe from order book events for `symbol`.
+    async fn unsubscribe_book(&self, symbol: &str) -> PyResult<()> {
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        self.run_blocking(move || inner.unsubscribe_book(&symbol))
+            .await
+    }
+
+    /// Subscribe to bar close events for `symbol` and `timeframe`.
+    async fn subscribe_bars(&self, symbol: &str, timeframe: PyTimeframeArg) -> PyResult<bool> {
+        let tf = parse_timeframe(timeframe)?;
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        self.run_blocking(move || inner.subscribe_bars(&symbol, tf).map(|_| true))
+            .await
+    }
+
+    /// Unsubscribe from bar close events for `symbol` and `timeframe`.
+    async fn unsubscribe_bars(&self, symbol: &str, timeframe: PyTimeframeArg) -> PyResult<()> {
+        let tf = parse_timeframe(timeframe)?;
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        self.run_blocking(move || inner.unsubscribe_bars(&symbol, tf))
+            .await
+    }
+
+    /// Subscribe to pushed ticks with an `AsyncTickSubscription` (`StreamMode.Latest` or `StreamMode.Lossless`).
+    #[pyo3(signature = (symbol, mode=None))]
+    async fn tick_subscription(
+        &self,
+        symbol: &str,
+        mode: Option<streaming::StreamModeArg>,
+    ) -> PyResult<streaming::PyAsyncTickSubscription> {
+        let stream_mode = streaming::parse_stream_mode(mode)?;
+        let inner = Arc::clone(&self.inner);
+        let sym = symbol.trim().to_string();
+        let sym_ret = sym.clone();
+        let sub = self
+            .run_blocking(move || inner.subscribe_ticks_with_mode(&sym, stream_mode))
+            .await?;
+        Ok(streaming::PyAsyncTickSubscription {
+            inner: Arc::new(tokio::sync::Mutex::new(sub)),
+            runtime: Arc::clone(&self.runtime),
+            symbol: sym_ret,
+            mode: stream_mode.into(),
+        })
+    }
+
+    /// Subscribe to pushed depth-of-market book events with an `AsyncBookSubscription`.
+    async fn book_subscription(
+        &self,
+        symbol: &str,
+    ) -> PyResult<streaming::PyAsyncBookSubscription> {
+        let inner = Arc::clone(&self.inner);
+        let sym = symbol.trim().to_string();
+        let sym_ret = sym.clone();
+        let sub = self
+            .run_blocking(move || inner.subscribe_book(&sym))
+            .await?;
+        Ok(streaming::PyAsyncBookSubscription {
+            inner: Arc::new(tokio::sync::Mutex::new(sub)),
+            runtime: Arc::clone(&self.runtime),
+            symbol: sym_ret,
+        })
+    }
+
+    /// Subscribe to pushed broker trade events with an `AsyncTradeSubscription`.
+    async fn trade_subscription(&self) -> PyResult<streaming::PyAsyncTradeSubscription> {
+        let inner = Arc::clone(&self.inner);
+        let sub = self.run_blocking(move || inner.subscribe_trade()).await?;
+        Ok(streaming::PyAsyncTradeSubscription {
+            inner: Arc::new(tokio::sync::Mutex::new(sub)),
+            runtime: Arc::clone(&self.runtime),
+        })
+    }
+
+    /// Start an async polling `AsyncTickStream`.
+    #[pyo3(signature = (symbol, poll_interval_ms=50, buffer_size=1024, backpressure=None))]
+    fn stream_ticks(
+        &self,
+        symbol: &str,
+        poll_interval_ms: u64,
+        buffer_size: usize,
+        backpressure: Option<streaming::BackpressurePolicyArg>,
+    ) -> PyResult<streaming::PyAsyncTickStream> {
+        let policy = streaming::parse_backpressure_policy(backpressure)?;
+        let _guard = self.runtime.enter();
+        let cfg = mt5_bridge::StreamConfig {
+            buffer_size: buffer_size.max(1),
+            poll_interval: Duration::from_millis(poll_interval_ms.max(1)),
+            backpressure: policy,
+        };
+        let rx = mt5_bridge::stream_ticks_with_config(Arc::clone(&self.inner), symbol, cfg);
+        Ok(streaming::PyAsyncTickStream {
+            rx: Arc::new(tokio::sync::Mutex::new(rx)),
+            runtime: Arc::clone(&self.runtime),
+        })
+    }
+
+    /// Start an async polling `AsyncBarStream`.
+    #[pyo3(signature = (symbol, timeframe, poll_interval_ms=1000, include_incomplete=false))]
+    fn stream_bars(
+        &self,
+        symbol: &str,
+        timeframe: PyTimeframeArg,
+        poll_interval_ms: u64,
+        include_incomplete: bool,
+    ) -> PyResult<streaming::PyAsyncBarStream> {
+        let tf = parse_timeframe(timeframe)?;
+        let _guard = self.runtime.enter();
+        let rx = mt5_bridge::stream_bars(
+            Arc::clone(&self.inner),
+            symbol,
+            tf,
+            Duration::from_millis(poll_interval_ms.max(1)),
+            include_incomplete,
+        );
+        Ok(streaming::PyAsyncBarStream {
+            rx: Arc::new(tokio::sync::Mutex::new(rx)),
+            runtime: Arc::clone(&self.runtime),
+        })
+    }
+
+    /// Return `(code, description)` of the most recent bridge error.
+    fn last_error(&self) -> (i32, String) {
+        errors::last_error()
     }
 
     /// Disconnect and clean up.
@@ -1519,11 +2756,144 @@ impl PyEventStream {
     }
 }
 
-fn to_py_err(err: Mt5Error) -> PyErr {
-    PyRuntimeError::new_err(err.to_string())
+fn parse_ttl_secs(ttl_secs: f64) -> PyResult<Duration> {
+    if !ttl_secs.is_finite() || ttl_secs < 0.0 {
+        return Err(PyValueError::new_err(format!(
+            "invalid cache TTL {ttl_secs}: must be finite and >= 0"
+        )));
+    }
+    Ok(Duration::from_secs_f64(ttl_secs))
 }
 
-fn parse_level(mode: &str, price: f64) -> PyResult<Level> {
+fn close_order_sync(
+    inner: &Mt5Client,
+    ticket: u64,
+    volume: Option<f64>,
+    deviation: Option<u32>,
+    magic: Option<u64>,
+) -> mt5_bridge::error::Result<TradeResult> {
+    if let Some(vol) = volume {
+        if !vol.is_finite() || vol <= 0.0 {
+            return Err(Mt5Error::Other(format!(
+                "Invalid close volume {vol}: volume must be finite and > 0"
+            )));
+        }
+        return inner.order_close_with_deviation(
+            ticket,
+            magic.unwrap_or(0),
+            deviation.unwrap_or(20),
+            vol,
+        );
+    }
+    if let Some(dev) = deviation {
+        return inner.order_close_with_deviation(ticket, magic.unwrap_or(0), dev, 0.0);
+    }
+    match magic {
+        Some(m) => inner.order_close_with_magic(ticket, m),
+        None => inner.order_close(ticket),
+    }
+}
+
+fn query_positions_filtered(
+    inner: &Mt5Client,
+    magic: Option<u64>,
+    symbol: Option<&str>,
+    group: Option<&str>,
+    ticket: Option<u64>,
+) -> mt5_bridge::error::Result<Vec<mt5_bridge::types::Position>> {
+    let mut list = inner.positions_filtered(magic, symbol)?;
+    if let Some(t) = ticket {
+        list.retain(|p| p.ticket == t);
+    }
+    if let Some(mask) = group {
+        list.retain(|p| matches_group_mask(&p.symbol, mask));
+    }
+    Ok(list)
+}
+
+fn query_orders_filtered(
+    inner: &Mt5Client,
+    magic: Option<u64>,
+    symbol: Option<&str>,
+    group: Option<&str>,
+    ticket: Option<u64>,
+) -> mt5_bridge::error::Result<Vec<mt5_bridge::types::WorkingOrder>> {
+    let mut list = inner.pending_orders_filtered(magic, symbol)?;
+    if let Some(t) = ticket {
+        list.retain(|w| w.ticket == t);
+    }
+    if let Some(mask) = group {
+        list.retain(|w| matches_group_mask(&w.symbol, mask));
+    }
+    Ok(list)
+}
+
+fn query_symbols_filtered(
+    inner: &Mt5Client,
+    group: Option<&str>,
+) -> mt5_bridge::error::Result<Vec<SymbolInfo>> {
+    match group {
+        Some(mask) => inner.symbols_filtered(|s| matches_group_mask(&s.symbol, mask)),
+        None => inner.symbols(),
+    }
+}
+
+/// Match an MT5 comma-separated group mask such as `"*USD*,!*EUR*"`.
+fn matches_group_mask(value: &str, mask: &str) -> bool {
+    let mut has_positive = false;
+    let mut matched_positive = false;
+
+    for raw in mask.split(',') {
+        let pat = raw.trim();
+        if pat.is_empty() {
+            continue;
+        }
+        if let Some(neg) = pat.strip_prefix('!') {
+            if wildcard_match(neg.trim(), value) {
+                return false;
+            }
+        } else {
+            has_positive = true;
+            if wildcard_match(pat, value) {
+                matched_positive = true;
+            }
+        }
+    }
+
+    !has_positive || matched_positive
+}
+
+fn wildcard_match(pattern: &str, text: &str) -> bool {
+    let p: Vec<u8> = pattern.bytes().map(|b| b.to_ascii_uppercase()).collect();
+    let t: Vec<u8> = text.bytes().map(|b| b.to_ascii_uppercase()).collect();
+    let (mut pi, mut ti) = (0usize, 0usize);
+    let mut star_pi: Option<usize> = None;
+    let mut star_ti = 0usize;
+
+    while ti < t.len() {
+        if pi < p.len() && (p[pi] == b'?' || p[pi] == t[ti]) {
+            pi += 1;
+            ti += 1;
+        } else if pi < p.len() && p[pi] == b'*' {
+            star_pi = Some(pi);
+            star_ti = ti;
+            pi += 1;
+        } else if let Some(sp) = star_pi {
+            pi = sp + 1;
+            star_ti += 1;
+            ti = star_ti;
+        } else {
+            return false;
+        }
+    }
+
+    while pi < p.len() && p[pi] == b'*' {
+        pi += 1;
+    }
+    pi == p.len()
+}
+
+pub(crate) fn parse_level(mode: &str, price: f64) -> PyResult<Level> {
     match mode {
         "keep" => Ok(Level::Keep),
         "clear" => Ok(Level::Clear),
@@ -1699,6 +3069,26 @@ impl PyTerminalHandle {
         Ok(client_obj.getattr(name)?.unbind())
     }
 
+    fn __dir__(&self, py: Python<'_>) -> PyResult<Vec<String>> {
+        let mut names: Vec<String> = vec![
+            "id".to_string(),
+            "pipe_name".to_string(),
+            "connected_at_unix".to_string(),
+            "is_alive".to_string(),
+            "status".to_string(),
+            "client".to_string(),
+        ];
+        let client_dir = self.client().into_pyobject(py)?.dir()?;
+        for item in client_dir.iter() {
+            let s: String = item.extract()?;
+            if !s.starts_with("__") && !names.contains(&s) {
+                names.push(s);
+            }
+        }
+        names.sort();
+        Ok(names)
+    }
+
     fn __repr__(&self) -> String {
         format!(
             "TerminalHandle(id={:?}, pipe_name={:?}, alive={})",
@@ -1750,6 +3140,26 @@ impl PyAsyncTerminalHandle {
     fn __getattr__(&self, py: Python<'_>, name: &str) -> PyResult<Py<PyAny>> {
         let client_obj = self.async_client.clone().into_pyobject(py)?;
         Ok(client_obj.getattr(name)?.unbind())
+    }
+
+    fn __dir__(&self, py: Python<'_>) -> PyResult<Vec<String>> {
+        let mut names: Vec<String> = vec![
+            "id".to_string(),
+            "pipe_name".to_string(),
+            "connected_at_unix".to_string(),
+            "is_alive".to_string(),
+            "status".to_string(),
+            "client".to_string(),
+        ];
+        let client_dir = self.async_client.clone().into_pyobject(py)?.dir()?;
+        for item in client_dir.iter() {
+            let s: String = item.extract()?;
+            if !s.starts_with("__") && !names.contains(&s) {
+                names.push(s);
+            }
+        }
+        names.sort();
+        Ok(names)
     }
 
     fn __repr__(&self) -> String {
@@ -1937,12 +3347,18 @@ impl PyMt5Manager {
     async fn disconnect_async(&self, id: &str) -> PyResult<bool> {
         let inner = Arc::clone(&self.inner);
         let id = id.to_string();
-        run_on_runtime(&self.runtime, move || inner.disconnect(&id).map_err(to_py_err)).await
+        run_on_runtime(&self.runtime, move || {
+            inner.disconnect(&id).map_err(to_py_err)
+        })
+        .await
     }
 
     async fn disconnect_all_async(&self) -> PyResult<usize> {
         let inner = Arc::clone(&self.inner);
-        run_on_runtime(&self.runtime, move || inner.disconnect_all().map_err(to_py_err)).await
+        run_on_runtime(&self.runtime, move || {
+            inner.disconnect_all().map_err(to_py_err)
+        })
+        .await
     }
 }
 
@@ -1964,8 +3380,103 @@ impl PyMt5Manager {
     }
 }
 
+#[cfg(feature = "async")]
+fn build_fake_config(
+    balance: f64,
+    equity: f64,
+    currency: &str,
+    reject_retcode: Option<u32>,
+    disconnect_on_order_send: bool,
+    execute_before_disconnect: bool,
+) -> mt5_bridge::testing::FakeEaConfig {
+    mt5_bridge::testing::FakeEaConfig {
+        balance,
+        equity,
+        currency: currency.to_string(),
+        reject_retcode,
+        disconnect_on_order_send,
+        execute_before_disconnect,
+    }
+}
+
+#[cfg(feature = "async")]
+#[pyfunction]
+#[pyo3(signature = (
+    balance=10000.0,
+    equity=10000.0,
+    currency="USD",
+    reject_retcode=None,
+    disconnect_on_order_send=false,
+    execute_before_disconnect=false
+))]
+fn connect_fake(
+    py: Python<'_>,
+    balance: f64,
+    equity: f64,
+    currency: &str,
+    reject_retcode: Option<u32>,
+    disconnect_on_order_send: bool,
+    execute_before_disconnect: bool,
+) -> PyResult<Client> {
+    let cfg = build_fake_config(
+        balance,
+        equity,
+        currency,
+        reject_retcode,
+        disconnect_on_order_send,
+        execute_before_disconnect,
+    );
+    let client = py
+        .detach(|| mt5_bridge::testing::FakeEaServer::connect(cfg))
+        .map_err(to_py_err)?;
+    Ok(Client {
+        inner: Arc::new(client),
+    })
+}
+
+#[cfg(feature = "async")]
+#[pyfunction]
+#[pyo3(signature = (
+    balance=10000.0,
+    equity=10000.0,
+    currency="USD",
+    reject_retcode=None,
+    disconnect_on_order_send=false,
+    execute_before_disconnect=false
+))]
+fn connect_fake_async(
+    balance: f64,
+    equity: f64,
+    currency: &str,
+    reject_retcode: Option<u32>,
+    disconnect_on_order_send: bool,
+    execute_before_disconnect: bool,
+) -> PyResult<AsyncClient> {
+    let cfg = build_fake_config(
+        balance,
+        equity,
+        currency,
+        reject_retcode,
+        disconnect_on_order_send,
+        execute_before_disconnect,
+    );
+    AsyncClient::connect_blocking(move || {
+        mt5_bridge::testing::FakeEaServer::connect(cfg).map_err(to_py_err)
+    })
+}
+
 #[pymodule]
-fn mt5_bridge_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
+fn _mt5_bridge_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    constants::register(m)?;
+    errors::register(m)?;
+    order_manager::register(m)?;
+    #[cfg(feature = "async")]
+    {
+        let testing_mod = PyModule::new(m.py(), "testing")?;
+        testing_mod.add_function(wrap_pyfunction!(connect_fake, &testing_mod)?)?;
+        testing_mod.add_function(wrap_pyfunction!(connect_fake_async, &testing_mod)?)?;
+        m.add_submodule(&testing_mod)?;
+    }
     m.add_class::<Client>()?;
     #[cfg(feature = "async")]
     m.add_class::<AsyncClient>()?;
@@ -1981,6 +3492,9 @@ fn mt5_bridge_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PySymbolInfo>()?;
     m.add_class::<PyTick>()?;
     m.add_class::<PyBar>()?;
+    m.add_class::<PyRate>()?;
+    m.add_class::<PyCancelToken>()?;
+    m.add_class::<PyHistoryResult>()?;
     m.add_class::<PyEvent>()?;
     m.add_class::<PyPingResult>()?;
     m.add_class::<PyBridgeStats>()?;
@@ -1989,6 +3503,7 @@ fn mt5_bridge_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyWorkingOrder>()?;
     m.add_class::<PyDeal>()?;
     m.add_class::<PyCalendarEvent>()?;
+    streaming::register(m)?;
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     Ok(())
 }

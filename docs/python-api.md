@@ -86,26 +86,35 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 
 | Method | Description |
 | :--- | :--- |
-| `Client()` | Connect with empty secret (convenience) |
-| `Client.connect_with_secret(secret: str)` | Class method — connect with pipe secret token |
-| `Client.connect(login, password, server)` | Class method — connect with login/password/server |
-| `Client.connect_with_pipe(pipe_name, secret=None, login=0, password="", server="")` | Class method — connect directly to a named pipe |
+| `Client()` | Connect with empty secret (requires `InpRequireSecret = false` on the EA; default EA has `InpRequireSecret = true`) |
+| `Client.connect_with_secret(secret: str)` | Class method — connect with pipe secret token (recommended) |
+| `Client.connect(login, password, server)` | Class method — connect with terminal cross-checks; `password` is the pipe secret (`InpPipeSecret`), and non-zero `login` / non-empty `server` must match the account/server already attached to the terminal |
+| `Client.connect_with_pipe(pipe_name, secret=None, login=0, password="", server="")` | Class method — connect directly to a named pipe (`secret` takes precedence over `password`; both are pipe secrets) |
 | `client.is_alive()` | Returns `True` if the transport pipe is connected |
 | `client.pipe_name()` | Returns the active named pipe name (or `None`) |
 | `client.shutdown()` | Gracefully disconnect |
+
+> **Pipe authentication, not broker login:** The Expert Advisor attaches to an already logged-in MT5 terminal. Never pass your live broker account password to `connect` or `connect_with_pipe`; pass the shared `InpPipeSecret` token instead, or use `connect_with_secret(secret)`. Setting `login`/`server` only validates that the client is talking to the expected terminal account and broker.
 
 ### Market Data
 
 | Method | Returns | Description |
 | :--- | :--- | :--- |
 | `client.ping()` | `PyPingResult` | Server time, protocol, RTT |
-| `client.stats()` | `PyBridgeStats` | Bridge uptime, requests, drops, latency |
+| `client.stats()` | `PyBridgeStats` | Bridge uptime, requests, drops, latency (percentiles populated by the `metrics` feature) |
 | `client.account_info()` | `PyAccountInfo` | Balance, equity, margin |
 | `client.symbol_info(symbol)` | `PySymbolInfo` | Contract specs |
 | `client.symbol_tick(symbol)` | `PyTick` | Latest quote |
 | `client.symbols_total()` | `int` | Total symbols |
 | `client.symbols_page(page, page_size)` | `list[PySymbolInfo]` | Paged symbol list |
+| `client.symbols(group=None)` | `list[PySymbolInfo]` | Full symbol list, optionally filtered by a group glob mask (e.g. `"*USD*,!*EUR*"`) |
+| `client.symbols_get(group=None)` | `list[PySymbolInfo]` | Official-MT5-compatible alias for `symbols(group=...)` |
 | `client.copy_bars(symbol, timeframe, from, to)` | `list[PyBar]` | OHLCV bars (M1–D1, etc.) |
+| `client.copy_rates_range(symbol, timeframe, from, to)` | `list[Rate]` | Raw MT5 rates with `spread` and `real_volume` (alias `copy_rates`) |
+| `client.copy_bars_np(symbol, timeframe, from, to)` | `Any` | Bars as a 48-byte NumPy structured array, or dict of typed `array.array` columns if NumPy is unavailable |
+| `client.copy_rates_np(symbol, timeframe, from, to)` | `Any` | Raw rates as a 60-byte NumPy structured array, or dict of typed `array.array` columns if NumPy is unavailable |
+| `client.copy_rates_chunked_np(symbol, timeframe, start, end, chunk_bars=2000)` | `Any` | Chunked raw rates in the same NumPy/columnar format |
+| `client.copy_rates_chunked_detailed(symbol, timeframe, start, end, chunk_bars=2000)` | `HistoryResult` | Chunked raw rates with completeness state, `.to_numpy()`, and `.to_columns()` |
 
 ### Account & History
 
@@ -146,6 +155,8 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 | `client.order_modify(ticket, sl_mode, sl, tp_mode, tp)` | `PyTradeResult` | Modify SL/TP (modes: keep, clear, set) |
 | `client.order_modify_with_magic(ticket, magic, sl_level, tp_level)` | `PyTradeResult` | Modify with magic check (keep, clear, set:<price>) |
 
+MT5 order comments are limited to 31 bytes. Comments longer than the limit are truncated at a UTF-8 character boundary.
+
 > Bridge safety policy: `order_send` requires `sl > 0` (a stop loss is mandatory). Orders without SL are rejected with "a stop loss is required for every order".
 
 ---
@@ -158,8 +169,9 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 
 | Method | Description |
 | :--- | :--- |
-| `AsyncClient()` | Connect with empty secret |
-| `AsyncClient.connect_with_secret(secret)` | Class method — connect with pipe secret |
+| `AsyncClient()` | Connect with empty secret (requires `InpRequireSecret = false` on the EA; default EA has `InpRequireSecret = true`) |
+| `AsyncClient.connect_with_secret(secret)` | Class method — connect with pipe secret token (recommended) |
+| `AsyncClient.connect(login, password, server)` | Class method — connect using the pipe secret in `password` and optional terminal cross-checks in `login`/`server` |
 | `await client.shutdown()` | Disconnect |
 
 ### Async Market Data & Trading
@@ -171,10 +183,23 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 | `await client.account_info()` | `PyAccountInfo` | Account info |
 | `await client.symbol_info(symbol)` | `PySymbolInfo` | Contract specs |
 | `await client.symbol_tick(symbol)` | `PyTick` | Latest quote |
+| `await client.symbols(group=None)` | `list[PySymbolInfo]` | Full symbol list with optional group glob mask |
+| `await client.symbols_get(group=None)` | `list[PySymbolInfo]` | Alias for `symbols(group=...)` |
 | `await client.copy_bars(symbol, timeframe, from, to)` | `list[PyBar]` | OHLCV bars |
+| `await client.copy_rates_range(symbol, timeframe, from, to)` | `list[Rate]` | Raw rates with `spread` and `real_volume` (alias `copy_rates`) |
+| `await client.copy_bars_np(symbol, timeframe, from, to)` | `Any` | Bars as a 48-byte NumPy structured array or dict of typed `array.array` columns |
+| `await client.copy_rates_np(symbol, timeframe, from, to)` | `Any` | Raw rates as a 60-byte NumPy structured array or dict of typed `array.array` columns |
+| `await client.copy_rates_chunked_np(symbol, timeframe, start, end, chunk_bars=2000)` | `Any` | Chunked raw rates in the same NumPy/columnar format |
+| `await client.copy_rates_chunked_detailed(symbol, timeframe, start, end, chunk_bars=2000)` | `HistoryResult` | Chunked raw rates with completeness state, `.to_numpy()`, and `.to_columns()` |
 | `await client.order_send(...)` | `PyTradeResult` | Place order (same params as sync) |
 | `await client.order_close(ticket)` | `PyTradeResult` | Close position |
 | `await client.order_modify(ticket, sl_mode, sl, tp_mode, tp)` | `PyTradeResult` | Modify SL/TP |
+
+### NumPy & namedtuple outputs
+
+- `copy_bars_np`, `copy_rates_np`, and `copy_rates_chunked_np` return writable NumPy structured arrays when `numpy` is installed. Bars use six fields in 48 bytes; rates use eight fields in 60 bytes (`time`, `open`, `high`, `low`, `close`, `tick_volume`, `spread`, `real_volume`).
+- If `numpy` is unavailable, these methods and `HistoryResult.to_numpy()` return a dict mapping field names to native typed `array.array` columns. Bars use `q` for `time` and `d` for prices/volume; rates use `q` for timestamps/volumes, `d` for prices, and `i` for `spread`. `HistoryResult.to_columns()` always returns this columnar dict, regardless of NumPy availability.
+- `PyTick`, `PyBar`, `Rate`, and `TickEvent` expose `.as_namedtuple()` for per-record namedtuple compatibility.
 
 ### Event System
 
@@ -273,25 +298,25 @@ def trade_both_sync():
 
 ---
 
-## Full Test Suite
+## Test Suites
 
-A comprehensive Python test suite (111 tests) is committed at:
+Offline smoke and fake-pipe tests (no live MT5 terminal required, run in CI):
+- `crates/mt5-bridge-py/tests/test_import.py` (8 tests: exports, exceptions, retcodes, `OrderManager`, `.pyi` stubs)
+- `crates/mt5-bridge-py/tests/test_fake_pipe.py` (13 tests: market data, filters, chunked history, NumPy/namedtuple/typed-column output, `OrderManager`, streaming, `AsyncClient`, latency metrics)
 
-```text
-crates/mt5-bridge-py/tests/test_all_features.py
-```
-
-It exercises every exposed Python API against a live MT5 terminal under Wine Python 3.11+:
+Live-terminal integration suites (run against a running MT5 terminal under Windows or Wine Python 3.11+):
+- `crates/mt5-bridge-py/tests/test_all_features.py` (9 integration test functions)
+- `crates/mt5-bridge-py/tests/test_async_only.py` (6 async integration test functions)
 
 | Category | Tests |
 | :--- | :--- |
-| Data classes | Constructors, methods (spread, mid, profit, margin_level, typical_price, range, is_bullish, is_success, description), __repr__ |
+| Data classes | Constructors, methods (spread, mid, profit, margin_level, typical_price, range, is_bullish, is_success, description, as_namedtuple), __repr__ |
 | Sync Client — connection | connect_with_secret, shutdown, re-connect |
-| Sync Client — market data | ping, stats, account_info, symbols_total, symbols_page, symbol_info, symbol_tick, copy_bars (M1/M5/H1/D1) |
+| Sync Client — market data | ping, stats, account_info, symbols_total, symbols_page, symbol_info, symbol_tick, copy_bars, copy_bars_np, copy_rates_np, copy_rates_chunked_np (NumPy and columnar fallback) |
 | Sync Client — account & history | positions, pending_orders, deals, calendar_events, calendar_countries |
 | Sync Client — subscriptions | symbol_select, subscribe/unsubscribe ticks/trade/book/bars |
 | Sync Client — trading | order_send with valid SL/TP (retcode 10009), order_send without SL (rejected), order_close, order_modify |
-| Async Client | ping, stats, account_info, symbol_info, symbol_tick, copy_bars, order_send without SL rejected, shutdown |
+| Async Client | ping, stats, account_info, symbol_info, symbol_tick, copy_bars, copy_bars_np, copy_rates_np, copy_rates_chunked_np, order_send without SL rejected, shutdown |
 | Event System | register_event_callback, poll_event, events_dropped_total, get_orphan_count, async for event in client.events(): |
 
 Run under Wine:
@@ -300,10 +325,11 @@ Run under Wine:
 # Sync + multi-terminal + async tests
 MT5_PIPE_SECRET=test wine python.exe crates/mt5-bridge-py/tests/test_all_features.py
 
-# Async-only test suite (70 tests)
+# Async-only test suite
 MT5_PIPE_SECRET=test wine python.exe crates/mt5-bridge-py/tests/test_async_only.py
 ```
 
+- [MetaTrader5 Migration Guide](metatrader5-migration.md) — migrating from the official `MetaTrader5` package
 - [Getting Started](getting-started.md) — installation, EA setup, Wine setup
 - [Benchmarks](benchmarks.md) — Python streaming performance stats
 - [Protocol Specification](protocol.md) — binary wire protocol used by the Python bindings

@@ -6,6 +6,7 @@ use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyBytes, PyDict, PyList};
 
+use crate::streaming::PyTickEvent;
 use crate::{PyBar, PyRate, PyTick};
 
 static BARS_COLUMNS_CLS: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
@@ -100,6 +101,79 @@ impl RateView for PyRate {
     }
     fn real_volume(&self) -> i64 {
         self.real_volume
+    }
+}
+
+/// Common field accessor for `PyTick` and `PyTickEvent`.
+pub trait TickView {
+    fn symbol(&self) -> &str;
+    fn time_msc(&self) -> i64;
+    fn time(&self) -> i64;
+    fn bid(&self) -> f64;
+    fn ask(&self) -> f64;
+    fn last(&self) -> f64;
+    fn volume(&self) -> u64;
+    fn flags(&self) -> u32;
+    fn event_seq(&self) -> u64;
+}
+
+impl TickView for PyTick {
+    fn symbol(&self) -> &str {
+        &self.symbol
+    }
+    fn time_msc(&self) -> i64 {
+        self.time_msc
+    }
+    fn time(&self) -> i64 {
+        self.time
+    }
+    fn bid(&self) -> f64 {
+        self.bid
+    }
+    fn ask(&self) -> f64 {
+        self.ask
+    }
+    fn last(&self) -> f64 {
+        self.last
+    }
+    fn volume(&self) -> u64 {
+        self.volume
+    }
+    fn flags(&self) -> u32 {
+        self.flags
+    }
+    fn event_seq(&self) -> u64 {
+        self.event_seq
+    }
+}
+
+impl TickView for PyTickEvent {
+    fn symbol(&self) -> &str {
+        &self.symbol
+    }
+    fn time_msc(&self) -> i64 {
+        self.time_msc
+    }
+    fn time(&self) -> i64 {
+        self.time
+    }
+    fn bid(&self) -> f64 {
+        self.bid
+    }
+    fn ask(&self) -> f64 {
+        self.ask
+    }
+    fn last(&self) -> f64 {
+        self.last
+    }
+    fn volume(&self) -> u64 {
+        self.volume
+    }
+    fn flags(&self) -> u32 {
+        self.flags
+    }
+    fn event_seq(&self) -> u64 {
+        self.event_seq
     }
 }
 
@@ -256,19 +330,19 @@ pub fn rate_to_namedtuple(py: Python<'_>, rate: &PyRate) -> PyResult<Py<PyAny>> 
     Ok(obj.unbind())
 }
 
-/// Convert a `PyTick` to a `TickTuple` namedtuple.
-pub fn tick_to_namedtuple(py: Python<'_>, tick: &PyTick) -> PyResult<Py<PyAny>> {
+/// Convert a `PyTick` or `PyTickEvent` to a `TickTuple` namedtuple.
+pub fn tick_to_namedtuple<T: TickView>(py: Python<'_>, tick: &T) -> PyResult<Py<PyAny>> {
     let cls = namedtuple_class(py, &TICK_TUPLE_CLS, "TickTuple", &TICK_FIELDS)?;
     let obj = cls.call1((
-        tick.symbol.as_str(),
-        tick.time_msc,
-        tick.time,
-        tick.bid,
-        tick.ask,
-        tick.last,
-        tick.volume,
-        tick.flags,
-        tick.event_seq,
+        tick.symbol(),
+        tick.time_msc(),
+        tick.time(),
+        tick.bid(),
+        tick.ask(),
+        tick.last(),
+        tick.volume(),
+        tick.flags(),
+        tick.event_seq(),
     ))?;
     Ok(obj.unbind())
 }

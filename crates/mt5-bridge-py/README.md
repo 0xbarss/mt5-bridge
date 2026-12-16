@@ -81,7 +81,7 @@ MetaQuotes provides an official Python integration (`MetaTrader5`), but:
 | Domain | Capability |
 |--------|------------|
 | **Connection** | Sync `Client`, async `AsyncClient`, multi-terminal `Mt5Manager`; secret-token or login/password/server auth |
-| **Market Data** | `account_info`, `symbol_info`, `symbol_tick`, `copy_bars`, `ping`, `stats`, symbol page/total |
+| **Market Data** | `account_info`, `symbol_info`, `symbol_tick`, `copy_bars`, `copy_bars_np`, `copy_rates_np`, `ping`, `stats`, symbol page/total |
 | **History & Calendar** | `positions`, `pending_orders`, `deals`, `calendar_events`, `calendar_countries` |
 | **Trading** | `order_send` (market/pending), `order_close`, `order_close_with_magic`, `order_modify`, `order_modify_with_magic` |
 | **Subscriptions** | `subscribe_ticks`, `subscribe_trade`, `subscribe_book`, `subscribe_bars` and unsubscribe counterparts |
@@ -213,10 +213,14 @@ acct = client.account_info()            # PyAccountInfo
 info = client.symbol_info("EURUSD")     # PySymbolInfo
 tick = client.symbol_tick("EURUSD")     # PyTick
 bars = client.copy_bars("EURUSD", "M15", from_ts, to_ts)  # list[PyBar]
+bars_np = client.copy_bars_np("EURUSD", "M15", from_ts, to_ts)  # NumPy array or BarsColumns
+rates_np = client.copy_rates_np("EURUSD", "M15", from_ts, to_ts)  # NumPy array or RatesColumns
 total = client.symbols_total()          # int
 page = client.symbols_page(0, 100)      # list[PySymbolInfo]
 symbols = client.symbols(group="*USD*,!*EUR*")  # list[PySymbolInfo]
 ```
+
+NumPy structured arrays are optional: `copy_bars_np` returns packed 48-byte bar records, while `copy_rates_np` / `copy_rates_chunked_np` return packed 60-byte rate records. If `numpy` is unavailable, these methods fall back to `BarsColumns` / `RatesColumns` namedtuples of Python lists; `HistoryResult.to_numpy()` behaves the same way, and `HistoryResult.to_columns()` always returns the columnar namedtuple. `PyTick`, `PyBar`, `Rate`, and `TickEvent` also provide `.as_namedtuple()`.
 
 **History & calendar**
 
@@ -459,6 +463,10 @@ All data classes are constructible directly and also returned by the client.
 | `client.symbols_get(group=None)` | list[PySymbolInfo] | Alias for `symbols(group=...)` |
 | `client.copy_bars(symbol, timeframe, from, to)` | list[PyBar] | OHLCV bars |
 | `client.copy_rates_range(symbol, timeframe, from, to)` | list[Rate] | Raw rates with `spread` and `real_volume` (alias `copy_rates`) |
+| `client.copy_bars_np(symbol, timeframe, from, to)` | Any | 48-byte NumPy structured array (`BarsColumns` fallback) |
+| `client.copy_rates_np(symbol, timeframe, from, to)` | Any | 60-byte NumPy structured array (`RatesColumns` fallback) |
+| `client.copy_rates_chunked_np(symbol, timeframe, start, end, chunk_bars=2000)` | Any | Chunked rates in the same NumPy/columnar format |
+| `client.copy_rates_chunked_detailed(symbol, timeframe, start, end, chunk_bars=2000)` | HistoryResult | Chunked rates with `.to_numpy()` / `.to_columns()` |
 | `client.positions()` | list[PyPosition] | Open positions |
 | `client.pending_orders()` | list[PyWorkingOrder] | Working pending orders |
 | `client.deals(from, to)` | list[PyDeal] | Deal history in time range |
@@ -492,6 +500,10 @@ All data classes are constructible directly and also returned by the client.
 | `await client.symbols_get(group=None)` | list[PySymbolInfo] | Alias for `symbols(group=...)` |
 | `await client.copy_bars(symbol, timeframe, from, to)` | list[PyBar] | OHLCV bars |
 | `await client.copy_rates_range(symbol, timeframe, from, to)` | list[Rate] | Raw rates with `spread` and `real_volume` (alias `copy_rates`) |
+| `await client.copy_bars_np(symbol, timeframe, from, to)` | Any | 48-byte NumPy structured array (`BarsColumns` fallback) |
+| `await client.copy_rates_np(symbol, timeframe, from, to)` | Any | 60-byte NumPy structured array (`RatesColumns` fallback) |
+| `await client.copy_rates_chunked_np(symbol, timeframe, start, end, chunk_bars=2000)` | Any | Chunked rates in the same NumPy/columnar format |
+| `await client.copy_rates_chunked_detailed(symbol, timeframe, start, end, chunk_bars=2000)` | HistoryResult | Chunked rates with `.to_numpy()` / `.to_columns()` |
 | `await client.ping()` | `PyPingResult` | Server time, RTT |
 | `await client.stats()` | `PyBridgeStats` | Bridge stats |
 | `await client.order_send(...)` | `PyTradeResult` | Place order (same params as sync) |

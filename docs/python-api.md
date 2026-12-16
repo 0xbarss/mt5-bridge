@@ -109,6 +109,10 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 | `client.symbols_get(group=None)` | `list[PySymbolInfo]` | Official-MT5-compatible alias for `symbols(group=...)` |
 | `client.copy_bars(symbol, timeframe, from, to)` | `list[PyBar]` | OHLCV bars (M1–D1, etc.) |
 | `client.copy_rates_range(symbol, timeframe, from, to)` | `list[Rate]` | Raw MT5 rates with `spread` and `real_volume` (alias `copy_rates`) |
+| `client.copy_bars_np(symbol, timeframe, from, to)` | `Any` | Bars as a 48-byte NumPy structured array, or `BarsColumns` namedtuple if NumPy is unavailable |
+| `client.copy_rates_np(symbol, timeframe, from, to)` | `Any` | Raw rates as a 60-byte NumPy structured array, or `RatesColumns` namedtuple if NumPy is unavailable |
+| `client.copy_rates_chunked_np(symbol, timeframe, start, end, chunk_bars=2000)` | `Any` | Chunked raw rates in the same NumPy/columnar format |
+| `client.copy_rates_chunked_detailed(symbol, timeframe, start, end, chunk_bars=2000)` | `HistoryResult` | Chunked raw rates with completeness state, `.to_numpy()`, and `.to_columns()` |
 
 ### Account & History
 
@@ -178,9 +182,19 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 | `await client.symbols_get(group=None)` | `list[PySymbolInfo]` | Alias for `symbols(group=...)` |
 | `await client.copy_bars(symbol, timeframe, from, to)` | `list[PyBar]` | OHLCV bars |
 | `await client.copy_rates_range(symbol, timeframe, from, to)` | `list[Rate]` | Raw rates with `spread` and `real_volume` (alias `copy_rates`) |
+| `await client.copy_bars_np(symbol, timeframe, from, to)` | `Any` | Bars as a 48-byte NumPy structured array or `BarsColumns` fallback |
+| `await client.copy_rates_np(symbol, timeframe, from, to)` | `Any` | Raw rates as a 60-byte NumPy structured array or `RatesColumns` fallback |
+| `await client.copy_rates_chunked_np(symbol, timeframe, start, end, chunk_bars=2000)` | `Any` | Chunked raw rates in the same NumPy/columnar format |
+| `await client.copy_rates_chunked_detailed(symbol, timeframe, start, end, chunk_bars=2000)` | `HistoryResult` | Chunked raw rates with completeness state, `.to_numpy()`, and `.to_columns()` |
 | `await client.order_send(...)` | `PyTradeResult` | Place order (same params as sync) |
 | `await client.order_close(ticket)` | `PyTradeResult` | Close position |
 | `await client.order_modify(ticket, sl_mode, sl, tp_mode, tp)` | `PyTradeResult` | Modify SL/TP |
+
+### NumPy & namedtuple outputs
+
+- `copy_bars_np`, `copy_rates_np`, and `copy_rates_chunked_np` return writable NumPy structured arrays when `numpy` is installed. Bars use six fields in 48 bytes; rates use eight fields in 60 bytes (`time`, `open`, `high`, `low`, `close`, `tick_volume`, `spread`, `real_volume`).
+- If `numpy` is unavailable, the same methods fall back to `BarsColumns` / `RatesColumns` namedtuples of Python lists. `HistoryResult.to_numpy()` uses the same behavior, while `HistoryResult.to_columns()` always returns `RatesColumns`.
+- `PyTick`, `PyBar`, `Rate`, and `TickEvent` expose `.as_namedtuple()` for per-record namedtuple compatibility.
 
 ### Event System
 
@@ -291,13 +305,13 @@ Live-terminal integration suites (run against a running MT5 terminal under Windo
 
 | Category | Tests |
 | :--- | :--- |
-| Data classes | Constructors, methods (spread, mid, profit, margin_level, typical_price, range, is_bullish, is_success, description), __repr__ |
+| Data classes | Constructors, methods (spread, mid, profit, margin_level, typical_price, range, is_bullish, is_success, description, as_namedtuple), __repr__ |
 | Sync Client — connection | connect_with_secret, shutdown, re-connect |
-| Sync Client — market data | ping, stats, account_info, symbols_total, symbols_page, symbol_info, symbol_tick, copy_bars (M1/M5/H1/D1) |
+| Sync Client — market data | ping, stats, account_info, symbols_total, symbols_page, symbol_info, symbol_tick, copy_bars, copy_bars_np, copy_rates_np, copy_rates_chunked_np (NumPy and columnar fallback) |
 | Sync Client — account & history | positions, pending_orders, deals, calendar_events, calendar_countries |
 | Sync Client — subscriptions | symbol_select, subscribe/unsubscribe ticks/trade/book/bars |
 | Sync Client — trading | order_send with valid SL/TP (retcode 10009), order_send without SL (rejected), order_close, order_modify |
-| Async Client | ping, stats, account_info, symbol_info, symbol_tick, copy_bars, order_send without SL rejected, shutdown |
+| Async Client | ping, stats, account_info, symbol_info, symbol_tick, copy_bars, copy_bars_np, copy_rates_np, copy_rates_chunked_np, order_send without SL rejected, shutdown |
 | Event System | register_event_callback, poll_event, events_dropped_total, get_orphan_count, async for event in client.events(): |
 
 Run under Wine:

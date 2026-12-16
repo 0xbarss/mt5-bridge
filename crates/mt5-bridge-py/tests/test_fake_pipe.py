@@ -512,21 +512,8 @@ def test_fake_pipe_numpy_and_namedtuples():
     import sys
     import numpy as np
 
-    client = testing.connect_fake()
-    bars = client.copy_bars("EURUSD", "H1", 1_700_000_000, 1_700_010_000)
-    bars_np = client.copy_bars_np("EURUSD", mb.Timeframe.H1, 1_700_000_000, 1_700_010_000)
-    assert isinstance(bars_np, np.ndarray)
-    assert bars_np.dtype.names == ("time", "open", "high", "low", "close", "volume")
-    assert bars_np.dtype.itemsize == 48
-    assert bars_np.flags.writeable is True
-    assert len(bars_np) == len(bars) >= 1
-    assert int(bars_np["time"][0]) == bars[0].time
-    assert float(bars_np["close"][0]) == bars[0].close
-
-    rates = client.copy_rates("EURUSD", "M5", 1_700_000_000, 1_700_010_000)
-    rates_np = client.copy_rates_np("EURUSD", mb.TIMEFRAME_M5, 1_700_000_000, 1_700_010_000)
-    assert isinstance(rates_np, np.ndarray)
-    assert rates_np.dtype.names == (
+    bar_fields = ("time", "open", "high", "low", "close", "volume")
+    rate_fields = (
         "time",
         "open",
         "high",
@@ -536,48 +523,175 @@ def test_fake_pipe_numpy_and_namedtuples():
         "spread",
         "real_volume",
     )
+    tick_fields = (
+        "symbol",
+        "time_msc",
+        "time",
+        "bid",
+        "ask",
+        "last",
+        "volume",
+        "flags",
+        "event_seq",
+    )
+
+    client = testing.connect_fake()
+    bars = client.copy_bars("EURUSD", "H1", 1_700_000_000, 1_700_010_000)
+    bars_np = client.copy_bars_np("EURUSD", mb.Timeframe.H1, 1_700_000_000, 1_700_010_000)
+    assert isinstance(bars_np, np.ndarray)
+    assert bars_np.dtype.names == bar_fields
+    assert bars_np.dtype.itemsize == 48
+    assert bars_np.dtype.fields["time"][1] == 0
+    assert bars_np.dtype.fields["volume"][1] == 40
+    assert bars_np.flags.writeable is True
+    assert len(bars_np) == len(bars) >= 1
+    for row, bar in zip(bars_np, bars):
+        assert int(row["time"]) == bar.time
+        for field in ("open", "high", "low", "close", "volume"):
+            assert float(row[field]) == getattr(bar, field)
+
+    rates = client.copy_rates("EURUSD", "M5", 1_700_000_000, 1_700_010_000)
+    rates_np = client.copy_rates_np("EURUSD", mb.TIMEFRAME_M5, 1_700_000_000, 1_700_010_000)
+    assert isinstance(rates_np, np.ndarray)
+    assert rates_np.dtype.names == rate_fields
     assert rates_np.dtype.itemsize == 60
+    for field, offset in {
+        "time": 0,
+        "open": 8,
+        "high": 16,
+        "low": 24,
+        "close": 32,
+        "tick_volume": 40,
+        "spread": 48,
+        "real_volume": 52,
+    }.items():
+        assert rates_np.dtype.fields[field][1] == offset
     assert len(rates_np) == len(rates) >= 1
-    assert int(rates_np["tick_volume"][0]) == rates[0].tick_volume
-    assert int(rates_np["spread"][0]) == rates[0].spread
+    for row, rate in zip(rates_np, rates):
+        assert int(row["time"]) == rate.time
+        for field in ("open", "high", "low", "close"):
+            assert float(row[field]) == getattr(rate, field)
+        assert int(row["tick_volume"]) == rate.tick_volume
+        assert int(row["spread"]) == rate.spread
+        assert int(row["real_volume"]) == rate.real_volume
 
     chunked_np = client.copy_rates_chunked_np("EURUSD", "M5", 1_700_000_000, 1_700_010_000, chunk_bars=100)
     assert isinstance(chunked_np, np.ndarray)
+    assert chunked_np.dtype == rates_np.dtype
     assert len(chunked_np) == len(rates)
+    assert np.array_equal(chunked_np, rates_np)
 
     detailed = client.copy_rates_chunked_detailed("EURUSD", "M5", 1_700_000_000, 1_700_010_000)
-    assert len(detailed.to_numpy()) == len(detailed.rates)
+    detailed_np = detailed.to_numpy()
+    assert isinstance(detailed_np, np.ndarray)
+    assert detailed_np.dtype == rates_np.dtype
+    assert np.array_equal(detailed_np, rates_np)
     cols = detailed.to_columns()
-    assert cols._fields == ("time", "open", "high", "low", "close", "tick_volume", "spread", "real_volume")
+    assert cols._fields == rate_fields
     assert len(cols.time) == len(detailed.rates)
-    assert cols.close[0] == detailed.rates[0].close
+    for field in rate_fields:
+        assert list(getattr(cols, field)) == [getattr(r, field) for r in detailed.rates]
 
     # Per-record namedtuple conversions.
-    bar_nt = bars[0].as_namedtuple()
-    assert bar_nt._fields == ("time", "open", "high", "low", "close", "volume")
-    assert bar_nt.close == bars[0].close
+    bar = bars[0]
+    bar_nt = bar.as_namedtuple()
+    assert bar_nt._fields == bar_fields
+    assert tuple(bar_nt) == (
+        bar.time,
+        bar.open,
+        bar.high,
+        bar.low,
+        bar.close,
+        bar.volume,
+    )
 
-    rate_nt = rates[0].as_namedtuple()
-    assert rate_nt._fields == ("time", "open", "high", "low", "close", "tick_volume", "spread", "real_volume")
-    assert rate_nt.tick_volume == rates[0].tick_volume
+    rate = rates[0]
+    rate_nt = rate.as_namedtuple()
+    assert rate_nt._fields == rate_fields
+    assert tuple(rate_nt) == (
+        rate.time,
+        rate.open,
+        rate.high,
+        rate.low,
+        rate.close,
+        rate.tick_volume,
+        rate.spread,
+        rate.real_volume,
+    )
 
     tick = client.symbol_tick("EURUSD")
     tick_nt = tick.as_namedtuple()
-    assert tick_nt.symbol == tick.symbol and tick_nt.bid == tick.bid
+    assert tick_nt._fields == tick_fields
+    assert tuple(tick_nt) == (
+        tick.symbol,
+        tick.time_msc,
+        tick.time,
+        tick.bid,
+        tick.ask,
+        tick.last,
+        tick.volume,
+        tick.flags,
+        tick.event_seq,
+    )
+
+    tick_event = mb.TickEvent(
+        symbol="EURUSD",
+        time_msc=1_700_000_000_123,
+        time=1_700_000_000,
+        bid=1.08,
+        ask=1.0802,
+        last=1.0801,
+        volume=7,
+        flags=2,
+        event_seq=9,
+    )
+    tick_event_nt = tick_event.as_namedtuple()
+    assert tick_event_nt._fields == tick_fields
+    assert tuple(tick_event_nt) == (
+        "EURUSD",
+        1_700_000_000_123,
+        1_700_000_000,
+        1.08,
+        1.0802,
+        1.0801,
+        7,
+        2,
+        9,
+    )
 
     # Verify fallback to columnar namedtuples when numpy cannot be imported.
     saved_numpy = sys.modules.get("numpy")
     sys.modules["numpy"] = None
     try:
         bars_fb = client.copy_bars_np("EURUSD", "H1", 1_700_000_000, 1_700_010_000)
-        assert not isinstance(bars_fb, np.ndarray)
-        assert bars_fb._fields == ("time", "open", "high", "low", "close", "volume")
-        assert len(bars_fb.time) == len(bars)
-        assert bars_fb.close[0] == bars[0].close
+        assert bars_fb._fields == bar_fields
+        assert list(bars_fb.time) == [b.time for b in bars]
+        assert list(bars_fb.close) == [b.close for b in bars]
 
         rates_fb = client.copy_rates_np("EURUSD", "M5", 1_700_000_000, 1_700_010_000)
-        assert rates_fb._fields == ("time", "open", "high", "low", "close", "tick_volume", "spread", "real_volume")
-        assert len(rates_fb.tick_volume) == len(rates)
+        assert rates_fb._fields == rate_fields
+        assert list(rates_fb.tick_volume) == [r.tick_volume for r in rates]
+        assert list(rates_fb.spread) == [r.spread for r in rates]
+
+        chunked_fb = client.copy_rates_chunked_np(
+            "EURUSD", "M5", 1_700_000_000, 1_700_010_000, chunk_bars=100
+        )
+        assert chunked_fb._fields == rate_fields
+        assert len(chunked_fb.time) == len(rates)
+        assert list(chunked_fb.real_volume) == [r.real_volume for r in rates]
+
+        detailed_fb = detailed.to_numpy()
+        assert detailed_fb._fields == rate_fields
+        assert list(detailed_fb.close) == [r.close for r in detailed.rates]
+
+        cols_fallback = detailed.to_columns()
+        assert cols_fallback._fields == rate_fields
+        assert list(cols_fallback.time) == [r.time for r in detailed.rates]
+
+        assert bars[0].as_namedtuple()._fields == bar_fields
+        assert rates[0].as_namedtuple()._fields == rate_fields
+        assert tick.as_namedtuple()._fields == tick_fields
+        assert tick_event.as_namedtuple()._fields == tick_fields
     finally:
         if saved_numpy is not None:
             sys.modules["numpy"] = saved_numpy
@@ -588,12 +702,62 @@ def test_fake_pipe_numpy_and_namedtuples():
 
     async def run_async():
         aclient = testing.connect_fake_async()
+        abars = await aclient.copy_bars("EURUSD", mb.Timeframe.H1, 1_700_000_000, 1_700_010_000)
         abars_np = await aclient.copy_bars_np("EURUSD", mb.Timeframe.H1, 1_700_000_000, 1_700_010_000)
-        assert isinstance(abars_np, np.ndarray) and len(abars_np) >= 1
+        assert isinstance(abars_np, np.ndarray)
+        assert abars_np.dtype.names == bar_fields
+        assert np.array_equal(abars_np, bars_np)
+
+        arates = await aclient.copy_rates("EURUSD", mb.Timeframe.M5, 1_700_000_000, 1_700_010_000)
         arates_np = await aclient.copy_rates_np("EURUSD", mb.Timeframe.M5, 1_700_000_000, 1_700_010_000)
-        assert isinstance(arates_np, np.ndarray) and len(arates_np) >= 1
-        achunked_np = await aclient.copy_rates_chunked_np("EURUSD", "M5", 1_700_000_000, 1_700_010_000)
-        assert isinstance(achunked_np, np.ndarray) and len(achunked_np) == len(arates_np)
+        assert isinstance(arates_np, np.ndarray)
+        assert arates_np.dtype.names == rate_fields
+        assert len(arates_np) == len(arates)
+        assert np.array_equal(arates_np, rates_np)
+
+        achunked_np = await aclient.copy_rates_chunked_np(
+            "EURUSD", "M5", 1_700_000_000, 1_700_010_000
+        )
+        assert isinstance(achunked_np, np.ndarray)
+        assert np.array_equal(achunked_np, arates_np)
+
+        adetailed = await aclient.copy_rates_chunked_detailed(
+            "EURUSD", "M5", 1_700_000_000, 1_700_010_000
+        )
+        adetailed_np = adetailed.to_numpy()
+        assert isinstance(adetailed_np, np.ndarray)
+        assert np.array_equal(adetailed_np, arates_np)
+        assert adetailed.to_columns()._fields == rate_fields
+
+        saved_numpy = sys.modules.get("numpy")
+        sys.modules["numpy"] = None
+        try:
+            abars_fb = await aclient.copy_bars_np(
+                "EURUSD", mb.Timeframe.H1, 1_700_000_000, 1_700_010_000
+            )
+            assert abars_fb._fields == bar_fields
+            assert len(abars_fb.time) == len(abars)
+
+            arates_fb = await aclient.copy_rates_np(
+                "EURUSD", mb.Timeframe.M5, 1_700_000_000, 1_700_010_000
+            )
+            assert arates_fb._fields == rate_fields
+            assert len(arates_fb.time) == len(arates)
+
+            achunked_fb = await aclient.copy_rates_chunked_np(
+                "EURUSD", "M5", 1_700_000_000, 1_700_010_000
+            )
+            assert achunked_fb._fields == rate_fields
+            assert len(achunked_fb.time) == len(arates)
+
+            adetailed_fb = adetailed.to_numpy()
+            assert adetailed_fb._fields == rate_fields
+            assert len(adetailed_fb.time) == len(adetailed.rates)
+        finally:
+            if saved_numpy is not None:
+                sys.modules["numpy"] = saved_numpy
+            else:
+                sys.modules.pop("numpy", None)
         await aclient.shutdown()
 
     asyncio.run(run_async())

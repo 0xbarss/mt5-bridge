@@ -71,7 +71,7 @@ All standard MT5 constants are exposed at both the package root (`mt5_bridge_py`
 
 - The official `MetaTrader5` package returns `namedtuple` objects for single-record queries and `numpy.ndarray` structured arrays for `copy_rates_*`.
 - `mt5_bridge_py` returns typed Rust-backed classes (`PyAccountInfo`, `PySymbolInfo`, `PyTick`, `PyBar`, `Rate`, `PyPosition`, `PyWorkingOrder`, `PyDeal`, `PyTradeResult`) with property access and helper methods.
-- For drop-in `namedtuple` compatibility on quotes/bars/rates, call `.as_namedtuple()` on `PyTick`, `PyBar`, or `Rate`.
+- For drop-in `namedtuple` compatibility on quotes/bars/rates, call `.as_namedtuple()` on `PyTick`, `TickEvent`, `PyBar`, or `Rate`.
 - For NumPy structured arrays, use `copy_bars_np`, `copy_rates_np`, `copy_rates_chunked_np`, or `HistoryResult.to_numpy()`. When `numpy` is not installed, these methods fall back to a columnar `namedtuple` (`BarsColumns` / `RatesColumns`) of Python lists (`HistoryResult.to_columns()` always returns the columnar `namedtuple`).
 
 ---

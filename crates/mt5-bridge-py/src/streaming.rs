@@ -138,6 +138,11 @@ impl PyTickEvent {
         (self.ask + self.bid) / 2.0
     }
 
+    /// Convert this tick event to a `TickTuple` namedtuple.
+    fn as_namedtuple(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        crate::numpy_out::tick_to_namedtuple(py, self)
+    }
+
     fn __repr__(&self) -> String {
         format!(
             "TickEvent(symbol={}, bid={}, ask={}, time_msc={}, event_seq={})",

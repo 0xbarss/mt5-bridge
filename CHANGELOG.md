@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+## [0.7.0] - 2026-12-16
+
+### Added
+
+- **Python API parity:** Exposed managed order submission and client order IDs, typed MT5 errors and retcode helpers, filtered queries, partial closes, symbol-cache controls, chunked history results, and synchronous/asynchronous client parity.
+- **Python data and streaming APIs:** Added MT5 enums and constants, typed event and tick conversions, streaming helpers, optional NumPy structured arrays and namedtuples, and typed column-array fallbacks when NumPy is unavailable.
+- Added PEP 561 type stubs and Python/Rust parity for the M4 timeframe and `copy_rates_range`.
+
+### Changed
+
+- Enabled the intended Rust feature set in the Python extension, including async and WAL support.
+
+### Fixed
+
+- Kept the Python type stubs compatible with Python 3.11.
+
 ## [0.6.0] - 2026-12-03
 
 ### Added

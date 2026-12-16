@@ -37,7 +37,7 @@ MetaQuotes provides an official Python integration (`MetaTrader5`), but:
 - There are **no official libraries for Rust, Go, C++, or other modern systems languages**.
 - Many third-party solutions rely on heavy web-sockets, slow REST gateways, or paid commercial bridges.
 
-`mt5-bridge` solves this with an ultra-low-latency, zero-dependency IPC architecture:
+`mt5-bridge` uses local Windows Named Pipes for IPC, with an MQL5 Expert Advisor, a Rust client, and optional Python bindings:
 
 1. An **MQL5 Expert Advisor** runs natively inside MetaTrader 5 as a local Named Pipe server.
 2. A **safe, idiomatic Rust crate** connects directly to the Windows Named Pipe (`\\.\pipe\mt5bridge`) and provides typed models, async Tokio streams, multi-terminal management, retry stabilization loops, and full trade management.
@@ -82,7 +82,7 @@ cargo add mt5-bridge
 
 ```toml
 [dependencies]
-mt5-bridge = "0.6"
+mt5-bridge = "0.7"
 tokio = { version = "1.0", features = ["full"] }
 ```
 

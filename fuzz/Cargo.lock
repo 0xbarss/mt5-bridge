@@ -269,7 +269,7 @@ dependencies = [
 
 [[package]]
 name = "mt5-bridge"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "arc-swap",
  "chrono",
@@ -286,7 +286,7 @@ dependencies = [
 
 [[package]]
 name = "mt5-bridge-fuzz"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "arbitrary",
  "libfuzzer-sys",

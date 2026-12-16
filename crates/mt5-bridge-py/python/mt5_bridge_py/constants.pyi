@@ -6,6 +6,7 @@ class Timeframe(IntEnum):
     M1 = 1
     M2 = 2
     M3 = 3
+    M4 = 4
     M5 = 5
     M6 = 6
     M10 = 10
@@ -80,6 +81,7 @@ EA_DEFAULT_MAGIC: int
 TIMEFRAME_M1: Timeframe
 TIMEFRAME_M2: Timeframe
 TIMEFRAME_M3: Timeframe
+TIMEFRAME_M4: Timeframe
 TIMEFRAME_M5: Timeframe
 TIMEFRAME_M6: Timeframe
 TIMEFRAME_M10: Timeframe

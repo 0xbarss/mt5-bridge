@@ -6,6 +6,7 @@ fn test_timeframe_math() {
     assert_eq!(Timeframe::M1.seconds(), 60);
     assert_eq!(Timeframe::M2.seconds(), 120);
     assert_eq!(Timeframe::M3.seconds(), 180);
+    assert_eq!(Timeframe::M4.seconds(), 240);
     assert_eq!(Timeframe::M5.seconds(), 300);
     assert_eq!(Timeframe::M6.seconds(), 360);
     assert_eq!(Timeframe::M10.seconds(), 600);
@@ -55,6 +56,7 @@ fn test_timeframe_parsing() {
     assert_eq!("15m".parse::<Timeframe>().unwrap(), Timeframe::M15);
     assert_eq!("h1".parse::<Timeframe>().unwrap(), Timeframe::H1);
     assert_eq!("1h".parse::<Timeframe>().unwrap(), Timeframe::H1);
+    assert_eq!("4m".parse::<Timeframe>().unwrap(), Timeframe::M4);
     assert_eq!("4h".parse::<Timeframe>().unwrap(), Timeframe::H4);
     assert_eq!("d1".parse::<Timeframe>().unwrap(), Timeframe::D1);
     assert_eq!("1d".parse::<Timeframe>().unwrap(), Timeframe::D1);

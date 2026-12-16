@@ -222,7 +222,7 @@ pub struct HistoryResult {
 
 ### `Timeframe`
 
-Standard chart intervals: M1, M2, M3, M5, M6, M10, M12, M15, M20, M30, H1, H2, H3, H4, H6, H8, H12, D1, W1, MN1.
+Standard chart intervals: M1, M2, M3, M4, M5, M6, M10, M12, M15, M20, M30, H1, H2, H3, H4, H6, H8, H12, D1, W1, MN1.
 - `to_mt5_const(self) -> i32`: MT5 `ENUM_TIMEFRAMES` constant.
 - `seconds(self) -> i64`: Bar duration in seconds.
 - `is_calendar_interval(self) -> bool`: True for W1, MN1.

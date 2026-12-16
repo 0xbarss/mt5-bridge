@@ -9,16 +9,19 @@ use crate::types::order_enums::OrderType;
 #[test]
 fn test_timeframe_constants() {
     assert_eq!(Timeframe::M1.to_mt5_const(), 1);
+    assert_eq!(Timeframe::M4.to_mt5_const(), 4);
     assert_eq!(Timeframe::M15.to_mt5_const(), 15);
     assert_eq!(Timeframe::H1.to_mt5_const(), 16385);
     assert_eq!(Timeframe::D1.to_mt5_const(), 16408);
     assert_eq!(Timeframe::M1.seconds(), 60);
+    assert_eq!(Timeframe::M4.seconds(), 240);
     assert_eq!(Timeframe::H1.seconds(), 3600);
 }
 
 #[test]
 fn test_timeframe_parsing() {
     assert_eq!("m15".parse::<Timeframe>().unwrap(), Timeframe::M15);
+    assert_eq!("m4".parse::<Timeframe>().unwrap(), Timeframe::M4);
     assert_eq!("1h".parse::<Timeframe>().unwrap(), Timeframe::H1);
     assert_eq!("D1".parse::<Timeframe>().unwrap(), Timeframe::D1);
 }

@@ -453,6 +453,7 @@ def test_fake_pipe_constants_and_enums():
     assert issubclass(mb.TradeRetcode, enum.IntEnum)
 
     assert mb.Timeframe.M5 == 5 and mb.TIMEFRAME_M5 == mb.Timeframe.M5
+    assert mb.Timeframe.M4 == 4 and mb.TIMEFRAME_M4 == mb.Timeframe.M4
     assert mb.Timeframe.H1 == 16385 and mb.TIMEFRAME_H1 == 16385
     assert mb.OrderType.BUY == 0 and mb.ORDER_TYPE_BUY == mb.OrderType.BUY
     assert mb.OrderType.SELL_STOP == 5 and mb.ORDER_TYPE_SELL_STOP == 5

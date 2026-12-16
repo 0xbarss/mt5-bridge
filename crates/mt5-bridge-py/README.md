@@ -117,7 +117,7 @@ crates/mt5-bridge-py/
 2. The **`mt5_bridge.mq5` Expert Advisor** compiled and attached to a chart in MT5:
    - Copy `mql5/Experts/mt5_bridge.mq5` to MT5's `MQL5/Experts/` folder.
    - Compile in MetaEditor (F7) — expect `0 errors, 0 warnings`.
-   - Enable **"Allow algorithmic trading"** and **"Allow DLL imports"** (Tools → Options → Expert Advisors).
+   - Enable **"Allow algorithmic trading"** and **"Allow DLL imports"** (Tools → Options → Expert Advisors). The EA needs DLL imports for its Windows named-pipe APIs (`kernel32.dll` and `advapi32.dll`), not for the removed C++ bridge DLL.
    - Click the green **"Algo Trading"** button in the MT5 toolbar.
    - Drag `mt5_bridge` from the Navigator onto any active chart.
    - The **Experts** tab should show: `MT5Bridge: pipe server ready — waiting for Rust client`.

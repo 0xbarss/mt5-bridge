@@ -2,8 +2,8 @@
 
 ## 1. "CreateNamedPipe failed — check DLL imports are enabled"
 
-- **Cause**: MT5 blocked `kernel32.dll` access.
-- **Fix**: Open MT5 → **Tools** → **Options** → **Expert Advisors** → check **"Allow DLL imports"**. Recompile and reattach the EA.
+- **Cause**: MT5 blocked the EA's use of `kernel32.dll` / `advapi32.dll` to create and serve the Windows named pipe.
+- **Fix**: Open MT5 → **Tools** → **Options** → **Expert Advisors** → check **"Allow DLL imports"**. Recompile and reattach the EA. This setting is required for the Windows pipe APIs and is unrelated to the removed C++ bridge DLL.
 
 ## 2. "OrderSend failed (retcode 10027)"
 

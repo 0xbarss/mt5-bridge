@@ -30,7 +30,7 @@ It connects a client process to MetaTrader 5 through a local Windows Named Pipe:
 5. In MT5, press **F4** to open **MetaEditor** (or double-click `mt5_bridge.mq5`).
 6. Press **F7** (Compile). Ensure `0 errors, 0 warnings`. This produces `mt5_bridge.ex5`.
 7. In the main MT5 terminal:
-   - **Tools → Options → Expert Advisors**: check **"Allow algorithmic trading"** and **"Allow DLL imports"** (essential — the EA uses `kernel32.dll` to create named pipes).
+   - **Tools → Options → Expert Advisors**: check **"Allow algorithmic trading"** and **"Allow DLL imports"** (essential — the EA imports `kernel32.dll` and `advapi32.dll` for its Windows named-pipe APIs; this is unrelated to the removed C++ bridge DLL).
    - **Charts tab**: set **"Max bars in chart"** to **"Unlimited"** (or `1000000`) so deep OHLCV queries are not truncated.
    - Click **OK**.
 8. Ensure the **"Algo Trading"** button in the top toolbar is **Green** (enabled).

@@ -69,7 +69,7 @@ MetaQuotes provides an official Python integration (`MetaTrader5`), but:
 
 1. Copy [`mql5/Experts/mt5_bridge.mq5`](mql5/Experts/mt5_bridge.mq5) to MT5's `MQL5/Experts/` folder.
 2. Compile in MetaEditor (F7) — expect `0 errors, 0 warnings`.
-3. Enable **"Allow algorithmic trading"** and **"Allow DLL imports"** in Tools → Options → Expert Advisors.
+3. Enable **"Allow algorithmic trading"** and **"Allow DLL imports"** in Tools → Options → Expert Advisors. The DLL imports setting is required for the EA's Windows named-pipe APIs (`kernel32.dll` and `advapi32.dll`), not for the removed C++ bridge DLL.
 4. Set **"Max bars in chart"** to **Unlimited** (or `1000000`) in Tools → Options → Charts.
 5. Enable the **"Algo Trading"** button (green) in the MT5 toolbar.
 6. Drag `mt5_bridge` from the Navigator onto any active chart.

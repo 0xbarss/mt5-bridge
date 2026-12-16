@@ -268,6 +268,13 @@ def test_fake_pipe_rates_and_chunked_history():
     assert rates[0].is_bullish()
     assert rates[0].range() > 0.0
 
+    range_rates = client.copy_rates_range("EURUSD", "M1", t0, t1)
+    assert len(range_rates) == 5
+    assert isinstance(range_rates[0], mb.Rate)
+    assert range_rates[0].spread == 12
+    assert range_rates[0].real_volume == 500
+    assert range_rates[0].volume == 100
+
     chunked = client.copy_rates_chunked("EURUSD", "M1", t0, t1, chunk_bars=2)
     assert len(chunked) == 5
 
@@ -296,6 +303,10 @@ def test_fake_pipe_rates_and_chunked_history():
         aclient = testing.connect_fake_async()
         arates = await aclient.copy_rates("EURUSD", "M1", t0, t1)
         assert len(arates) == 5
+        arange = await aclient.copy_rates_range("EURUSD", "M1", t0, t1)
+        assert len(arange) == 5
+        assert arange[0].spread == 12
+        assert arange[0].real_volume == 500
         achunked = await aclient.copy_rates_chunked("EURUSD", "M1", t0, t1, chunk_bars=2)
         assert len(achunked) == 5
         adetailed = await aclient.copy_rates_chunked_detailed("EURUSD", "M1", t0, t1, chunk_bars=2)

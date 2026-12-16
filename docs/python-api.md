@@ -106,6 +106,7 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 | `client.symbols_total()` | `int` | Total symbols |
 | `client.symbols_page(page, page_size)` | `list[PySymbolInfo]` | Paged symbol list |
 | `client.copy_bars(symbol, timeframe, from, to)` | `list[PyBar]` | OHLCV bars (M1–D1, etc.) |
+| `client.copy_rates_range(symbol, timeframe, from, to)` | `list[Rate]` | Raw MT5 rates with `spread` and `real_volume` (alias `copy_rates`) |
 
 ### Account & History
 
@@ -172,6 +173,7 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 | `await client.symbol_info(symbol)` | `PySymbolInfo` | Contract specs |
 | `await client.symbol_tick(symbol)` | `PyTick` | Latest quote |
 | `await client.copy_bars(symbol, timeframe, from, to)` | `list[PyBar]` | OHLCV bars |
+| `await client.copy_rates_range(symbol, timeframe, from, to)` | `list[Rate]` | Raw rates with `spread` and `real_volume` (alias `copy_rates`) |
 | `await client.order_send(...)` | `PyTradeResult` | Place order (same params as sync) |
 | `await client.order_close(ticket)` | `PyTradeResult` | Close position |
 | `await client.order_modify(ticket, sl_mode, sl, tp_mode, tp)` | `PyTradeResult` | Modify SL/TP |

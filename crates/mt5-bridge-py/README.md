@@ -455,6 +455,7 @@ All data classes are constructible directly and also returned by the client.
 | `client.symbols_total()` | int | Total symbols |
 | `client.symbols_page(page, page_size)` | list[PySymbolInfo] | Paged symbol list |
 | `client.copy_bars(symbol, timeframe, from, to)` | list[PyBar] | OHLCV bars |
+| `client.copy_rates_range(symbol, timeframe, from, to)` | list[Rate] | Raw rates with `spread` and `real_volume` (alias `copy_rates`) |
 | `client.positions()` | list[PyPosition] | Open positions |
 | `client.pending_orders()` | list[PyWorkingOrder] | Working pending orders |
 | `client.deals(from, to)` | list[PyDeal] | Deal history in time range |
@@ -485,6 +486,7 @@ All data classes are constructible directly and also returned by the client.
 | `await client.symbol_info(symbol)` | `PySymbolInfo` | Contract specs |
 | `await client.symbol_tick(symbol)` | `PyTick` | Latest quote |
 | `await client.copy_bars(symbol, timeframe, from, to)` | list[PyBar] | OHLCV bars |
+| `await client.copy_rates_range(symbol, timeframe, from, to)` | list[Rate] | Raw rates with `spread` and `real_volume` (alias `copy_rates`) |
 | `await client.ping()` | `PyPingResult` | Server time, RTT |
 | `await client.stats()` | `PyBridgeStats` | Bridge stats |
 | `await client.order_send(...)` | `PyTradeResult` | Place order (same params as sync) |

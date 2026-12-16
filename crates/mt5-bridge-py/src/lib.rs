@@ -1251,6 +1251,24 @@ impl Client {
         Ok(rates.into_iter().map(PyRate::from).collect())
     }
 
+    /// Fetch raw historical rates (including `spread` and `real_volume`) within `[from, to]` (UTC seconds).
+    ///
+    /// Alias matching the official MetaTrader 5 `copy_rates_range` name.
+    fn copy_rates_range(
+        &self,
+        py: Python<'_>,
+        symbol: &str,
+        timeframe: PyTimeframeArg,
+        from: i64,
+        to: i64,
+    ) -> PyResult<Vec<PyRate>> {
+        let tf = parse_timeframe(timeframe)?;
+        let rates = py
+            .detach(|| self.inner.copy_rates_range(symbol, tf, from, to))
+            .map_err(to_py_err)?;
+        Ok(rates.into_iter().map(PyRate::from).collect())
+    }
+
     /// Fetch historical rates in chunks, bypassing the 1M-bar single-call limit.
     #[pyo3(signature = (symbol, timeframe, start, end, chunk_bars=2000))]
     fn copy_rates_chunked(
@@ -1980,6 +1998,25 @@ impl AsyncClient {
         let tf = parse_timeframe(timeframe)?;
         let rates = self
             .run_blocking(move || inner.copy_rates(&symbol, tf, from, to))
+            .await?;
+        Ok(rates.into_iter().map(PyRate::from).collect())
+    }
+
+    /// Fetch raw historical rates (including `spread` and `real_volume`) within `[from, to]` (UTC seconds).
+    ///
+    /// Alias matching the official MetaTrader 5 `copy_rates_range` name.
+    async fn copy_rates_range(
+        &self,
+        symbol: &str,
+        timeframe: PyTimeframeArg,
+        from: i64,
+        to: i64,
+    ) -> PyResult<Vec<PyRate>> {
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        let tf = parse_timeframe(timeframe)?;
+        let rates = self
+            .run_blocking(move || inner.copy_rates_range(&symbol, tf, from, to))
             .await?;
         Ok(rates.into_iter().map(PyRate::from).collect())
     }

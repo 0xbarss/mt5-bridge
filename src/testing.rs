@@ -807,6 +807,26 @@ mod tests {
     use crate::OrderRequest;
 
     #[test]
+    fn fake_ea_server_copy_rates_range_returns_full_rates() {
+        let client = FakeEaServer::connect(FakeEaConfig::default()).unwrap();
+        let from = 1_700_000_040;
+        let to = from + 4 * 60;
+        let rates = client
+            .copy_rates_range("EURUSD", crate::Timeframe::M1, from, to)
+            .unwrap();
+        assert_eq!(rates.len(), 5);
+        assert_eq!(rates[0].spread, 12);
+        assert_eq!(rates[0].real_volume, 500);
+        assert_eq!(rates[0].volume, 100);
+        assert_eq!(
+            rates,
+            client
+                .copy_rates("EURUSD", crate::Timeframe::M1, from, to)
+                .unwrap()
+        );
+    }
+
+    #[test]
     fn fake_ea_server_handles_account_ping_and_order_send() {
         let client = FakeEaServer::connect(FakeEaConfig::default()).unwrap();
         let acct = client.account_info().unwrap();

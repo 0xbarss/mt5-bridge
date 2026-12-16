@@ -35,7 +35,7 @@ Unlike the official package (which embeds an in-process IPC client tied to a sin
 
 | Official `MetaTrader5` | `mt5_bridge_py` | Notes |
 | :--- | :--- | :--- |
-| `mt5.copy_rates_range(symbol, tf, date_from, date_to)` | `client.copy_rates(symbol, tf, from_, to)` / `client.copy_rates_np(...)` | `copy_rates` returns `list[Rate]`; `copy_rates_np` returns a 60-byte NumPy structured array (or `RatesColumns` namedtuple if NumPy is not installed). |
+| `mt5.copy_rates_range(symbol, tf, date_from, date_to)` | `client.copy_rates_range(symbol, tf, from_, to)` / `client.copy_rates_np(...)` | `copy_rates_range` (alias `copy_rates`) returns `list[Rate]` with `volume` (also `tick_volume`), `spread`, and `real_volume`; `copy_rates_np` returns a 60-byte NumPy structured array (or `RatesColumns` namedtuple if NumPy is not installed). |
 | *(large ranges)* | `client.copy_rates_chunked(...)` / `copy_rates_chunked_np(...)` | Automatically splits large ranges into chunks. `copy_rates_chunked_cancellable` accepts a `CancelToken`. |
 | *(OHLCV bars)* | `client.copy_bars(symbol, tf, from_, to)` / `client.copy_bars_np(...)` | Returns `list[PyBar]` or 48-byte NumPy structured array (`BarsColumns` fallback). |
 

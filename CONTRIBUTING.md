@@ -151,6 +151,8 @@ refactor: simplify pipe reconnect polling logic
 - Ensure named-pipe operations remain non-blocking in `OnTimer` to avoid freezing MT5 terminal chart threads.
 - Test in the MT5 MetaEditor to verify `0 errors, 0 warnings`.
 
+The `windows-build` CI job runs Rust tests only; it does not install MetaTrader 5 or compile the EA. Compile MQL5 changes locally in MetaEditor.
+
 ---
 
 ## Pull Request Process

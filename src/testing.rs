@@ -827,6 +827,24 @@ mod tests {
     }
 
     #[test]
+    fn fake_ea_server_symbols_and_filtered_list() {
+        let client = FakeEaServer::connect(FakeEaConfig::default()).unwrap();
+        let symbols = client.symbols().unwrap();
+        assert_eq!(
+            symbols
+                .iter()
+                .map(|s| s.symbol.as_str())
+                .collect::<Vec<_>>(),
+            vec!["EURUSD", "GBPUSD"]
+        );
+        let filtered = client
+            .symbols_filtered(|s| s.symbol.starts_with("EUR"))
+            .unwrap();
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered[0].symbol, "EURUSD");
+    }
+
+    #[test]
     fn fake_ea_server_handles_account_ping_and_order_send() {
         let client = FakeEaServer::connect(FakeEaConfig::default()).unwrap();
         let acct = client.account_info().unwrap();

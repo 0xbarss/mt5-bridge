@@ -125,6 +125,24 @@ pub struct AccountInfo {
 - `profit(&self) -> f64`: Floating profit/loss (`equity - balance`).
 - `margin_level(&self) -> Option<f64>`: Margin percentage (`equity / margin * 100.0`), or `None` if margin is zero.
 
+### `SymbolRegistry`
+
+In-memory, thread-safe symbol cache constructed with a refresh callback:
+
+```rust
+let registry = SymbolRegistry::new(|| client.symbols());
+registry.refresh()?;
+let all = registry.symbols();
+let majors = registry.symbols_filtered(|s| s.symbol.ends_with("USD"));
+let eurusd = registry.find("EURUSD");
+```
+
+- `refresh(&self) -> Result<usize>`: Replaces the cached snapshot and returns the number of cached symbols.
+- `symbols(&self) -> Vec<SymbolInfo>`: Returns a cloned snapshot of all cached symbols.
+- `symbols_filtered(&self, f: impl Fn(&SymbolInfo) -> bool) -> Vec<SymbolInfo>`: Returns cached symbols matching `f`.
+- `find(&self, symbol: &str) -> Option<SymbolInfo>`: Finds a cached symbol by exact name.
+- `len(&self) -> usize` / `is_empty(&self) -> bool`: Cache size checks.
+
 ### `SymbolInfo`
 
 ```rust

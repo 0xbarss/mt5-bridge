@@ -149,6 +149,9 @@ def test_fake_pipe_filters_counts_symbols_cache_and_partial_close():
     assert [s.symbol for s in all_syms] == ["EURUSD", "GBPUSD"]
     filtered_syms = client.symbols_get(group="*USD*,!*EUR*")
     assert [s.symbol for s in filtered_syms] == ["GBPUSD"]
+    assert [s.symbol for s in client.symbols(group="*usd*")] == ["EURUSD", "GBPUSD"]
+    assert [s.symbol for s in client.symbols(group="EUR*,!*USD*")] == []
+    assert [s.symbol for s in client.symbols_get()] == ["EURUSD", "GBPUSD"]
 
     # Symbol cache controls
     client.set_symbol_cache_ttl(30.0)
@@ -210,7 +213,9 @@ def test_fake_pipe_async_client_parity():
         client.clear_symbol_cache()
 
         assert await client.symbols_total() == 2
+        assert [s.symbol for s in await client.symbols()] == ["EURUSD", "GBPUSD"]
         assert [s.symbol for s in await client.symbols_get(group="*USD*,!*EUR*")] == ["GBPUSD"]
+        assert [s.symbol for s in await client.symbols(group="*usd*,!*eur*")] == ["GBPUSD"]
         await client.symbol_select("EURUSD", True)
 
         res = await client.order_send("EURUSD", "buy", 0.20, 0.0, sl=1.0800, magic=77, client_order_id="a1")

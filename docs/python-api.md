@@ -105,6 +105,8 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 | `client.symbol_tick(symbol)` | `PyTick` | Latest quote |
 | `client.symbols_total()` | `int` | Total symbols |
 | `client.symbols_page(page, page_size)` | `list[PySymbolInfo]` | Paged symbol list |
+| `client.symbols(group=None)` | `list[PySymbolInfo]` | Full symbol list, optionally filtered by a group glob mask (e.g. `"*USD*,!*EUR*"`) |
+| `client.symbols_get(group=None)` | `list[PySymbolInfo]` | Official-MT5-compatible alias for `symbols(group=...)` |
 | `client.copy_bars(symbol, timeframe, from, to)` | `list[PyBar]` | OHLCV bars (M1–D1, etc.) |
 | `client.copy_rates_range(symbol, timeframe, from, to)` | `list[Rate]` | Raw MT5 rates with `spread` and `real_volume` (alias `copy_rates`) |
 
@@ -172,6 +174,8 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 | `await client.account_info()` | `PyAccountInfo` | Account info |
 | `await client.symbol_info(symbol)` | `PySymbolInfo` | Contract specs |
 | `await client.symbol_tick(symbol)` | `PyTick` | Latest quote |
+| `await client.symbols(group=None)` | `list[PySymbolInfo]` | Full symbol list with optional group glob mask |
+| `await client.symbols_get(group=None)` | `list[PySymbolInfo]` | Alias for `symbols(group=...)` |
 | `await client.copy_bars(symbol, timeframe, from, to)` | `list[PyBar]` | OHLCV bars |
 | `await client.copy_rates_range(symbol, timeframe, from, to)` | `list[Rate]` | Raw rates with `spread` and `real_volume` (alias `copy_rates`) |
 | `await client.order_send(...)` | `PyTradeResult` | Place order (same params as sync) |

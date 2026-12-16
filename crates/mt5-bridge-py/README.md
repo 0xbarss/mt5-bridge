@@ -215,6 +215,7 @@ tick = client.symbol_tick("EURUSD")     # PyTick
 bars = client.copy_bars("EURUSD", "M15", from_ts, to_ts)  # list[PyBar]
 total = client.symbols_total()          # int
 page = client.symbols_page(0, 100)      # list[PySymbolInfo]
+symbols = client.symbols(group="*USD*,!*EUR*")  # list[PySymbolInfo]
 ```
 
 **History & calendar**
@@ -454,6 +455,8 @@ All data classes are constructible directly and also returned by the client.
 | `client.symbol_tick(symbol)` | `PyTick` | Latest quote |
 | `client.symbols_total()` | int | Total symbols |
 | `client.symbols_page(page, page_size)` | list[PySymbolInfo] | Paged symbol list |
+| `client.symbols(group=None)` | list[PySymbolInfo] | Full symbol list with optional group glob mask |
+| `client.symbols_get(group=None)` | list[PySymbolInfo] | Alias for `symbols(group=...)` |
 | `client.copy_bars(symbol, timeframe, from, to)` | list[PyBar] | OHLCV bars |
 | `client.copy_rates_range(symbol, timeframe, from, to)` | list[Rate] | Raw rates with `spread` and `real_volume` (alias `copy_rates`) |
 | `client.positions()` | list[PyPosition] | Open positions |
@@ -485,6 +488,8 @@ All data classes are constructible directly and also returned by the client.
 | `await client.account_info()` | `PyAccountInfo` | Account info |
 | `await client.symbol_info(symbol)` | `PySymbolInfo` | Contract specs |
 | `await client.symbol_tick(symbol)` | `PyTick` | Latest quote |
+| `await client.symbols(group=None)` | list[PySymbolInfo] | Full symbol list with optional group glob mask |
+| `await client.symbols_get(group=None)` | list[PySymbolInfo] | Alias for `symbols(group=...)` |
 | `await client.copy_bars(symbol, timeframe, from, to)` | list[PyBar] | OHLCV bars |
 | `await client.copy_rates_range(symbol, timeframe, from, to)` | list[Rate] | Raw rates with `spread` and `real_volume` (alias `copy_rates`) |
 | `await client.ping()` | `PyPingResult` | Server time, RTT |

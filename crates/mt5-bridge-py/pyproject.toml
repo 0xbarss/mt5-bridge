@@ -39,7 +39,7 @@ manifest-path = "Cargo.toml"
 dev = ["pytest>=7.0", "pytest-asyncio>=0.21.0"]
 
 [project.urls]
-Documentation = "https://github.com/0xbarss/mt5-bridge/blob/main/crates/mt5-bridge-py/tests/test_all_features.py"
+Documentation = "https://github.com/0xbarss/mt5-bridge/blob/main/docs/python-api.md"
 Source = "https://github.com/0xbarss/mt5-bridge"
 Changelog = "https://github.com/0xbarss/mt5-bridge/blob/main/CHANGELOG.md"
 Issues = "https://github.com/0xbarss/mt5-bridge/issues"

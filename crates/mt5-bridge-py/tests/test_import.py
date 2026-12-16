@@ -25,6 +25,19 @@ def test_platform_classifiers_match_published_wheels():
     assert "Operating System :: POSIX :: Linux" not in classifiers
 
 
+def test_documentation_url_points_to_python_api_reference():
+    import tomllib
+    from pathlib import Path
+
+    pyproject = Path(__file__).resolve().parents[1] / "pyproject.toml"
+    urls = tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]["urls"]
+
+    assert (
+        urls["Documentation"]
+        == "https://github.com/0xbarss/mt5-bridge/blob/main/docs/python-api.md"
+    )
+
+
 def test_public_types_are_exported():
     for name in (
         "Client",

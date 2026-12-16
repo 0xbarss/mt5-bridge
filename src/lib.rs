@@ -39,8 +39,8 @@
 //! use mt5_bridge::{Mt5Client, Timeframe};
 //!
 //! fn main() -> Result<(), Box<dyn std::error::Error>> {
-//!     // Connect to MT5 bridge
-//!     let client = Mt5Client::connect(12345678, "account_password", "Broker-Demo")?;
+//!     // Connect using only the shared pipe secret token (recommended).
+//!     let client = Mt5Client::connect_with_secret("my_pipe_secret")?;
 //!
 //!     // Check balance & equity
 //!     let account = client.account_info()?;

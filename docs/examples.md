@@ -12,7 +12,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Connect using only the pipe secret token (recommended; keeps broker credentials off IPC):
     let mut client = Mt5Client::connect_with_secret("my_pipe_secret")?;
 
-    // Alternatively, connect specifying account number, password/secret, and server:
+    // Alternatively: account cross-check login + pipe secret + server
+    // (the password argument is the pipe secret, not the broker account password)
     // let mut client = Mt5Client::connect(12345678, "my_pipe_secret", "MetaQuotes-Demo")?;
     println!("Connected to MT5!");
 
@@ -40,7 +41,7 @@ Instead of hardcoding credentials, the client can automatically read:
 ```rust,no_run
 # use mt5_bridge::Mt5Client;
 # fn main() -> Result<(), Box<dyn std::error::Error>> {
-# let client = Mt5Client::connect(0, "", "")?;
+# let client = Mt5Client::connect_with_secret("")?;
 let account = client.account_info()?;
 
 println!("Balance:      ${:.2}", account.balance);
@@ -65,7 +66,7 @@ if let Some(margin_level) = account.margin_level() {
 ```rust,no_run
 # use mt5_bridge::Mt5Client;
 # fn main() -> Result<(), Box<dyn std::error::Error>> {
-# let client = Mt5Client::connect(0, "", "")?;
+# let client = Mt5Client::connect_with_secret("")?;
 let info = client.symbol_info("EURUSD")?;
 
 println!("Symbol:     {}", info.symbol);
@@ -103,7 +104,7 @@ println!("1-point move value: ${:.5}", p_val);
 ```rust,no_run
 # use mt5_bridge::Mt5Client;
 # fn main() -> Result<(), Box<dyn std::error::Error>> {
-# let client = Mt5Client::connect(0, "", "")?;
+# let client = Mt5Client::connect_with_secret("")?;
 use chrono::Utc;
 use mt5_bridge::Timeframe;
 
@@ -137,7 +138,7 @@ if let Some(first) = raw_rates.first() {
 ```rust,no_run
 # use mt5_bridge::Mt5Client;
 # fn main() -> Result<(), Box<dyn std::error::Error>> {
-# let client = Mt5Client::connect(0, "", "")?;
+# let client = Mt5Client::connect_with_secret("")?;
 use chrono::Utc;
 use mt5_bridge::Timeframe;
 
@@ -174,7 +175,7 @@ use mt5_bridge::{Mt5Client, StreamMode};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let client = Mt5Client::connect(12345678, "password", "Broker-Demo")?;
+    let client = Mt5Client::connect_with_secret("my_pipe_secret")?;
 
     // Option A: Real-time event push subscription directly from MT5 OnTick()
     // StreamMode::Latest (default): Execution stream, drops stale quotes if consumer lags
@@ -214,7 +215,7 @@ use std::time::Duration;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let client = Arc::new(Mt5Client::connect(12345678, "password", "Broker-Demo")?);
+    let client = Arc::new(Mt5Client::connect_with_secret("my_pipe_secret")?);
 
     // Listen for newly closed 1-minute bars
     let mut rx = stream_bars(client, "EURUSD", Timeframe::M1, Duration::from_millis(500), false);
@@ -238,7 +239,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 use mt5_bridge::{Level, Mt5Client, OrderRequest, EA_DEFAULT_MAGIC};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let client = Mt5Client::connect(12345678, "password", "Broker-Demo")?;
+    let client = Mt5Client::connect_with_secret("my_pipe_secret")?;
     let symbol = "EURUSD";
 
     let tick = client.symbol_tick(symbol)?;
@@ -298,7 +299,7 @@ use chrono::Utc;
 use mt5_bridge::{Mt5Client, OrderRequest, OrderType};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let client = Mt5Client::connect(12345678, "password", "Broker-Demo")?;
+    let client = Mt5Client::connect_with_secret("my_pipe_secret")?;
     let symbol = "EURUSD";
 
     let tick = client.symbol_tick(symbol)?;
@@ -371,7 +372,7 @@ Inspect currently active open positions and pending orders directly from MT5:
 use mt5_bridge::Mt5Client;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let client = Mt5Client::connect(0, "test", "")?;
+    let client = Mt5Client::connect_with_secret("test")?;
 
     // Query all open positions (optionally filtered by magic number or symbol)
     let positions = client.positions_filtered(Some(998877), Some("EURUSD"))?;
@@ -573,7 +574,7 @@ Track the tick, trade, book, and bar subscriptions that should be restored after
 # fn main() -> Result<(), Box<dyn std::error::Error>> {
 use mt5_bridge::{Mt5Client, Timeframe};
 
-let client = Mt5Client::connect(0, "secret", "")?;
+let client = Mt5Client::connect_with_secret("secret")?;
 
 // Register each subscription kind so the session supervisor can restore it.
 client.register_tick_subscription("EURUSD");
@@ -603,7 +604,7 @@ Query only the positions, pending orders, and deals that belong to one strategy:
 use chrono::Utc;
 use mt5_bridge::Mt5Client;
 
-let client = Mt5Client::connect(0, "secret", "")?;
+let client = Mt5Client::connect_with_secret("secret")?;
 const MAGIC: u64 = 20240101;
 
 let positions = client.positions_filtered(Some(MAGIC), Some("EURUSD"))?;

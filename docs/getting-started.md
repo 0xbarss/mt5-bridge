@@ -118,8 +118,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Connect using only the pipe secret token (recommended):
     let mut client = Mt5Client::connect_with_secret("my_pipe_secret")?;
 
-    // Alternatively: login + password + server
-    // let mut client = Mt5Client::connect(12345678, "password", "Broker-Demo")?;
+    // Alternatively: account cross-check login + pipe secret + server
+    // (the password argument is the pipe secret, not the broker account password)
+    // let mut client = Mt5Client::connect(12345678, "my_pipe_secret", "Broker-Demo")?;
 
     println!("Connected to MT5!");
     client.shutdown()?;

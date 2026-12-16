@@ -87,12 +87,14 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 | Method | Description |
 | :--- | :--- |
 | `Client()` | Connect with empty secret (requires `InpRequireSecret = false` on the EA; default EA has `InpRequireSecret = true`) |
-| `Client.connect_with_secret(secret: str)` | Class method — connect with pipe secret token |
-| `Client.connect(login, password, server)` | Class method — connect with login/password/server |
-| `Client.connect_with_pipe(pipe_name, secret=None, login=0, password="", server="")` | Class method — connect directly to a named pipe |
+| `Client.connect_with_secret(secret: str)` | Class method — connect with pipe secret token (recommended) |
+| `Client.connect(login, password, server)` | Class method — connect with terminal cross-checks; `password` is the pipe secret (`InpPipeSecret`), and non-zero `login` / non-empty `server` must match the account/server already attached to the terminal |
+| `Client.connect_with_pipe(pipe_name, secret=None, login=0, password="", server="")` | Class method — connect directly to a named pipe (`secret` takes precedence over `password`; both are pipe secrets) |
 | `client.is_alive()` | Returns `True` if the transport pipe is connected |
 | `client.pipe_name()` | Returns the active named pipe name (or `None`) |
 | `client.shutdown()` | Gracefully disconnect |
+
+> **Pipe authentication, not broker login:** The Expert Advisor attaches to an already logged-in MT5 terminal. Never pass your live broker account password to `connect` or `connect_with_pipe`; pass the shared `InpPipeSecret` token instead, or use `connect_with_secret(secret)`. Setting `login`/`server` only validates that the client is talking to the expected terminal account and broker.
 
 ### Market Data
 
@@ -166,7 +168,8 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 | Method | Description |
 | :--- | :--- |
 | `AsyncClient()` | Connect with empty secret (requires `InpRequireSecret = false` on the EA; default EA has `InpRequireSecret = true`) |
-| `AsyncClient.connect_with_secret(secret)` | Class method — connect with pipe secret |
+| `AsyncClient.connect_with_secret(secret)` | Class method — connect with pipe secret token (recommended) |
+| `AsyncClient.connect(login, password, server)` | Class method — connect using the pipe secret in `password` and optional terminal cross-checks in `login`/`server` |
 | `await client.shutdown()` | Disconnect |
 
 ### Async Market Data & Trading

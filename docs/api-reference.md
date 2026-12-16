@@ -12,9 +12,9 @@ Comprehensive reference for public structs, enums, methods, and functions in `mt
 
 | Method | Signature | Description |
 | :--- | :--- | :--- |
-| `connect` | `pub fn connect(login: i64, password: &str, server: &str) -> Result<Self>` | Connects directly to MT5 over the configured named pipe (`MT5_PIPE_NAME` or `"mt5bridge"`). |
-| `connect_with_pipe` | `pub fn connect_with_pipe(pipe_name: &str, login: i64, password: &str, server: &str) -> Result<Self>` | Connects directly to an explicit named pipe (supports multiple concurrent clients per process). |
-| `connect_with_secret` | `pub fn connect_with_secret(secret: &str) -> Result<Self>` | Connects using only the pipe secret token (recommended; keeps broker credentials off IPC). |
+| `connect` | `pub fn connect(login: i64, password: &str, server: &str) -> Result<Self>` | Connects directly over the configured named pipe (`MT5_PIPE_NAME` or `"mt5bridge"`). `password` is matched against `InpPipeSecret`, not the broker account password; a non-zero `login` or non-empty `server` is only cross-checked against the attached terminal account. |
+| `connect_with_pipe` | `pub fn connect_with_pipe(pipe_name: &str, login: i64, password: &str, server: &str) -> Result<Self>` | Connects directly to an explicit named pipe (supports multiple concurrent clients per process). Uses the same pipe-secret and terminal cross-check semantics as `connect`. |
+| `connect_with_secret` | `pub fn connect_with_secret(secret: &str) -> Result<Self>` | Connects using only the pipe secret token (`InpPipeSecret`); recommended because it avoids exposing login/server fields over IPC. |
 | `set_symbol_cache_ttl` | `pub fn set_symbol_cache_ttl(&mut self, ttl: Duration)` | Overrides in-memory cache TTL for `symbol_info` lookups (default: 60 seconds). |
 | `shutdown` | `pub fn shutdown(&self) -> Result<()>` | Gracefully disconnects from the MT5 pipe server. Automatically called on `Drop`. |
 

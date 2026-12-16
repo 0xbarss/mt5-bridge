@@ -193,8 +193,8 @@ client.shutdown()
 **Connection**
 
 ```python
-client = mb.Client.connect_with_secret("test")
-client = mb.Client.connect(login=12345678, password="test", server="")
+client = mb.Client.connect_with_secret("test")  # recommended: pipe secret only
+client = mb.Client.connect(login=12345678, password="test", server="")  # password is the pipe secret; login/server cross-check the attached terminal
 client = mb.Client.connect_with_pipe("mt5bridge", secret="test")
 ```
 
@@ -446,9 +446,9 @@ All data classes are constructible directly and also returned by the client.
 
 | Method | Returns | Description |
 |--------|---------|-------------|
-| `Client.connect_with_secret(secret)` | `Client` | Class method — connect with pipe secret token |
-| `Client.connect(login, password, server)` | `Client` | Class method — connect with login/password/server |
-| `Client.connect_with_pipe(pipe_name, secret=None, login=0, password="", server="")` | `Client` | Class method — connect directly to a named pipe |
+| `Client.connect_with_secret(secret)` | `Client` | Class method — connect with pipe secret token (recommended) |
+| `Client.connect(login, password, server)` | `Client` | Class method — connect with terminal cross-checks; `password` is the pipe secret (`InpPipeSecret`), and `login`/`server` must match the already-attached terminal |
+| `Client.connect_with_pipe(pipe_name, secret=None, login=0, password="", server="")` | `Client` | Class method — connect directly to a named pipe (`secret` takes precedence over `password`; both are pipe secrets) |
 | `client.is_alive()` | bool | True if the transport pipe is connected |
 | `client.pipe_name()` | Optional[str] | The named pipe name in use |
 | `client.shutdown()` | None | Gracefully disconnect |
@@ -491,8 +491,9 @@ All data classes are constructible directly and also returned by the client.
 
 | Method | Returns | Description |
 |--------|---------|-------------|
-| `AsyncClient.connect_with_secret(secret)` | `AsyncClient` | Class method — connect with pipe secret |
-| `AsyncClient.connect_with_pipe(pipe_name, secret=None, login=0, password="", server="")` | `AsyncClient` | Class method — connect directly to a named pipe |
+| `AsyncClient.connect_with_secret(secret)` | `AsyncClient` | Class method — connect with pipe secret token (recommended) |
+| `AsyncClient.connect(login, password, server)` | `AsyncClient` | Class method — connect using the pipe secret in `password` and optional terminal cross-checks in `login`/`server` |
+| `AsyncClient.connect_with_pipe(pipe_name, secret=None, login=0, password="", server="")` | `AsyncClient` | Class method — connect directly to a named pipe (`secret` takes precedence over `password`; both are pipe secrets) |
 | `await client.account_info()` | `PyAccountInfo` | Account info |
 | `await client.symbol_info(symbol)` | `PySymbolInfo` | Contract specs |
 | `await client.symbol_tick(symbol)` | `PyTick` | Latest quote |

@@ -10,8 +10,8 @@ Unlike the official package (which embeds an in-process IPC client tied to a sin
 
 | Official `MetaTrader5` | `mt5_bridge_py` | Notes |
 | :--- | :--- | :--- |
-| `mt5.initialize(login=..., password=..., server=...)` | `Client.connect_with_secret(secret)` or `Client.connect(login, password, server)` | The EA defaults to `InpRequireSecret = true`, so `connect_with_secret(...)` (or `connect_with_pipe(pipe, secret=...)`) is the standard entry point. `Client()` connects with an empty secret and requires `InpRequireSecret = false` on the EA. |
-| `mt5.login(login, password, server)` | `Client.connect(login, password, server)` | Authenticates via the bridge pipe. |
+| `mt5.initialize(login=..., password=..., server=...)` | `Client.connect_with_secret(secret)` or `Client.connect(login, password, server)` | The EA defaults to `InpRequireSecret = true`, so `connect_with_secret(...)` (or `connect_with_pipe(pipe, secret=...)`) is the standard entry point. `Client()` connects with an empty secret and requires `InpRequireSecret = false` on the EA. In `connect`, `password` is the bridge pipe secret (`InpPipeSecret`), not the broker account password; `login`/`server` only cross-check the terminal already logged in to MT5. |
+| `mt5.login(login, password, server)` | `Client.connect(login, password, server)` | The EA must already be attached to a logged-in MT5 terminal; this validates the pipe secret and optional login/server against that session and does not start a new broker login. |
 | `mt5.shutdown()` | `client.shutdown()` | Closes the pipe connection (or `await client.shutdown()` on `AsyncClient`). |
 | `mt5.last_error()` | `client.last_error()` / `mt5_bridge_py.last_error()` | Returns `(code, message)`. In `mt5_bridge_py`, failures raise typed `Mt5Error` subclasses (`ExecutionUnknown`, `Rejected`, `PreflightRejected`, `RiskRejected`, `Transmission`, `StreamError`). |
 | *(single terminal only)* | `Mt5Manager()` | Manage multiple named terminals concurrently (`mgr.connect(...)` / `await mgr.connect_async(...)`). |

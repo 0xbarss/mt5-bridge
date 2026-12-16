@@ -1,4 +1,4 @@
-name: Publish to PyPI
+name: Publish Packages
 
 on:
   push:
@@ -106,6 +106,32 @@ jobs:
           name: sdist
           path: crates/mt5-bridge-py/dist/*.tar.gz
           retention-days: 7
+
+  publish-crate:
+    name: Publish to crates.io
+    needs: verify
+    runs-on: ubuntu-latest
+    environment:
+      name: crates-io
+      url: https://crates.io/crates/mt5-bridge
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Authenticate with crates.io
+        id: auth
+        uses: rust-lang/crates-io-auth-action@v1
+
+      - name: Publish mt5-bridge
+        run: cargo publish --locked --package mt5-bridge
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
 
   publish:
     name: Publish to PyPI

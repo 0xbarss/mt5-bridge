@@ -121,7 +121,7 @@ Error codes (`status < 0`):
 
 ## 5. Authoritative Packed Struct Layouts (`#pragma pack(push, 1)`)
 
-All structs are packed with 1-byte alignment. Struct sizes are compile-time asserted across C++, Rust, and MQL5.
+All structs are packed with 1-byte alignment. Struct sizes are compile-time asserted in Rust and matched by the MQL5 wire helpers.
 
 ### `PacketHdr` (16 bytes)
 ```c

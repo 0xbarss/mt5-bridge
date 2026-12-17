@@ -120,6 +120,26 @@ impl AsyncMt5Client {
             })
             .await
     }
+
+    /// Fetch up to `count` historical rates starting at bar index `start_pos`
+    /// (`0` = current bar, counting backwards), in chronological order.
+    ///
+    /// Wraps [`Mt5Client::copy_rates_from_pos`] in a blocking task.
+    pub async fn copy_rates_from_pos(
+        &self,
+        symbol: &str,
+        timeframe: Timeframe,
+        start_pos: usize,
+        count: usize,
+    ) -> Result<Vec<Rate>> {
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        self.pool
+            .run(Duration::from_secs(120), "copy_rates_from_pos", move || {
+                inner.copy_rates_from_pos(&symbol, timeframe, start_pos, count)
+            })
+            .await
+    }
 }
 
 #[cfg(test)]

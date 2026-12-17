@@ -189,6 +189,32 @@ fn test_live_copy_rates_from() {
 }
 
 #[test]
+fn test_live_copy_rates_from_pos() {
+    let (client, _guard) = require_client_or_skip!("test_live_copy_rates_from_pos");
+
+    let latest = client
+        .copy_rates_from_pos("EURUSD", Timeframe::M15, 0, 5)
+        .expect("copy_rates_from_pos(0, 5) failed");
+    assert_eq!(latest.len(), 5, "Should fetch exact requested count");
+    for w in latest.windows(2) {
+        assert!(
+            w[0].time < w[1].time,
+            "Rates should be chronologically ordered"
+        );
+    }
+    for bar in &latest {
+        assert!(bar.high >= bar.low);
+        assert!(bar.open > 0.0 && bar.close > 0.0);
+    }
+
+    let shifted = client
+        .copy_rates_from_pos("EURUSD", Timeframe::M15, 1, 4)
+        .expect("copy_rates_from_pos(1, 4) failed");
+    assert_eq!(shifted.len(), 4);
+    assert_eq!(shifted[3].time, latest[3].time);
+}
+
+#[test]
 fn test_live_symbol_tick() {
     let (client, _guard) = require_client_or_skip!("test_live_symbol_tick");
 

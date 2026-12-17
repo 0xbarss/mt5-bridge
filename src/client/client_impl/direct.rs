@@ -421,6 +421,27 @@ impl DirectClient {
         )
     }
 
+    pub(crate) fn fetch_rates_from_pos_raw(
+        &self,
+        symbol: &str,
+        tf_const: i32,
+        start_pos: i32,
+        count: i32,
+    ) -> std::result::Result<Vec<Rate>, i32> {
+        let mut writer = PayloadWriter::new();
+        writer.push_str(symbol);
+        writer.push_i32(tf_const);
+        writer.push_i32(start_pos);
+        writer.push_i32(count);
+
+        let timeout = self.conn.config().rates_timeout;
+        let capacity = count.max(0) as usize;
+        self.decode_rates_outcome(
+            self.request(ProtocolCmd::RatesFromPos, writer.into_bytes(), timeout),
+            capacity,
+        )
+    }
+
     fn decode_rates_outcome(
         &self,
         outcome: RequestOutcome,

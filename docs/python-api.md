@@ -112,6 +112,7 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 | `client.copy_bars(symbol, timeframe, from, to)` | `list[PyBar]` | OHLCV bars (M1–D1, etc.) |
 | `client.copy_rates_range(symbol, timeframe, from, to)` | `list[Rate]` | Raw MT5 rates with `spread` and `real_volume` (alias `copy_rates`) |
 | `client.copy_rates_from(symbol, timeframe, date_from, count)` | `list[Rate]` | Up to `count` raw MT5 rates ending at or before `date_from` (UTC seconds) |
+| `client.copy_rates_from_pos(symbol, timeframe, start_pos, count)` | `list[Rate]` | Up to `count` raw MT5 rates starting at bar index `start_pos` (`0` = current bar) |
 | `client.copy_bars_np(symbol, timeframe, from, to)` | `Any` | Bars as a 48-byte NumPy structured array, or dict of typed `array.array` columns if NumPy is unavailable |
 | `client.copy_rates_np(symbol, timeframe, from, to)` | `Any` | Raw rates as a 60-byte NumPy structured array, or dict of typed `array.array` columns if NumPy is unavailable |
 | `client.copy_rates_chunked_np(symbol, timeframe, start, end, chunk_bars=2000)` | `Any` | Chunked raw rates in the same NumPy/columnar format |
@@ -189,6 +190,7 @@ MT5 order comments are limited to 31 bytes. Comments longer than the limit are t
 | `await client.copy_bars(symbol, timeframe, from, to)` | `list[PyBar]` | OHLCV bars |
 | `await client.copy_rates_range(symbol, timeframe, from, to)` | `list[Rate]` | Raw rates with `spread` and `real_volume` (alias `copy_rates`) |
 | `await client.copy_rates_from(symbol, timeframe, date_from, count)` | `list[Rate]` | Up to `count` raw rates ending at or before `date_from` (UTC seconds) |
+| `await client.copy_rates_from_pos(symbol, timeframe, start_pos, count)` | `list[Rate]` | Up to `count` raw rates starting at bar index `start_pos` (`0` = current bar) |
 | `await client.copy_bars_np(symbol, timeframe, from, to)` | `Any` | Bars as a 48-byte NumPy structured array or dict of typed `array.array` columns |
 | `await client.copy_rates_np(symbol, timeframe, from, to)` | `Any` | Raw rates as a 60-byte NumPy structured array or dict of typed `array.array` columns |
 | `await client.copy_rates_chunked_np(symbol, timeframe, start, end, chunk_bars=2000)` | `Any` | Chunked raw rates in the same NumPy/columnar format |

@@ -133,6 +133,42 @@ void HandleCopyRatesFrom(long h, const uchar &payload[], uint len) {
     SendRatesResponse(h, rates, send_bars);
 }
 
+void HandleCopyRatesFromPos(long h, const uchar &payload[], uint len) {
+    int off = 0;
+    string sym = "";
+    int tf = 0;
+    int start_pos = 0;
+    int count = 0;
+
+    if (!SafeUnpackStr(payload, off, len, sym) ||
+        !SafeUnpackI32(payload, off, len, tf) ||
+        !SafeUnpackI32(payload, off, len, start_pos) ||
+        !SafeUnpackI32(payload, off, len, count) ||
+        start_pos < 0 ||
+        count < 0) {
+        SendError(h);
+        return;
+    }
+
+    if (count == 0 || !EnsureSymbolAvailable(sym)) {
+        uchar e[1]; SendResponse(h, 0, e, 0); return;
+    }
+
+    ENUM_TIMEFRAMES mtf = (ENUM_TIMEFRAMES)tf;
+
+    MqlRates rates[];
+    ArraySetAsSeries(rates, false);
+
+    ResetLastError();
+    int filled = CopyRates(sym, mtf, start_pos, count, rates);
+
+    int send_bars = filled;
+    if (send_bars > count) {
+        send_bars = count;
+    }
+    SendRatesResponse(h, rates, send_bars);
+}
+
 void HandleAccount(long h) {
     uchar data[];
     PackI64(data, AccountInfoInteger(ACCOUNT_LOGIN));
@@ -803,6 +839,7 @@ bool DispatchRequest(long h) {
         case CMD_STATS:              HandleStats(h);                             break;
         case CMD_TERMINAL_INFO:      HandleTerminalInfo(h);                      break;
         case CMD_RATES_FROM:         HandleCopyRatesFrom(h, payload, pay_len);   break;
+        case CMD_RATES_FROM_POS:     HandleCopyRatesFromPos(h, payload, pay_len); break;
         default:
             Print("MT5Bridge: unknown cmd=", cmd);
             SendError(h);

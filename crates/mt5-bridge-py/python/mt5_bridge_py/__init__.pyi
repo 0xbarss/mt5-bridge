@@ -821,6 +821,9 @@ class _SyncClientApi:
     def copy_rates_from(
         self, symbol: str, timeframe: TimeframeArg, date_from: int, count: int
     ) -> list[Rate]: ...
+    def copy_rates_from_pos(
+        self, symbol: str, timeframe: TimeframeArg, start_pos: int, count: int
+    ) -> list[Rate]: ...
     def copy_rates_chunked(
         self,
         symbol: str,
@@ -1007,6 +1010,9 @@ class _AsyncClientApi:
     ) -> list[Rate]: ...
     async def copy_rates_from(
         self, symbol: str, timeframe: TimeframeArg, date_from: int, count: int
+    ) -> list[Rate]: ...
+    async def copy_rates_from_pos(
+        self, symbol: str, timeframe: TimeframeArg, start_pos: int, count: int
     ) -> list[Rate]: ...
     async def copy_rates_chunked(
         self,

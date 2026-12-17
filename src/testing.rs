@@ -499,6 +499,31 @@ impl FakeEaServer {
                             .await;
                             false
                         }
+                        x if x == ProtocolCmd::RatesFromPos as u16 => {
+                            let _symbol = read_wire_str(&mut reader).unwrap_or_default();
+                            let tf_const = reader.read_i32().unwrap_or(1);
+                            let start_pos = reader.read_i32().unwrap_or(0).max(0) as i64;
+                            let count = reader.read_i32().unwrap_or(0).max(0) as usize;
+                            let step_secs = fake_tf_step_secs(tf_const);
+                            let end_t = 1_700_000_000 - start_pos * step_secs;
+                            let mut rates = Vec::with_capacity(count);
+                            for idx in 0..count {
+                                let offset = (count - 1 - idx) as i64;
+                                let t = end_t - offset * step_secs;
+                                rates.push(make_fake_rate(t, idx as i64));
+                            }
+                            let p = push_list_bytes(&rates);
+                            let _ = write_frame(
+                                &mut server_stream,
+                                PacketKind::Response,
+                                cmd_id,
+                                rates.len() as i32,
+                                req_id,
+                                &p,
+                            )
+                            .await;
+                            false
+                        }
                         x if x == ProtocolCmd::OrderSend as u16 => {
                             let sym = read_wire_str(&mut reader).unwrap_or_default();
                             let otype = reader.read_i32().unwrap_or(0);
@@ -1043,6 +1068,23 @@ mod tests {
         assert_eq!(rates[0].real_volume, 500);
         assert!(client
             .copy_rates_from("EURUSD", crate::Timeframe::M1, date_from, 0)
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn fake_ea_server_copy_rates_from_pos_returns_count_bars() {
+        let client = FakeEaServer::connect(FakeEaConfig::default()).unwrap();
+        let rates = client
+            .copy_rates_from_pos("EURUSD", crate::Timeframe::M1, 2, 5)
+            .unwrap();
+        assert_eq!(rates.len(), 5);
+        assert_eq!(rates[4].time, 1_700_000_000 - 2 * 60);
+        assert_eq!(rates[0].time, 1_700_000_000 - 6 * 60);
+        assert_eq!(rates[0].spread, 12);
+        assert_eq!(rates[0].real_volume, 500);
+        assert!(client
+            .copy_rates_from_pos("EURUSD", crate::Timeframe::M1, 0, 0)
             .unwrap()
             .is_empty());
     }

@@ -121,6 +121,47 @@ impl Mt5Client {
             })
     }
 
+    /// Fetch up to `count` historical rates (OHLCV plus `spread` and `real_volume`)
+    /// starting at bar index `start_pos` (`0` = current bar, counting backwards),
+    /// returned in chronological order.
+    ///
+    /// Matches the official MetaTrader 5 `copy_rates_from_pos` semantics.
+    pub fn copy_rates_from_pos(
+        &self,
+        symbol: &str,
+        timeframe: Timeframe,
+        start_pos: usize,
+        count: usize,
+    ) -> Result<Vec<Rate>> {
+        let _ = CString::new(symbol)?;
+        if count == 0 {
+            return Ok(Vec::new());
+        }
+
+        let start_pos_i32 = i32::try_from(start_pos).map_err(|_| {
+            Mt5Error::Other(format!(
+                "Requested start_pos ({start_pos}) exceeds maximum supported bar index ({}).",
+                i32::MAX
+            ))
+        })?;
+
+        const MAX_SINGLE_FETCH_BARS: usize = 1_000_000;
+        if count > MAX_SINGLE_FETCH_BARS {
+            return Err(Mt5Error::Other(format!(
+                "Requested count ({count} bars) exceeds maximum single fetch limit of {MAX_SINGLE_FETCH_BARS} bars."
+            )));
+        }
+
+        let count_i32 = i32::try_from(count).unwrap_or(i32::MAX);
+        let tf_const = timeframe.to_mt5_const();
+        self.direct
+            .fetch_rates_from_pos_raw(symbol, tf_const, start_pos_i32, count_i32)
+            .map_err(|status| Mt5Error::CopyRatesFailed {
+                symbol: symbol.to_string(),
+                status,
+            })
+    }
+
     /// Robust, chunked historical data downloader with completeness and missing range tracking.
     pub fn copy_rates_chunked_detailed(
         &self,

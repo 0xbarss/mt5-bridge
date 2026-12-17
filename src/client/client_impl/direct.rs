@@ -25,7 +25,6 @@ use tokio::sync::{broadcast, mpsc};
 use tracing::debug;
 
 const QUERY_LIST_CAPACITY: usize = 4096;
-const SYMBOL_NAME_MAX_BYTES: usize = 32;
 const CONTROL_TIMEOUT: Duration = Duration::from_secs(5);
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -354,24 +353,13 @@ impl DirectClient {
     }
 
     pub(crate) fn symbol_info(&self, symbol: &str) -> Result<SymbolInfo> {
-        const LEGACY_SYM_INFO_SIZE: usize = 60;
         let mut writer = PayloadWriter::new();
         writer.push_str(symbol);
         let timeout = self.conn.config().query_timeout;
         match self.request(ProtocolCmd::SymInfo, writer.into_bytes(), timeout) {
-            RequestOutcome::Responded { status: 1, payload }
-                if payload.len() >= LEGACY_SYM_INFO_SIZE =>
-            {
-                let mut raw = Mt5SymInfo::default();
-                let copy_len = payload.len().min(size_of::<Mt5SymInfo>());
-                unsafe {
-                    std::ptr::copy_nonoverlapping(
-                        payload.as_ptr(),
-                        (&mut raw as *mut Mt5SymInfo) as *mut u8,
-                        copy_len,
-                    );
-                }
-                Ok(SymbolInfo::from_raw(symbol, raw))
+            RequestOutcome::Responded { status: 1, payload } => {
+                SymbolInfo::from_wire_payload(&payload)
+                    .map_err(|_| Mt5Error::SymbolInfoFailed(symbol.to_string()))
             }
             _ => Err(Mt5Error::SymbolInfoFailed(symbol.to_string())),
         }
@@ -736,28 +724,7 @@ impl DirectClient {
             }
             _ => return Err(Mt5Error::SymbolsGetFailed(-1)),
         };
-
-        let mut symbols = Vec::new();
-        let mut off = 0usize;
-        while off + 4 <= payload.len() {
-            let name_len = u32::from_le_bytes(payload[off..off + 4].try_into().unwrap()) as usize;
-            if name_len > SYMBOL_NAME_MAX_BYTES {
-                break;
-            }
-            let entry_size = 4 + name_len + size_of::<Mt5SymInfo>();
-            if off + entry_size > payload.len() {
-                break;
-            }
-            let name = String::from_utf8_lossy(&payload[off + 4..off + 4 + name_len])
-                .trim_end_matches('\0')
-                .to_string();
-            let info_raw = unsafe {
-                read_unaligned(payload[off + 4 + name_len..].as_ptr() as *const Mt5SymInfo)
-            };
-            symbols.push(SymbolInfo::from_raw(&name, info_raw));
-            off += entry_size;
-        }
-        Ok(symbols)
+        SymbolInfo::decode_symbols_page(&payload)
     }
 
     pub(crate) fn symbol_select(&self, symbol: &str, enable: bool) -> Result<()> {
@@ -994,6 +961,19 @@ mod tests {
         String::from_utf8_lossy(bytes).to_string()
     }
 
+    fn push_wire_str(out: &mut Vec<u8>, value: &str) {
+        out.extend_from_slice(&(value.len() as u32).to_le_bytes());
+        out.extend_from_slice(value.as_bytes());
+    }
+
+    fn symbol_payload(info: &Mt5SymInfo, name: &str) -> Vec<u8> {
+        let mut out = as_bytes(info).to_vec();
+        for value in ["", "", "", "", "", "", "", "", "", name, "", ""] {
+            push_wire_str(&mut out, value);
+        }
+        out
+    }
+
     #[test]
     fn direct_client_full_command_parity_and_error_mapping() {
         let (client_stream, mut server_stream) = tokio::io::duplex(64 * 1024);
@@ -1119,18 +1099,19 @@ mod tests {
                             let info = Mt5SymInfo {
                                 point: 0.00001,
                                 digits: 5,
-                                spread: 2.0,
+                                spread: 2,
                                 bid: 1.0850,
                                 ask: 1.0852,
                                 ..Default::default()
                             };
+                            let payload = symbol_payload(&info, "EURUSD");
                             write_frame(
                                 &mut server_stream,
                                 PacketKind::Response,
                                 cmd_id,
                                 1,
                                 req_id,
-                                as_bytes(&info),
+                                &payload,
                             )
                             .await
                             .unwrap();
@@ -1309,14 +1290,16 @@ mod tests {
                             .unwrap();
                         }
                         x if x == ProtocolCmd::SymbolsGet as u16 => {
+                            let _page = reader.read_u32().unwrap();
+                            let _page_size = reader.read_u32().unwrap();
                             let info = Mt5SymInfo {
                                 digits: 5,
                                 ..Default::default()
                             };
-                            let mut w = PayloadWriter::new();
-                            w.push_str("EURUSD");
-                            let mut p = w.into_bytes();
-                            p.extend_from_slice(as_bytes(&info));
+                            let entry = symbol_payload(&info, "EURUSD");
+                            let mut p = Vec::with_capacity(4 + entry.len());
+                            p.extend_from_slice(&(entry.len() as u32).to_le_bytes());
+                            p.extend_from_slice(&entry);
                             write_frame(
                                 &mut server_stream,
                                 PacketKind::Response,
@@ -1458,7 +1441,9 @@ mod tests {
         assert!((tick.bid - 1.0850).abs() < 1e-6);
 
         let info = client.symbol_info("EURUSD").unwrap();
+        assert_eq!(info.name, "EURUSD");
         assert_eq!(info.digits, 5);
+        assert_eq!(info.spread, 2);
 
         let bars = client
             .copy_bars("EURUSD", Timeframe::M1, 1_700_000_000, 1_700_000_060)
@@ -1501,7 +1486,7 @@ mod tests {
         assert_eq!(client.pending_orders().unwrap().len(), 1);
         assert_eq!(client.deals(1_699_999_000, 1_700_001_000).unwrap().len(), 1);
         assert_eq!(client.symbols_total().unwrap(), 2);
-        assert_eq!(client.symbols_page(0, 10).unwrap()[0].symbol, "EURUSD");
+        assert_eq!(client.symbols_page(0, 10).unwrap()[0].name, "EURUSD");
         client.symbol_select("EURUSD", true).unwrap();
         assert_eq!(client.calendar_events(0, 2_000_000_000).unwrap().len(), 1);
         assert_eq!(client.calendar_countries().unwrap(), vec!["US", "EU"]);

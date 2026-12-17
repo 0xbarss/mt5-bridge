@@ -99,6 +99,111 @@ void HandleAccount(long h) {
     PackStr(data, AccountInfoString(ACCOUNT_COMPANY));
     SendOkData(h, data, (uint)ArraySize(data));
 }
+// Append the complete wide symbol payload for `sym`:
+//   packed Mt5SymInfo numeric prefix (84 fields, 569 bytes)
+//   + 12 length-prefixed UTF-8 strings (category .. path).
+bool AppendSymbolPayload(uchar &data[], const string sym) {
+    double point = SymbolInfoDouble(sym, SYMBOL_POINT);
+    if (point <= 0.0) return false;
+    PackU8(data, SymbolInfoInteger(sym, SYMBOL_CUSTOM) != 0 ? 1 : 0);
+    PackI32(data, (int)SymbolInfoInteger(sym, SYMBOL_CHART_MODE));
+    PackU8(data, SymbolInfoInteger(sym, SYMBOL_SELECT) != 0 ? 1 : 0);
+    PackU8(data, SymbolInfoInteger(sym, SYMBOL_VISIBLE) != 0 ? 1 : 0);
+    PackI64(data, SymbolInfoInteger(sym, SYMBOL_SESSION_DEALS));
+    PackI64(data, SymbolInfoInteger(sym, SYMBOL_SESSION_BUY_ORDERS));
+    PackI64(data, SymbolInfoInteger(sym, SYMBOL_SESSION_SELL_ORDERS));
+    PackI64(data, SymbolInfoInteger(sym, SYMBOL_VOLUME));
+    PackI64(data, SymbolInfoInteger(sym, SYMBOL_VOLUMEHIGH));
+    PackI64(data, SymbolInfoInteger(sym, SYMBOL_VOLUMELOW));
+    PackI64(data, SymbolInfoInteger(sym, SYMBOL_TIME));
+    PackI32(data, (int)SymbolInfoInteger(sym, SYMBOL_DIGITS));
+    PackI32(data, (int)SymbolInfoInteger(sym, SYMBOL_SPREAD));
+    PackU8(data, SymbolInfoInteger(sym, SYMBOL_SPREAD_FLOAT) != 0 ? 1 : 0);
+    PackI32(data, (int)SymbolInfoInteger(sym, SYMBOL_TICKS_BOOKDEPTH));
+    PackI32(data, (int)SymbolInfoInteger(sym, SYMBOL_TRADE_CALC_MODE));
+    PackI32(data, (int)SymbolInfoInteger(sym, SYMBOL_TRADE_MODE));
+    PackI64(data, SymbolInfoInteger(sym, SYMBOL_START_TIME));
+    PackI64(data, SymbolInfoInteger(sym, SYMBOL_EXPIRATION_TIME));
+    PackI32(data, (int)SymbolInfoInteger(sym, SYMBOL_TRADE_STOPS_LEVEL));
+    PackI32(data, (int)SymbolInfoInteger(sym, SYMBOL_TRADE_FREEZE_LEVEL));
+    PackI32(data, (int)SymbolInfoInteger(sym, SYMBOL_TRADE_EXEMODE));
+    PackI32(data, (int)SymbolInfoInteger(sym, SYMBOL_SWAP_MODE));
+    PackI32(data, (int)SymbolInfoInteger(sym, SYMBOL_SWAP_ROLLOVER3DAYS));
+    PackU8(data, SymbolInfoInteger(sym, SYMBOL_MARGIN_HEDGED_USE_LEG) != 0 ? 1 : 0);
+    PackI32(data, (int)SymbolInfoInteger(sym, SYMBOL_EXPIRATION_MODE));
+    PackI32(data, (int)SymbolInfoInteger(sym, SYMBOL_FILLING_MODE));
+    PackI32(data, (int)SymbolInfoInteger(sym, SYMBOL_ORDER_MODE));
+    PackI32(data, (int)SymbolInfoInteger(sym, SYMBOL_ORDER_GTC_MODE));
+    PackI32(data, (int)SymbolInfoInteger(sym, SYMBOL_OPTION_MODE));
+    PackI32(data, (int)SymbolInfoInteger(sym, SYMBOL_OPTION_RIGHT));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_BID));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_BIDHIGH));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_BIDLOW));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_ASK));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_ASKHIGH));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_ASKLOW));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_LAST));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_LASTHIGH));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_LASTLOW));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_VOLUME_REAL));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_VOLUMEHIGH_REAL));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_VOLUMELOW_REAL));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_OPTION_STRIKE));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_POINT));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_TRADE_TICK_VALUE));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_TRADE_TICK_VALUE_PROFIT));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_TRADE_TICK_VALUE_LOSS));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_TRADE_TICK_SIZE));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_TRADE_CONTRACT_SIZE));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_TRADE_ACCRUED_INTEREST));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_TRADE_FACE_VALUE));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_TRADE_LIQUIDITY_RATE));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_VOLUME_MIN));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_VOLUME_MAX));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_VOLUME_STEP));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_VOLUME_LIMIT));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_SWAP_LONG));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_SWAP_SHORT));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_MARGIN_INITIAL));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_MARGIN_MAINTENANCE));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_SESSION_VOLUME));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_SESSION_TURNOVER));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_SESSION_INTEREST));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_SESSION_BUY_ORDERS_VOLUME));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_SESSION_SELL_ORDERS_VOLUME));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_SESSION_OPEN));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_SESSION_CLOSE));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_SESSION_AW));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_SESSION_PRICE_SETTLEMENT));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_SESSION_PRICE_LIMIT_MIN));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_SESSION_PRICE_LIMIT_MAX));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_MARGIN_HEDGED));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_PRICE_CHANGE));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_PRICE_VOLATILITY));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_PRICE_THEORETICAL));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_PRICE_GREEKS_DELTA));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_PRICE_GREEKS_THETA));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_PRICE_GREEKS_GAMMA));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_PRICE_GREEKS_VEGA));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_PRICE_GREEKS_RHO));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_PRICE_GREEKS_OMEGA));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_PRICE_SENSITIVITY));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_BASIS));
+    PackStr(data, SymbolInfoString(sym, SYMBOL_CATEGORY));
+    PackStr(data, SymbolInfoString(sym, SYMBOL_CURRENCY_BASE));
+    PackStr(data, SymbolInfoString(sym, SYMBOL_CURRENCY_PROFIT));
+    PackStr(data, SymbolInfoString(sym, SYMBOL_CURRENCY_MARGIN));
+    PackStr(data, SymbolInfoString(sym, SYMBOL_BANK));
+    PackStr(data, SymbolInfoString(sym, SYMBOL_DESCRIPTION));
+    PackStr(data, SymbolInfoString(sym, SYMBOL_EXCHANGE));
+    PackStr(data, SymbolInfoString(sym, SYMBOL_FORMULA));
+    PackStr(data, SymbolInfoString(sym, SYMBOL_ISIN));
+    PackStr(data, SymbolInfoString(sym, SYMBOL_NAME));
+    PackStr(data, SymbolInfoString(sym, SYMBOL_PAGE));
+    PackStr(data, SymbolInfoString(sym, SYMBOL_PATH));
+    return true;
+}
+
 void HandleSymbolInfoFull(long h, const uchar &payload[], uint len) {
     int off = 0;
     string sym = "";
@@ -110,43 +215,12 @@ void HandleSymbolInfoFull(long h, const uchar &payload[], uint len) {
         return;
     }
 
-    double point      = SymbolInfoDouble(sym, SYMBOL_POINT);
-    double tick_value = SymbolInfoDouble(sym, SYMBOL_TRADE_TICK_VALUE);
-    double tick_size  = SymbolInfoDouble(sym, SYMBOL_TRADE_TICK_SIZE);
-    if (tick_size <= 0.0) tick_size = point;
-    double lot_step   = SymbolInfoDouble(sym, SYMBOL_VOLUME_STEP);
-    double min_lot    = SymbolInfoDouble(sym, SYMBOL_VOLUME_MIN);
-    double max_lot    = SymbolInfoDouble(sym, SYMBOL_VOLUME_MAX);
-    int    digits     = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
-
-    if (point <= 0.0) {
+    uchar data[];
+    if (!AppendSymbolPayload(data, sym)) {
         Print("MT5Bridge: invalid symbol properties for '", sym, "'");
         SendError(h);
         return;
     }
-
-    MqlTick tick;
-    double spread = 0.0;
-    double bid = 0.0;
-    double ask = 0.0;
-    if (SymbolInfoTick(sym, tick) && point > 0.0) {
-        spread = (tick.ask - tick.bid) / point;
-        bid = tick.bid;
-        ask = tick.ask;
-    }
-
-    // Serialise as packed wire format: 7×f64 + i32 + 2×f64 = 76 bytes (matches Mt5SymInfo in src/ffi.rs).
-    uchar data[];
-    PackF64(data, point);
-    PackF64(data, tick_value);
-    PackF64(data, tick_size);
-    PackF64(data, lot_step);
-    PackF64(data, min_lot);
-    PackF64(data, max_lot);
-    PackF64(data, spread);
-    PackI32(data, digits);
-    PackF64(data, bid);
-    PackF64(data, ask);
     SendOkData(h, data, (uint)ArraySize(data));
 }
 
@@ -404,7 +478,9 @@ void HandleSymbolsTotal(long h) {
 }
 
 // Returns a page of symbols as packed entries:
-//   [u32 name_len][name bytes][Mt5SymInfo 76 bytes] repeated
+//   [u32 payload_len][wide symbol payload] repeated
+// where each payload matches the CMD_SYM_INFO response (84-field Mt5SymInfo
+// numeric prefix + 12 length-prefixed strings).
 // Request layout (must match Rust client in src/client/client_impl/direct.rs):
 //     u32 page, u32 page_size
 // Response: status = total count, payload = packed entries for this page.
@@ -434,38 +510,10 @@ void HandleSymbolsGet(long h, const uchar &payload[], uint len) {
 
         if (!EnsureSymbolAvailable(sym)) continue;
 
-        double point      = SymbolInfoDouble(sym, SYMBOL_POINT);
-        double tick_value = SymbolInfoDouble(sym, SYMBOL_TRADE_TICK_VALUE);
-        double tick_size  = SymbolInfoDouble(sym, SYMBOL_TRADE_TICK_SIZE);
-        if (tick_size <= 0.0) tick_size = point;
-        double lot_step   = SymbolInfoDouble(sym, SYMBOL_VOLUME_STEP);
-        double min_lot    = SymbolInfoDouble(sym, SYMBOL_VOLUME_MIN);
-        double max_lot    = SymbolInfoDouble(sym, SYMBOL_VOLUME_MAX);
-        int    digits     = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
-
-        if (point <= 0.0) continue;
-
-        MqlTick tick;
-        double spread = 0.0;
-        double bid = 0.0;
-        double ask = 0.0;
-        if (SymbolInfoTick(sym, tick) && point > 0.0) {
-            spread = (tick.ask - tick.bid) / point;
-            bid = tick.bid;
-            ask = tick.ask;
-        }
-
-        PackStr(data, sym);
-        PackF64(data, point);
-        PackF64(data, tick_value);
-        PackF64(data, tick_size);
-        PackF64(data, lot_step);
-        PackF64(data, min_lot);
-        PackF64(data, max_lot);
-        PackF64(data, spread);
-        PackI32(data, digits);
-        PackF64(data, bid);
-        PackF64(data, ask);
+        uchar entry[];
+        if (!AppendSymbolPayload(entry, sym)) continue;
+        PackU32(data, (uint)ArraySize(entry));
+        PackBytes(data, entry, ArraySize(entry));
     }
 
     SendResponse(h, total, data, (uint)ArraySize(data));

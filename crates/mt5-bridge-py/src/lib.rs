@@ -308,27 +308,197 @@ impl From<AccountInfo> for PyAccountInfo {
 #[derive(Clone, Default)]
 pub struct PySymbolInfo {
     #[pyo3(get, set)]
-    pub symbol: String,
+    pub custom: bool,
     #[pyo3(get, set)]
-    pub point: f64,
+    pub chart_mode: i32,
     #[pyo3(get, set)]
-    pub tick_value: f64,
+    pub select: bool,
     #[pyo3(get, set)]
-    pub tick_size: f64,
+    pub visible: bool,
     #[pyo3(get, set)]
-    pub lot_step: f64,
+    pub session_deals: i64,
     #[pyo3(get, set)]
-    pub min_lot: f64,
+    pub session_buy_orders: i64,
     #[pyo3(get, set)]
-    pub max_lot: f64,
+    pub session_sell_orders: i64,
     #[pyo3(get, set)]
-    pub spread: f64,
+    pub volume: i64,
     #[pyo3(get, set)]
-    pub digits: u32,
+    pub volumehigh: i64,
+    #[pyo3(get, set)]
+    pub volumelow: i64,
+    #[pyo3(get, set)]
+    pub time: i64,
+    #[pyo3(get, set)]
+    pub digits: i32,
+    #[pyo3(get, set)]
+    pub spread: i32,
+    #[pyo3(get, set)]
+    pub spread_float: bool,
+    #[pyo3(get, set)]
+    pub ticks_bookdepth: i32,
+    #[pyo3(get, set)]
+    pub trade_calc_mode: i32,
+    #[pyo3(get, set)]
+    pub trade_mode: i32,
+    #[pyo3(get, set)]
+    pub start_time: i64,
+    #[pyo3(get, set)]
+    pub expiration_time: i64,
+    #[pyo3(get, set)]
+    pub trade_stops_level: i32,
+    #[pyo3(get, set)]
+    pub trade_freeze_level: i32,
+    #[pyo3(get, set)]
+    pub trade_exemode: i32,
+    #[pyo3(get, set)]
+    pub swap_mode: i32,
+    #[pyo3(get, set)]
+    pub swap_rollover3days: i32,
+    #[pyo3(get, set)]
+    pub margin_hedged_use_leg: bool,
+    #[pyo3(get, set)]
+    pub expiration_mode: i32,
+    #[pyo3(get, set)]
+    pub filling_mode: i32,
+    #[pyo3(get, set)]
+    pub order_mode: i32,
+    #[pyo3(get, set)]
+    pub order_gtc_mode: i32,
+    #[pyo3(get, set)]
+    pub option_mode: i32,
+    #[pyo3(get, set)]
+    pub option_right: i32,
     #[pyo3(get, set)]
     pub bid: f64,
     #[pyo3(get, set)]
+    pub bidhigh: f64,
+    #[pyo3(get, set)]
+    pub bidlow: f64,
+    #[pyo3(get, set)]
     pub ask: f64,
+    #[pyo3(get, set)]
+    pub askhigh: f64,
+    #[pyo3(get, set)]
+    pub asklow: f64,
+    #[pyo3(get, set)]
+    pub last: f64,
+    #[pyo3(get, set)]
+    pub lasthigh: f64,
+    #[pyo3(get, set)]
+    pub lastlow: f64,
+    #[pyo3(get, set)]
+    pub volume_real: f64,
+    #[pyo3(get, set)]
+    pub volumehigh_real: f64,
+    #[pyo3(get, set)]
+    pub volumelow_real: f64,
+    #[pyo3(get, set)]
+    pub option_strike: f64,
+    #[pyo3(get, set)]
+    pub point: f64,
+    #[pyo3(get, set)]
+    pub trade_tick_value: f64,
+    #[pyo3(get, set)]
+    pub trade_tick_value_profit: f64,
+    #[pyo3(get, set)]
+    pub trade_tick_value_loss: f64,
+    #[pyo3(get, set)]
+    pub trade_tick_size: f64,
+    #[pyo3(get, set)]
+    pub trade_contract_size: f64,
+    #[pyo3(get, set)]
+    pub trade_accrued_interest: f64,
+    #[pyo3(get, set)]
+    pub trade_face_value: f64,
+    #[pyo3(get, set)]
+    pub trade_liquidity_rate: f64,
+    #[pyo3(get, set)]
+    pub volume_min: f64,
+    #[pyo3(get, set)]
+    pub volume_max: f64,
+    #[pyo3(get, set)]
+    pub volume_step: f64,
+    #[pyo3(get, set)]
+    pub volume_limit: f64,
+    #[pyo3(get, set)]
+    pub swap_long: f64,
+    #[pyo3(get, set)]
+    pub swap_short: f64,
+    #[pyo3(get, set)]
+    pub margin_initial: f64,
+    #[pyo3(get, set)]
+    pub margin_maintenance: f64,
+    #[pyo3(get, set)]
+    pub session_volume: f64,
+    #[pyo3(get, set)]
+    pub session_turnover: f64,
+    #[pyo3(get, set)]
+    pub session_interest: f64,
+    #[pyo3(get, set)]
+    pub session_buy_orders_volume: f64,
+    #[pyo3(get, set)]
+    pub session_sell_orders_volume: f64,
+    #[pyo3(get, set)]
+    pub session_open: f64,
+    #[pyo3(get, set)]
+    pub session_close: f64,
+    #[pyo3(get, set)]
+    pub session_aw: f64,
+    #[pyo3(get, set)]
+    pub session_price_settlement: f64,
+    #[pyo3(get, set)]
+    pub session_price_limit_min: f64,
+    #[pyo3(get, set)]
+    pub session_price_limit_max: f64,
+    #[pyo3(get, set)]
+    pub margin_hedged: f64,
+    #[pyo3(get, set)]
+    pub price_change: f64,
+    #[pyo3(get, set)]
+    pub price_volatility: f64,
+    #[pyo3(get, set)]
+    pub price_theoretical: f64,
+    #[pyo3(get, set)]
+    pub price_greeks_delta: f64,
+    #[pyo3(get, set)]
+    pub price_greeks_theta: f64,
+    #[pyo3(get, set)]
+    pub price_greeks_gamma: f64,
+    #[pyo3(get, set)]
+    pub price_greeks_vega: f64,
+    #[pyo3(get, set)]
+    pub price_greeks_rho: f64,
+    #[pyo3(get, set)]
+    pub price_greeks_omega: f64,
+    #[pyo3(get, set)]
+    pub price_sensitivity: f64,
+    #[pyo3(get, set)]
+    pub basis: f64,
+    #[pyo3(get, set)]
+    pub category: String,
+    #[pyo3(get, set)]
+    pub currency_base: String,
+    #[pyo3(get, set)]
+    pub currency_profit: String,
+    #[pyo3(get, set)]
+    pub currency_margin: String,
+    #[pyo3(get, set)]
+    pub bank: String,
+    #[pyo3(get, set)]
+    pub description: String,
+    #[pyo3(get, set)]
+    pub exchange: String,
+    #[pyo3(get, set)]
+    pub formula: String,
+    #[pyo3(get, set)]
+    pub isin: String,
+    #[pyo3(get, set)]
+    pub name: String,
+    #[pyo3(get, set)]
+    pub page: String,
+    #[pyo3(get, set)]
+    pub path: String,
 }
 
 #[pymethods]
@@ -338,27 +508,87 @@ impl PySymbolInfo {
         Self::default()
     }
 
-    /// Rounds `lot` to the nearest valid lot step clamped to `[min_lot, max_lot]`, or `0.0` if below `min_lot`.
+    #[getter]
+    fn symbol(&self) -> String {
+        self.name.clone()
+    }
+
+    #[setter]
+    fn set_symbol(&mut self, value: String) {
+        self.name = value;
+    }
+
+    #[getter]
+    fn tick_value(&self) -> f64 {
+        self.trade_tick_value
+    }
+
+    #[setter]
+    fn set_tick_value(&mut self, value: f64) {
+        self.trade_tick_value = value;
+    }
+
+    #[getter]
+    fn tick_size(&self) -> f64 {
+        self.trade_tick_size
+    }
+
+    #[setter]
+    fn set_tick_size(&mut self, value: f64) {
+        self.trade_tick_size = value;
+    }
+
+    #[getter]
+    fn lot_step(&self) -> f64 {
+        self.volume_step
+    }
+
+    #[setter]
+    fn set_lot_step(&mut self, value: f64) {
+        self.volume_step = value;
+    }
+
+    #[getter]
+    fn min_lot(&self) -> f64 {
+        self.volume_min
+    }
+
+    #[setter]
+    fn set_min_lot(&mut self, value: f64) {
+        self.volume_min = value;
+    }
+
+    #[getter]
+    fn max_lot(&self) -> f64 {
+        self.volume_max
+    }
+
+    #[setter]
+    fn set_max_lot(&mut self, value: f64) {
+        self.volume_max = value;
+    }
+
+    /// Rounds `lot` to the nearest valid lot step clamped to `[volume_min, volume_max]`, or `0.0` if below `volume_min`.
     fn round_lot(&self, lot: f64) -> f64 {
         self.to_rust().round_lot(lot)
     }
 
-    /// Floors `lot` down to the nearest valid lot step without exceeding it, or `0.0` if below `min_lot`.
+    /// Floors `lot` down to the nearest valid lot step without exceeding it, or `0.0` if below `volume_min`.
     fn floor_lot(&self, lot: f64) -> f64 {
         self.to_rust().floor_lot(lot)
     }
 
-    /// Ceils `lot` up to the nearest valid lot step clamped to `[min_lot, max_lot]`.
+    /// Ceils `lot` up to the nearest valid lot step clamped to `[volume_min, volume_max]`.
     fn ceil_lot(&self, lot: f64) -> f64 {
         self.to_rust().ceil_lot(lot)
     }
 
-    /// Returns `True` if `lot` satisfies `min_lot`, `max_lot`, and `lot_step` constraints.
+    /// Returns `True` if `lot` satisfies `volume_min`, `volume_max`, and `volume_step` constraints.
     fn is_valid_lot(&self, lot: f64) -> bool {
         self.to_rust().is_valid_lot(lot)
     }
 
-    /// Number of decimal digits for trade volumes on this symbol based on `lot_step`.
+    /// Number of decimal digits for trade volumes on this symbol based on `volume_step`.
     fn lot_digits(&self) -> u32 {
         self.to_rust().lot_digits()
     }
@@ -368,20 +598,20 @@ impl PySymbolInfo {
         self.to_rust().point_value(volume)
     }
 
-    /// Normalizes `price` according to `tick_size` and `digits`.
+    /// Normalizes `price` according to `trade_tick_size` and `digits`.
     fn round_price(&self, price: f64) -> f64 {
         self.to_rust().round_price(price)
     }
 
-    /// Price-move to account-currency multiplier per unit volume (`tick_value / tick_size`).
+    /// Price-move to account-currency multiplier per unit volume (`trade_tick_value / trade_tick_size`).
     fn price_multiplier(&self) -> f64 {
         self.to_rust().price_multiplier()
     }
 
     fn __repr__(&self) -> String {
         format!(
-            "SymbolInfo(symbol={}, bid={}, ask={}, digits={})",
-            self.symbol, self.bid, self.ask, self.digits
+            "SymbolInfo(name={}, bid={}, ask={}, digits={})",
+            self.name, self.bid, self.ask, self.digits
         )
     }
 }
@@ -389,17 +619,102 @@ impl PySymbolInfo {
 impl PySymbolInfo {
     fn to_rust(&self) -> SymbolInfo {
         SymbolInfo {
-            symbol: self.symbol.clone(),
-            point: self.point,
-            tick_value: self.tick_value,
-            tick_size: self.tick_size,
-            lot_step: self.lot_step,
-            min_lot: self.min_lot,
-            max_lot: self.max_lot,
-            spread: self.spread,
+            custom: self.custom,
+            chart_mode: self.chart_mode,
+            select: self.select,
+            visible: self.visible,
+            session_deals: self.session_deals,
+            session_buy_orders: self.session_buy_orders,
+            session_sell_orders: self.session_sell_orders,
+            volume: self.volume,
+            volumehigh: self.volumehigh,
+            volumelow: self.volumelow,
+            time: self.time,
             digits: self.digits,
+            spread: self.spread,
+            spread_float: self.spread_float,
+            ticks_bookdepth: self.ticks_bookdepth,
+            trade_calc_mode: self.trade_calc_mode,
+            trade_mode: self.trade_mode,
+            start_time: self.start_time,
+            expiration_time: self.expiration_time,
+            trade_stops_level: self.trade_stops_level,
+            trade_freeze_level: self.trade_freeze_level,
+            trade_exemode: self.trade_exemode,
+            swap_mode: self.swap_mode,
+            swap_rollover3days: self.swap_rollover3days,
+            margin_hedged_use_leg: self.margin_hedged_use_leg,
+            expiration_mode: self.expiration_mode,
+            filling_mode: self.filling_mode,
+            order_mode: self.order_mode,
+            order_gtc_mode: self.order_gtc_mode,
+            option_mode: self.option_mode,
+            option_right: self.option_right,
             bid: self.bid,
+            bidhigh: self.bidhigh,
+            bidlow: self.bidlow,
             ask: self.ask,
+            askhigh: self.askhigh,
+            asklow: self.asklow,
+            last: self.last,
+            lasthigh: self.lasthigh,
+            lastlow: self.lastlow,
+            volume_real: self.volume_real,
+            volumehigh_real: self.volumehigh_real,
+            volumelow_real: self.volumelow_real,
+            option_strike: self.option_strike,
+            point: self.point,
+            trade_tick_value: self.trade_tick_value,
+            trade_tick_value_profit: self.trade_tick_value_profit,
+            trade_tick_value_loss: self.trade_tick_value_loss,
+            trade_tick_size: self.trade_tick_size,
+            trade_contract_size: self.trade_contract_size,
+            trade_accrued_interest: self.trade_accrued_interest,
+            trade_face_value: self.trade_face_value,
+            trade_liquidity_rate: self.trade_liquidity_rate,
+            volume_min: self.volume_min,
+            volume_max: self.volume_max,
+            volume_step: self.volume_step,
+            volume_limit: self.volume_limit,
+            swap_long: self.swap_long,
+            swap_short: self.swap_short,
+            margin_initial: self.margin_initial,
+            margin_maintenance: self.margin_maintenance,
+            session_volume: self.session_volume,
+            session_turnover: self.session_turnover,
+            session_interest: self.session_interest,
+            session_buy_orders_volume: self.session_buy_orders_volume,
+            session_sell_orders_volume: self.session_sell_orders_volume,
+            session_open: self.session_open,
+            session_close: self.session_close,
+            session_aw: self.session_aw,
+            session_price_settlement: self.session_price_settlement,
+            session_price_limit_min: self.session_price_limit_min,
+            session_price_limit_max: self.session_price_limit_max,
+            margin_hedged: self.margin_hedged,
+            price_change: self.price_change,
+            price_volatility: self.price_volatility,
+            price_theoretical: self.price_theoretical,
+            price_greeks_delta: self.price_greeks_delta,
+            price_greeks_theta: self.price_greeks_theta,
+            price_greeks_gamma: self.price_greeks_gamma,
+            price_greeks_vega: self.price_greeks_vega,
+            price_greeks_rho: self.price_greeks_rho,
+            price_greeks_omega: self.price_greeks_omega,
+            price_sensitivity: self.price_sensitivity,
+            basis: self.basis,
+            category: self.category.clone(),
+            currency_base: self.currency_base.clone(),
+            currency_profit: self.currency_profit.clone(),
+            currency_margin: self.currency_margin.clone(),
+            bank: self.bank.clone(),
+            description: self.description.clone(),
+            exchange: self.exchange.clone(),
+            formula: self.formula.clone(),
+            isin: self.isin.clone(),
+            name: self.name.clone(),
+            page: self.page.clone(),
+            path: self.path.clone(),
         }
     }
 }
@@ -407,17 +722,102 @@ impl PySymbolInfo {
 impl From<SymbolInfo> for PySymbolInfo {
     fn from(s: SymbolInfo) -> Self {
         Self {
-            symbol: s.symbol,
-            point: s.point,
-            tick_value: s.tick_value,
-            tick_size: s.tick_size,
-            lot_step: s.lot_step,
-            min_lot: s.min_lot,
-            max_lot: s.max_lot,
-            spread: s.spread,
+            custom: s.custom,
+            chart_mode: s.chart_mode,
+            select: s.select,
+            visible: s.visible,
+            session_deals: s.session_deals,
+            session_buy_orders: s.session_buy_orders,
+            session_sell_orders: s.session_sell_orders,
+            volume: s.volume,
+            volumehigh: s.volumehigh,
+            volumelow: s.volumelow,
+            time: s.time,
             digits: s.digits,
+            spread: s.spread,
+            spread_float: s.spread_float,
+            ticks_bookdepth: s.ticks_bookdepth,
+            trade_calc_mode: s.trade_calc_mode,
+            trade_mode: s.trade_mode,
+            start_time: s.start_time,
+            expiration_time: s.expiration_time,
+            trade_stops_level: s.trade_stops_level,
+            trade_freeze_level: s.trade_freeze_level,
+            trade_exemode: s.trade_exemode,
+            swap_mode: s.swap_mode,
+            swap_rollover3days: s.swap_rollover3days,
+            margin_hedged_use_leg: s.margin_hedged_use_leg,
+            expiration_mode: s.expiration_mode,
+            filling_mode: s.filling_mode,
+            order_mode: s.order_mode,
+            order_gtc_mode: s.order_gtc_mode,
+            option_mode: s.option_mode,
+            option_right: s.option_right,
             bid: s.bid,
+            bidhigh: s.bidhigh,
+            bidlow: s.bidlow,
             ask: s.ask,
+            askhigh: s.askhigh,
+            asklow: s.asklow,
+            last: s.last,
+            lasthigh: s.lasthigh,
+            lastlow: s.lastlow,
+            volume_real: s.volume_real,
+            volumehigh_real: s.volumehigh_real,
+            volumelow_real: s.volumelow_real,
+            option_strike: s.option_strike,
+            point: s.point,
+            trade_tick_value: s.trade_tick_value,
+            trade_tick_value_profit: s.trade_tick_value_profit,
+            trade_tick_value_loss: s.trade_tick_value_loss,
+            trade_tick_size: s.trade_tick_size,
+            trade_contract_size: s.trade_contract_size,
+            trade_accrued_interest: s.trade_accrued_interest,
+            trade_face_value: s.trade_face_value,
+            trade_liquidity_rate: s.trade_liquidity_rate,
+            volume_min: s.volume_min,
+            volume_max: s.volume_max,
+            volume_step: s.volume_step,
+            volume_limit: s.volume_limit,
+            swap_long: s.swap_long,
+            swap_short: s.swap_short,
+            margin_initial: s.margin_initial,
+            margin_maintenance: s.margin_maintenance,
+            session_volume: s.session_volume,
+            session_turnover: s.session_turnover,
+            session_interest: s.session_interest,
+            session_buy_orders_volume: s.session_buy_orders_volume,
+            session_sell_orders_volume: s.session_sell_orders_volume,
+            session_open: s.session_open,
+            session_close: s.session_close,
+            session_aw: s.session_aw,
+            session_price_settlement: s.session_price_settlement,
+            session_price_limit_min: s.session_price_limit_min,
+            session_price_limit_max: s.session_price_limit_max,
+            margin_hedged: s.margin_hedged,
+            price_change: s.price_change,
+            price_volatility: s.price_volatility,
+            price_theoretical: s.price_theoretical,
+            price_greeks_delta: s.price_greeks_delta,
+            price_greeks_theta: s.price_greeks_theta,
+            price_greeks_gamma: s.price_greeks_gamma,
+            price_greeks_vega: s.price_greeks_vega,
+            price_greeks_rho: s.price_greeks_rho,
+            price_greeks_omega: s.price_greeks_omega,
+            price_sensitivity: s.price_sensitivity,
+            basis: s.basis,
+            category: s.category,
+            currency_base: s.currency_base,
+            currency_profit: s.currency_profit,
+            currency_margin: s.currency_margin,
+            bank: s.bank,
+            description: s.description,
+            exchange: s.exchange,
+            formula: s.formula,
+            isin: s.isin,
+            name: s.name,
+            page: s.page,
+            path: s.path,
         }
     }
 }
@@ -3016,7 +3416,7 @@ fn query_symbols_filtered(
     group: Option<&str>,
 ) -> mt5_bridge::error::Result<Vec<SymbolInfo>> {
     match group {
-        Some(mask) => inner.symbols_filtered(|s| matches_group_mask(&s.symbol, mask)),
+        Some(mask) => inner.symbols_filtered(|s| matches_group_mask(&s.name, mask)),
         None => inner.symbols(),
     }
 }

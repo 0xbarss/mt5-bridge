@@ -193,7 +193,9 @@ def test_sync_market_data(client):
         info = client.symbol_info(symbol)
         check(f"symbol_info({symbol}) returns PySymbolInfo", isinstance(info, mb.PySymbolInfo))
         if isinstance(info, mb.PySymbolInfo):
-            check(f"symbol_info.symbol == {symbol}", info.symbol == symbol)
+            check(f"symbol_info.symbol alias == {symbol}", info.symbol == symbol)
+            check(f"symbol_info.name == {symbol}", info.name == symbol)
+            check("symbol_info wide strings are str", isinstance(info.currency_base, str) and isinstance(info.description, str))
             check(f"symbol_info.bid is float", isinstance(info.bid, float))
             check(f"symbol_info.ask is float", isinstance(info.ask, float))
             check(f"symbol_info.digits is int", isinstance(info.digits, int))

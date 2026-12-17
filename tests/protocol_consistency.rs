@@ -179,6 +179,118 @@ fn ea_token_format_matches_the_rust_wire_id() {
 }
 
 #[test]
+fn ea_symbol_payload_layout_matches_rust_wire_order() {
+    let ea = ea_source();
+    let start = ea
+        .find("bool AppendSymbolPayload(")
+        .expect("EA AppendSymbolPayload must be present");
+    let body = &ea[start..];
+    let body = &body[..body
+        .find("\n}\n")
+        .expect("end of EA AppendSymbolPayload body")];
+
+    let mut fields: Vec<(String, String, String)> = Vec::new();
+    for line in body.lines() {
+        let line = line.trim();
+        if let Some(rest) = line.strip_prefix("Pack") {
+            let (pack_type, call) = rest
+                .split_once("(data, ")
+                .unwrap_or_else(|| panic!("malformed pack call: {line}"));
+            let symbol_const = call
+                .split("SYMBOL_")
+                .nth(1)
+                .unwrap_or_else(|| panic!("missing SYMBOL_ constant: {line}"));
+            let suffix = symbol_const
+                .split(|c: char| !c.is_ascii_uppercase() && !c.is_ascii_digit() && c != '_')
+                .next()
+                .unwrap();
+            fields.push((
+                pack_type.to_string(),
+                format!("SYMBOL_{suffix}"),
+                call.to_string(),
+            ));
+        }
+    }
+    assert_eq!(
+        fields.len(),
+        96,
+        "EA AppendSymbolPayload must serialize 96 fields"
+    );
+
+    let layouts = mt5_bridge::schema::wire_layouts();
+    let layout = layouts
+        .iter()
+        .find(|l| l.name == "Mt5SymInfo")
+        .expect("Mt5SymInfo layout");
+    assert_eq!(layout.size, 569);
+    assert_eq!(layout.fields.len(), 84);
+
+    let bools = [
+        "CUSTOM",
+        "SELECT",
+        "VISIBLE",
+        "SPREAD_FLOAT",
+        "MARGIN_HEDGED_USE_LEG",
+    ];
+    let wide_ints = [
+        "SESSION_DEALS",
+        "SESSION_BUY_ORDERS",
+        "SESSION_SELL_ORDERS",
+        "VOLUME",
+        "VOLUMEHIGH",
+        "VOLUMELOW",
+        "TIME",
+        "START_TIME",
+        "EXPIRATION_TIME",
+    ];
+
+    for (idx, field) in layout.fields.iter().enumerate() {
+        let (pack_type, ea_const, call) = &fields[idx];
+        let suffix = field.name.to_ascii_uppercase();
+        assert_eq!(
+            ea_const,
+            &format!("SYMBOL_{suffix}"),
+            "EA symbol field {idx} does not match Rust {}",
+            field.name
+        );
+        if bools.contains(&suffix.as_str()) {
+            assert_eq!(pack_type, "U8", "pack width for {ea_const}");
+            assert!(call.contains("SymbolInfoInteger"), "source for {ea_const}");
+        } else if wide_ints.contains(&suffix.as_str()) {
+            assert_eq!(pack_type, "I64", "pack width for {ea_const}");
+            assert!(call.contains("SymbolInfoInteger"), "source for {ea_const}");
+        } else if idx >= 31 {
+            assert_eq!(pack_type, "F64", "pack width for {ea_const}");
+            assert!(call.contains("SymbolInfoDouble"), "source for {ea_const}");
+        } else {
+            assert_eq!(pack_type, "I32", "pack width for {ea_const}");
+            assert!(call.contains("SymbolInfoInteger"), "source for {ea_const}");
+        }
+    }
+
+    let strings = [
+        "SYMBOL_CATEGORY",
+        "SYMBOL_CURRENCY_BASE",
+        "SYMBOL_CURRENCY_PROFIT",
+        "SYMBOL_CURRENCY_MARGIN",
+        "SYMBOL_BANK",
+        "SYMBOL_DESCRIPTION",
+        "SYMBOL_EXCHANGE",
+        "SYMBOL_FORMULA",
+        "SYMBOL_ISIN",
+        "SYMBOL_NAME",
+        "SYMBOL_PAGE",
+        "SYMBOL_PATH",
+    ];
+    for (offset, expected) in strings.iter().enumerate() {
+        let (pack_type, ea_const, call) = &fields[84 + offset];
+        assert_eq!(ea_const, expected, "EA symbol string field {offset}");
+        assert_eq!(pack_type, "Str", "pack type for {expected}");
+        assert!(call.contains("SymbolInfoString"), "source for {expected}");
+    }
+}
+
+#[test]
 fn ea_account_response_layout_matches_rust_wire_order() {
     let ea = ea_source();
     let body = &ea[ea.find("void HandleAccount(").expect("HandleAccount")..];

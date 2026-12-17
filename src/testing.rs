@@ -9,7 +9,7 @@ use crate::ffi::{
     Mt5BarEvent, Mt5BookEvent, Mt5Deal, Mt5Order, Mt5Position, Mt5Rate, Mt5SymInfo, Mt5Tick,
     Mt5TickEvent, Mt5TradeEvent, Mt5TradeResult, PacketKind, ProtocolCmd, PROTOCOL_VERSION,
 };
-use crate::protocol::{read_frame, write_frame, PayloadReader, PayloadWriter};
+use crate::protocol::{read_frame, write_frame, PayloadReader};
 use crate::transport::ConnectionConfig;
 use crate::types::parse_wire_id;
 
@@ -68,6 +68,120 @@ impl ServerState {
 fn as_bytes<T: Copy>(val: &T) -> &[u8] {
     // Safety: all FFI wire structs are #[repr(C, packed)] POD types with no padding invariants.
     unsafe { std::slice::from_raw_parts((val as *const T) as *const u8, size_of::<T>()) }
+}
+
+fn push_wire_str(out: &mut Vec<u8>, value: &str) {
+    out.extend_from_slice(&(value.len() as u32).to_le_bytes());
+    out.extend_from_slice(value.as_bytes());
+}
+
+fn fake_symbol_info() -> Mt5SymInfo {
+    Mt5SymInfo {
+        custom: 0,
+        chart_mode: 1,
+        select: 1,
+        visible: 1,
+        session_deals: 42,
+        session_buy_orders: 3,
+        session_sell_orders: 4,
+        volume: 100,
+        volumehigh: 200,
+        volumelow: 50,
+        time: 1_700_000_000,
+        digits: 5,
+        spread: 2,
+        spread_float: 1,
+        ticks_bookdepth: 10,
+        trade_calc_mode: 0,
+        trade_mode: 4,
+        start_time: 0,
+        expiration_time: 0,
+        trade_stops_level: 10,
+        trade_freeze_level: 5,
+        trade_exemode: 2,
+        swap_mode: 1,
+        swap_rollover3days: 3,
+        margin_hedged_use_leg: 1,
+        expiration_mode: 1,
+        filling_mode: 1,
+        order_mode: 127,
+        order_gtc_mode: 0,
+        option_mode: 0,
+        option_right: 0,
+        bid: 1.0850,
+        bidhigh: 1.0900,
+        bidlow: 1.0800,
+        ask: 1.0852,
+        askhigh: 1.0900,
+        asklow: 1.0800,
+        last: 1.0851,
+        lasthigh: 1.0900,
+        lastlow: 1.0800,
+        volume_real: 100.25,
+        volumehigh_real: 200.5,
+        volumelow_real: 50.25,
+        option_strike: 1.1,
+        point: 0.00001,
+        trade_tick_value: 1.0,
+        trade_tick_value_profit: 1.1,
+        trade_tick_value_loss: 0.9,
+        trade_tick_size: 0.00001,
+        trade_contract_size: 100_000.0,
+        trade_accrued_interest: 0.01,
+        trade_face_value: 1_000.0,
+        trade_liquidity_rate: 0.02,
+        volume_min: 0.01,
+        volume_max: 100.0,
+        volume_step: 0.01,
+        volume_limit: 200.0,
+        swap_long: -0.5,
+        swap_short: -0.3,
+        margin_initial: 1.0,
+        margin_maintenance: 0.5,
+        session_volume: 100.0,
+        session_turnover: 1000.0,
+        session_interest: 0.5,
+        session_buy_orders_volume: 60.0,
+        session_sell_orders_volume: 40.0,
+        session_open: 1.0840,
+        session_close: 1.0845,
+        session_aw: 1.0851,
+        session_price_settlement: 1.0850,
+        session_price_limit_min: 1.0700,
+        session_price_limit_max: 1.1000,
+        margin_hedged: 1.0,
+        price_change: 0.0010,
+        price_volatility: 0.0020,
+        price_theoretical: 0.0,
+        price_greeks_delta: 0.0,
+        price_greeks_theta: 0.0,
+        price_greeks_gamma: 0.0,
+        price_greeks_vega: 0.0,
+        price_greeks_rho: 0.0,
+        price_greeks_omega: 0.0,
+        price_sensitivity: 0.0,
+        basis: 0.0,
+    }
+}
+
+fn push_symbol_payload(out: &mut Vec<u8>, info: &Mt5SymInfo, name: &str) {
+    out.extend_from_slice(as_bytes(info));
+    for value in [
+        "Forex",
+        "EUR",
+        "USD",
+        "EUR",
+        "Fake Bank",
+        "Euro vs US Dollar",
+        "FX",
+        name,
+        "US0000000000",
+        name,
+        "overview",
+        "Forex\\Majors",
+    ] {
+        push_wire_str(out, value);
+    }
 }
 
 fn write_fixed_cstr(dst: &mut [u8], s: &str) {
@@ -232,25 +346,16 @@ impl FakeEaServer {
                         }
                         x if x == ProtocolCmd::SymInfo as u16 => {
                             let _sym = read_wire_str(&mut reader);
-                            let info = Mt5SymInfo {
-                                point: 0.00001,
-                                digits: 5,
-                                spread: 2.0,
-                                bid: 1.0850,
-                                ask: 1.0852,
-                                min_lot: 0.01,
-                                max_lot: 100.0,
-                                lot_step: 0.01,
-                                tick_value: 1.0,
-                                tick_size: 0.00001,
-                            };
+                            let info = fake_symbol_info();
+                            let mut p = Vec::new();
+                            push_symbol_payload(&mut p, &info, "EURUSD");
                             let _ = write_frame(
                                 &mut server_stream,
                                 PacketKind::Response,
                                 cmd_id,
                                 1,
                                 req_id,
-                                as_bytes(&info),
+                                &p,
                             )
                             .await;
                             false
@@ -541,16 +646,13 @@ impl FakeEaServer {
                             false
                         }
                         x if x == ProtocolCmd::SymbolsGet as u16 => {
-                            let info = Mt5SymInfo {
-                                digits: 5,
-                                ..Default::default()
-                            };
+                            let info = fake_symbol_info();
                             let mut p = Vec::new();
                             for sym in ["EURUSD", "GBPUSD"] {
-                                let mut w = PayloadWriter::new();
-                                w.push_str(sym);
-                                p.extend_from_slice(&w.into_bytes());
-                                p.extend_from_slice(as_bytes(&info));
+                                let mut entry = Vec::new();
+                                push_symbol_payload(&mut entry, &info, sym);
+                                p.extend_from_slice(&(entry.len() as u32).to_le_bytes());
+                                p.extend_from_slice(&entry);
                             }
                             let _ = write_frame(
                                 &mut server_stream,
@@ -857,17 +959,14 @@ mod tests {
         let client = FakeEaServer::connect(FakeEaConfig::default()).unwrap();
         let symbols = client.symbols().unwrap();
         assert_eq!(
-            symbols
-                .iter()
-                .map(|s| s.symbol.as_str())
-                .collect::<Vec<_>>(),
+            symbols.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(),
             vec!["EURUSD", "GBPUSD"]
         );
         let filtered = client
-            .symbols_filtered(|s| s.symbol.starts_with("EUR"))
+            .symbols_filtered(|s| s.name.starts_with("EUR"))
             .unwrap();
         assert_eq!(filtered.len(), 1);
-        assert_eq!(filtered[0].symbol, "EURUSD");
+        assert_eq!(filtered[0].name, "EURUSD");
     }
 
     #[test]

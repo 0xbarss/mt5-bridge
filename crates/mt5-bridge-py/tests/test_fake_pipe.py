@@ -45,7 +45,110 @@ def test_fake_pipe_account_market_and_ping():
     assert tick.bid < tick.ask
 
     info = client.symbol_info("EURUSD")
+    assert info.name == "EURUSD"
+    assert info.symbol == "EURUSD"
+    assert info.custom is False
+    assert info.chart_mode == 1
+    assert info.select is True
+    assert info.visible is True
+    assert info.session_deals == 42
+    assert info.session_buy_orders == 3
+    assert info.session_sell_orders == 4
+    assert info.volume == 100
+    assert info.volumehigh == 200
+    assert info.volumelow == 50
+    assert info.time == 1_700_000_000
     assert info.digits == 5
+    assert info.spread == 2
+    assert info.spread_float is True
+    assert info.ticks_bookdepth == 10
+    assert info.trade_calc_mode == 0
+    assert info.trade_mode == 4
+    assert info.start_time == 0
+    assert info.expiration_time == 0
+    assert info.trade_stops_level == 10
+    assert info.trade_freeze_level == 5
+    assert info.trade_exemode == 2
+    assert info.swap_mode == 1
+    assert info.swap_rollover3days == 3
+    assert info.margin_hedged_use_leg is True
+    assert info.expiration_mode == 1
+    assert info.filling_mode == 1
+    assert info.order_mode == 127
+    assert info.order_gtc_mode == 0
+    assert info.option_mode == 0
+    assert info.option_right == 0
+    assert info.bid == 1.0850
+    assert info.bidhigh == 1.0900
+    assert info.bidlow == 1.0800
+    assert info.ask == 1.0852
+    assert info.askhigh == 1.0900
+    assert info.asklow == 1.0800
+    assert info.last == 1.0851
+    assert info.lasthigh == 1.0900
+    assert info.lastlow == 1.0800
+    assert info.volume_real == 100.25
+    assert info.volumehigh_real == 200.5
+    assert info.volumelow_real == 50.25
+    assert info.option_strike == 1.1
+    assert info.point == 0.00001
+    assert info.trade_tick_value == 1.0
+    assert info.trade_tick_value_profit == 1.1
+    assert info.trade_tick_value_loss == 0.9
+    assert info.trade_tick_size == 0.00001
+    assert info.trade_contract_size == 100_000.0
+    assert info.trade_accrued_interest == 0.01
+    assert info.trade_face_value == 1_000.0
+    assert info.trade_liquidity_rate == 0.02
+    assert info.volume_min == 0.01
+    assert info.volume_max == 100.0
+    assert info.volume_step == 0.01
+    assert info.volume_limit == 200.0
+    assert info.swap_long == -0.5
+    assert info.swap_short == -0.3
+    assert info.margin_initial == 1.0
+    assert info.margin_maintenance == 0.5
+    assert info.session_volume == 100.0
+    assert info.session_turnover == 1000.0
+    assert info.session_interest == 0.5
+    assert info.session_buy_orders_volume == 60.0
+    assert info.session_sell_orders_volume == 40.0
+    assert info.session_open == 1.0840
+    assert info.session_close == 1.0845
+    assert info.session_aw == 1.0851
+    assert info.session_price_settlement == 1.0850
+    assert info.session_price_limit_min == 1.0700
+    assert info.session_price_limit_max == 1.1000
+    assert info.margin_hedged == 1.0
+    assert info.price_change == 0.0010
+    assert info.price_volatility == 0.0020
+    assert info.price_theoretical == 0.0
+    assert info.price_greeks_delta == 0.0
+    assert info.price_greeks_theta == 0.0
+    assert info.price_greeks_gamma == 0.0
+    assert info.price_greeks_vega == 0.0
+    assert info.price_greeks_rho == 0.0
+    assert info.price_greeks_omega == 0.0
+    assert info.price_sensitivity == 0.0
+    assert info.basis == 0.0
+    assert info.category == "Forex"
+    assert info.currency_base == "EUR"
+    assert info.currency_profit == "USD"
+    assert info.currency_margin == "EUR"
+    assert info.bank == "Fake Bank"
+    assert info.description == "Euro vs US Dollar"
+    assert info.exchange == "FX"
+    assert info.formula == "EURUSD"
+    assert info.isin == "US0000000000"
+    assert info.name == "EURUSD"
+    assert info.page == "overview"
+    assert info.path == "Forex\\Majors"
+    # Legacy aliases remain readable and writable.
+    assert info.tick_value == 1.0
+    assert info.tick_size == 0.00001
+    assert info.lot_step == 0.01
+    assert info.min_lot == 0.01
+    assert info.max_lot == 100.0
 
     bars = client.copy_bars("EURUSD", "M1", 1_700_000_000, 1_700_000_600)
     assert len(bars) >= 1
@@ -53,6 +156,13 @@ def test_fake_pipe_account_market_and_ping():
     assert client.symbols_total() == 2
     syms = client.symbols_page(0, 10)
     assert [s.symbol for s in syms] == ["EURUSD", "GBPUSD"]
+    assert [s.name for s in syms] == ["EURUSD", "GBPUSD"]
+    assert syms[0].trade_mode == 4
+    assert syms[0].filling_mode == 1
+    assert syms[0].currency_base == "EUR"
+    assert syms[0].description == "Euro vs US Dollar"
+    assert syms[1].currency_base == "EUR"
+    assert syms[1].name == "GBPUSD"
 
     client.shutdown()
 
@@ -244,7 +354,12 @@ def test_fake_pipe_async_client_parity():
 
         client.set_symbol_cache_ttl(10.0)
         info = await client.symbol_info_fresh("EURUSD")
+        assert info.name == "EURUSD"
+        assert info.symbol == "EURUSD"
         assert info.digits == 5
+        assert info.trade_mode == 4
+        assert info.volume_min == 0.01
+        assert info.currency_base == "EUR"
         client.clear_symbol_cache()
 
         assert await client.symbols_total() == 2
@@ -291,6 +406,59 @@ def test_fake_pipe_symbol_helpers():
     assert sym.point_value(1.0) > 0.0
     assert sym.price_multiplier() > 0.0
     client.shutdown()
+
+
+def test_py_symbol_info_official_fields_and_legacy_aliases():
+    sym = mb.PySymbolInfo()
+    assert sym.name == ""
+    assert sym.symbol == ""
+    assert sym.trade_tick_value == 0.0
+    assert sym.trade_tick_size == 0.0
+    assert sym.volume_step == 0.0
+    assert sym.volume_min == 0.0
+    assert sym.volume_max == 0.0
+
+    sym.name = "EURUSD"
+    sym.point = 0.00001
+    sym.digits = 5
+    sym.spread = 2
+    sym.volume_min = 0.01
+    sym.volume_max = 100.0
+    sym.volume_step = 0.01
+    sym.trade_tick_value = 1.0
+    sym.trade_tick_size = 0.00001
+    assert sym.symbol == "EURUSD"
+    assert sym.tick_value == 1.0
+    assert sym.tick_size == 0.00001
+    assert sym.lot_step == 0.01
+    assert sym.min_lot == 0.01
+    assert sym.max_lot == 100.0
+
+    # Setting legacy aliases updates the official fields.
+    sym.symbol = "GBPUSD"
+    sym.tick_value = 2.0
+    sym.tick_size = 0.0001
+    sym.lot_step = 0.1
+    sym.min_lot = 0.1
+    sym.max_lot = 50.0
+    assert sym.name == "GBPUSD"
+    assert sym.trade_tick_value == 2.0
+    assert sym.trade_tick_size == 0.0001
+    assert sym.volume_step == 0.1
+    assert sym.volume_min == 0.1
+    assert sym.volume_max == 50.0
+
+    sym.trade_mode = 4
+    sym.filling_mode = 1
+    sym.currency_base = "GBP"
+    assert sym.trade_mode == 4
+    assert sym.filling_mode == 1
+    assert sym.currency_base == "GBP"
+    assert "SymbolInfo(name=GBPUSD" in repr(sym)
+
+    assert sym.lot_digits() == 1
+    assert abs(sym.round_lot(0.26) - 0.3) < 1e-9
+    assert sym.is_valid_lot(0.3)
 
 
 def test_fake_pipe_rates_and_chunked_history():

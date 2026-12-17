@@ -65,7 +65,7 @@ impl SymbolRegistry {
             .read()
             .unwrap()
             .iter()
-            .find(|s| s.symbol == symbol)
+            .find(|s| s.name == symbol)
             .cloned()
     }
 
@@ -92,7 +92,7 @@ mod tests {
 
     fn make_info(symbol: &str) -> SymbolInfo {
         SymbolInfo {
-            symbol: symbol.into(),
+            name: symbol.into(),
             ..Default::default()
         }
     }
@@ -106,9 +106,9 @@ mod tests {
         assert!(registry.find("EURUSD").is_some());
         assert!(registry.find("XYZ").is_none());
 
-        let filtered: Vec<_> = registry.symbols_filtered(|s| s.symbol.starts_with("EUR"));
+        let filtered: Vec<_> = registry.symbols_filtered(|s| s.name.starts_with("EUR"));
         assert_eq!(filtered.len(), 1);
-        assert_eq!(filtered[0].symbol, "EURUSD");
+        assert_eq!(filtered[0].name, "EURUSD");
     }
 
     #[test]

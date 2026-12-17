@@ -13,13 +13,34 @@ This document details protocol evolution across versions and provides migration 
 | **v6** | `6` | Expanded `PacketHdr` from 12 bytes to 16 bytes with `request_id`. Added `event_seq` to `Mt5TickEvent` (88 B), `Mt5TradeEvent` (176 B), `Mt5BookEvent` (72 B). |
 | **v7** | `7` | Expanded `Mt5SymInfo` from 60 bytes to 76 bytes (added `bid` and `ask`). Added closed bar streaming (`CMD_SUBSCRIBE_BARS`, `CMD_UNSUBSCRIBE_BARS`, `Mt5BarEvent` 96 bytes). |
 | **v8** | `8` | Python event streaming exports (`RegisterEventCallback`, `PollEvent`, `EventsDroppedTotal`, `GetOrphanCount`). |
-| **v9** | `9` *(Current)* | Widened `CMD_ACCOUNT` response to all 28 official account fields (151-byte fixed prefix + four length-prefixed strings). |
+| **v9** | `9` *(Current)* | Widened `CMD_ACCOUNT` to all 28 official account fields (151-byte prefix + 4 strings), and widened `CMD_SYM_INFO` and `CMD_SYMBOLS_GET` to all 96 official symbol fields (569-byte `Mt5SymInfo` numeric prefix + 12 strings; minimum payload 617 bytes). |
 
 ---
 
 ## 2. Migrating to Protocol v9
 
 ### Wire Protocol Updates
+- **`PROTOCOL_VERSION` bumped:** Rust and MQL5 report protocol version `9`; clients and EAs that enforce handshake version equality must be updated together.
+- **`CMD_SYM_INFO` response widened:** starts with a packed 569-byte `Mt5SymInfo` numeric prefix covering 84 official numeric symbol fields, followed by twelve length-prefixed UTF-8 strings in this order: `category`, `currency_base`, `currency_profit`, `currency_margin`, `bank`, `description`, `exchange`, `formula`, `isin`, `name`, `page`, `path`. The minimum payload is 617 bytes. The previous v8 payload was a 76-byte `Mt5SymInfo` struct.
+- **`CMD_SYMBOLS_GET` response re-framed:** entries are now `[u32 payload_len][wide symbol payload]`, where each payload is identical to a `CMD_SYM_INFO` response. The previous framing was `[u32 name_len][name][76-byte Mt5SymInfo]`. Clients must reject truncated entries and payloads with trailing bytes.
+
+### Rust API Renames & Additions
+- `SymbolInfo` now follows the official MT5 `symbol_info()` field names:
+  - `symbol` → `name`
+  - `tick_value` → `trade_tick_value`
+  - `tick_size` → `trade_tick_size`
+  - `lot_step` → `volume_step`
+  - `min_lot` → `volume_min`
+  - `max_lot` → `volume_max`
+- `SymbolInfo.spread` is now `i32` points (was `f64`), and `SymbolInfo.digits` is now `i32` (was `u32`).
+- All remaining official numeric fields (`custom`, `chart_mode`, `select`, `visible`, `session_*`, `volume*`, `time`, `trade_mode`, `trade_exemode`, `trade_stops_level`, `trade_freeze_level`, `margin_*`, `swap_*`, `filling_mode`, `order_mode`, `price_*`, option/Greeks fields, `basis`, and the complete `bid`/`ask`/`last`/`volume_real` quote set) and all twelve string fields are now exposed directly on `SymbolInfo`.
+- Helper methods (`round_lot`, `floor_lot`, `ceil_lot`, `is_valid_lot`, `lot_digits`, `point_value`, `round_price`, `price_multiplier`) keep their behavior and now operate on the official field names.
+
+### Python API Updates
+- `PySymbolInfo` exposes all 96 official fields with the same official names, plus legacy read/write aliases `symbol`, `tick_value`, `tick_size`, `lot_step`, `min_lot`, and `max_lot`.
+- Existing Python code that reads or writes the legacy aliases continues to work; new code should use `name`, `trade_tick_value`, `trade_tick_size`, `volume_step`, `volume_min`, and `volume_max`.
+
+### Account Info Updates (Protocol v9)
 - **`CMD_ACCOUNT` response widened:** starts with a 151-byte fixed numeric prefix covering account login, trade mode, leverage, limits, margin settings, balances, equity, credit, profit, margin values, assets, liabilities, and blocked commission. Four length-prefixed UTF-8 strings (`name`, `server`, `currency`, `company`) follow. Minimum payload size is 167 bytes; the previous v8 payload was 72 bytes.
 - **Rust `AccountInfo`:** exposes the corresponding official fields. The previous `free_margin` field is now `margin_free` (matching MT5 `ACCOUNT_MARGIN_FREE`); the derived `profit()` and `margin_level()` helper methods are replaced by broker-reported `profit` and `margin_level` fields.
 - **Python `PyAccountInfo`:** exposes all account fields as attributes. `profit()` and `margin_level()` methods are replaced by broker-reported `profit` and `margin_level` float fields. `free_margin` remains available as a property alias for `margin_free`. The first six constructor arguments keep their positional order; the remaining fields are keyword-only optional arguments.

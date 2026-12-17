@@ -25,7 +25,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
 
     let info = client.symbol_info(symbol)?;
-    let volume = info.min_lot; // Use minimum allowed lot size
+    let volume = info.volume_min; // Use minimum allowed lot size
     let point = info.point;
 
     // Define Stop Loss 200 points below Bid, Take Profit 400 points above Bid

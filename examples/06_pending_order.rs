@@ -26,7 +26,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let info = client.symbol_info(symbol)?;
     let point = info.point;
-    let volume = info.min_lot;
+    let volume = info.volume_min;
 
     // Place BuyLimit 200 points below current Bid, rounded to broker tick size.
     // A stop loss is mandatory for every order (the EA rejects orders without one).

@@ -27,13 +27,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             Ok(info) => {
                 println!(
                     "{:<10} {:<10.5} {:<10.5} {:<10.2} {:<10.2} {:<10.2} {:<10.2} {:<8}",
-                    info.symbol,
+                    info.name,
                     info.point,
-                    info.tick_size,
-                    info.tick_value,
-                    info.min_lot,
-                    info.max_lot,
-                    info.lot_step,
+                    info.trade_tick_size,
+                    info.trade_tick_value,
+                    info.volume_min,
+                    info.volume_max,
+                    info.volume_step,
                     info.digits
                 );
 

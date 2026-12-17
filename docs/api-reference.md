@@ -31,10 +31,10 @@ Comprehensive reference for public structs, enums, methods, and functions in `mt
 | Method | Signature | Description |
 | :--- | :--- | :--- |
 | `account_info` | `pub fn account_info(&self) -> Result<AccountInfo>` | Full real-time account info: login, trade/margin modes, leverage, limits, balances, credit, profit, equity, margin fields, assets/liabilities, blocked commission, plus name, server, currency, and company. |
-| `symbol_info` | `pub fn symbol_info(&self, symbol: &str) -> Result<SymbolInfo>` | Contract specifications (point size, tick size, tick value, lot step, min/max lots, spread, digits) with thread-safe caching. |
+| `symbol_info` | `pub fn symbol_info(&self, symbol: &str) -> Result<SymbolInfo>` | Full 96-field official symbol specification (pricing, trading modes, limits, swaps, margins, sessions, quote fields, and descriptive strings) with thread-safe caching. |
 | `symbol_tick` | `pub fn symbol_tick(&self, symbol: &str) -> Result<Tick>` | Latest quote tick (bid, ask, last, volume, flags). |
 | `symbols_total` | `pub fn symbols_total(&self) -> Result<u32>` | Total number of symbols available in the terminal (`CMD_SYMBOLS_TOTAL`). |
-| `symbols_page` | `pub fn symbols_page(&self, page: u32, page_size: u32) -> Result<Vec<SymbolInfo>>` | Paged symbol list (`CMD_SYMBOLS_GET`). |
+| `symbols_page` | `pub fn symbols_page(&self, page: u32, page_size: u32) -> Result<Vec<SymbolInfo>>` | Paged wide symbol list (`CMD_SYMBOLS_GET`). |
 | `symbols` | `pub fn symbols(&self) -> Result<Vec<SymbolInfo>>` | Full symbol list, paging internally. |
 | `symbols_filtered` | `pub fn symbols_filtered(&self, f: impl Fn(&SymbolInfo) -> bool) -> Result<Vec<SymbolInfo>>` | Symbol list filtered by the predicate `f`. |
 | `symbol_select` | `pub fn symbol_select(&self, symbol: &str, enable: bool) -> Result<()>` | Select/deselect a symbol in Market Watch (`CMD_SYMBOL_SELECT`). |
@@ -156,38 +156,134 @@ In-memory, thread-safe symbol cache constructed with a refresh callback:
 let registry = SymbolRegistry::new(|| client.symbols());
 registry.refresh()?;
 let all = registry.symbols();
-let majors = registry.symbols_filtered(|s| s.symbol.ends_with("USD"));
+let majors = registry.symbols_filtered(|s| s.name.ends_with("USD"));
 let eurusd = registry.find("EURUSD");
 ```
 
 - `refresh(&self) -> Result<usize>`: Replaces the cached snapshot and returns the number of cached symbols.
 - `symbols(&self) -> Vec<SymbolInfo>`: Returns a cloned snapshot of all cached symbols.
 - `symbols_filtered(&self, f: impl Fn(&SymbolInfo) -> bool) -> Vec<SymbolInfo>`: Returns cached symbols matching `f`.
-- `find(&self, symbol: &str) -> Option<SymbolInfo>`: Finds a cached symbol by exact name.
+- `find(&self, symbol: &str) -> Option<SymbolInfo>`: Finds a cached symbol by exact `SymbolInfo.name`.
 - `len(&self) -> usize` / `is_empty(&self) -> bool`: Cache size checks.
 
 ### `SymbolInfo`
 
+Full specification and trading parameters for a symbol, using official MetaTrader 5
+`symbol_info()` field names. Booleans are `bool`; integer and floating-point fields use
+their natural widths; descriptive fields are UTF-8 `String`s.
+
 ```rust
 pub struct SymbolInfo {
-    pub symbol: String,    // Symbol name (e.g. "EURUSD")
-    pub point: f64,        // Smallest price change unit
-    pub tick_value: f64,   // Monetary value of 1 tick per 1.0 lot
-    pub tick_size: f64,    // Trade tick size
-    pub lot_step: f64,     // Minimum volume increment
-    pub min_lot: f64,      // Minimum allowed trade volume
-    pub max_lot: f64,      // Maximum allowed trade volume
-    pub spread: f64,       // Current spread in points
-    pub digits: u32,       // Price decimal places
-    pub bid: f64,          // Current bid (Protocol v7)
-    pub ask: f64,          // Current ask (Protocol v7)
+    pub custom: bool,
+    pub chart_mode: i32,
+    pub select: bool,
+    pub visible: bool,
+    pub session_deals: i64,
+    pub session_buy_orders: i64,
+    pub session_sell_orders: i64,
+    pub volume: i64,
+    pub volumehigh: i64,
+    pub volumelow: i64,
+    pub time: i64,
+    pub digits: i32,
+    pub spread: i32,
+    pub spread_float: bool,
+    pub ticks_bookdepth: i32,
+    pub trade_calc_mode: i32,
+    pub trade_mode: i32,
+    pub start_time: i64,
+    pub expiration_time: i64,
+    pub trade_stops_level: i32,
+    pub trade_freeze_level: i32,
+    pub trade_exemode: i32,
+    pub swap_mode: i32,
+    pub swap_rollover3days: i32,
+    pub margin_hedged_use_leg: bool,
+    pub expiration_mode: i32,
+    pub filling_mode: i32,
+    pub order_mode: i32,
+    pub order_gtc_mode: i32,
+    pub option_mode: i32,
+    pub option_right: i32,
+    pub bid: f64,
+    pub bidhigh: f64,
+    pub bidlow: f64,
+    pub ask: f64,
+    pub askhigh: f64,
+    pub asklow: f64,
+    pub last: f64,
+    pub lasthigh: f64,
+    pub lastlow: f64,
+    pub volume_real: f64,
+    pub volumehigh_real: f64,
+    pub volumelow_real: f64,
+    pub option_strike: f64,
+    pub point: f64,
+    pub trade_tick_value: f64,
+    pub trade_tick_value_profit: f64,
+    pub trade_tick_value_loss: f64,
+    pub trade_tick_size: f64,
+    pub trade_contract_size: f64,
+    pub trade_accrued_interest: f64,
+    pub trade_face_value: f64,
+    pub trade_liquidity_rate: f64,
+    pub volume_min: f64,
+    pub volume_max: f64,
+    pub volume_step: f64,
+    pub volume_limit: f64,
+    pub swap_long: f64,
+    pub swap_short: f64,
+    pub margin_initial: f64,
+    pub margin_maintenance: f64,
+    pub session_volume: f64,
+    pub session_turnover: f64,
+    pub session_interest: f64,
+    pub session_buy_orders_volume: f64,
+    pub session_sell_orders_volume: f64,
+    pub session_open: f64,
+    pub session_close: f64,
+    pub session_aw: f64,
+    pub session_price_settlement: f64,
+    pub session_price_limit_min: f64,
+    pub session_price_limit_max: f64,
+    pub margin_hedged: f64,
+    pub price_change: f64,
+    pub price_volatility: f64,
+    pub price_theoretical: f64,
+    pub price_greeks_delta: f64,
+    pub price_greeks_theta: f64,
+    pub price_greeks_gamma: f64,
+    pub price_greeks_vega: f64,
+    pub price_greeks_rho: f64,
+    pub price_greeks_omega: f64,
+    pub price_sensitivity: f64,
+    pub basis: f64,
+    pub category: String,
+    pub currency_base: String,
+    pub currency_profit: String,
+    pub currency_margin: String,
+    pub bank: String,
+    pub description: String,
+    pub exchange: String,
+    pub formula: String,
+    pub isin: String,
+    pub name: String,
+    pub page: String,
+    pub path: String,
 }
 ```
 
-- `round_lot(&self, lot: f64) -> f64`: Rounds lot to nearest valid `lot_step`, clamped to `[min_lot, max_lot]`. Returns `0.0` for non-finite, `<= 0`, or sub-minimum lots.
-- `is_valid_lot(&self, lot: f64) -> bool`: Verifies min/max/step constraints (rejects NaN/Infinity).
-- `point_value(&self, volume: f64) -> f64`: Monetary value of a 1-point move, scaled by `(point / tick_size) * tick_value * volume`.
-- `round_price(&self, price: f64) -> f64`: Rounds price to nearest broker `tick_size`, normalized to `digits`.
+- `calculate_lot_digits(lot_step: f64) -> u32`: Static helper returning decimal digits for a volume step.
+- `round_lot(&self, lot: f64) -> f64`: Rounds lot to the nearest valid `volume_step`, clamped to `[volume_min, volume_max]`. Returns `0.0` for non-finite, `<= 0`, or sub-minimum lots.
+- `floor_lot(&self, lot: f64) -> f64`: Floors lot down to `volume_step` without exceeding the requested value; `0.0` when below `volume_min`.
+- `ceil_lot(&self, lot: f64) -> f64`: Ceils lot up to `volume_step`, clamped to `[volume_min, volume_max]`.
+- `is_valid_lot(&self, lot: f64) -> bool`: Verifies `volume_min`/`volume_max`/`volume_step` constraints (rejects NaN/Infinity).
+- `lot_digits(&self) -> u32`: Number of decimal digits for trade volumes based on `volume_step`.
+- `is_min_lot_zero_aligned(&self) -> bool`: True when `volume_min` is a multiple of `volume_step`.
+- `point_value(&self, volume: f64) -> f64`: Monetary value of a 1-point move, scaled by `(point / trade_tick_size) * trade_tick_value * volume`.
+- `round_price(&self, price: f64) -> f64`: Rounds price to the nearest `trade_tick_size`, normalized to `digits`.
+- `price_multiplier(&self) -> f64`: `trade_tick_value / trade_tick_size` fallback multiplier.
+- `SymbolInfo` implements `Default`, `Serialize`, and `Deserialize`.
 
 ### `Tick`
 

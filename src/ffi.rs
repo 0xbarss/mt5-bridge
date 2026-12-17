@@ -6,26 +6,101 @@
 
 use static_assertions::{assert_eq_size, const_assert_eq};
 
-/// Wire format for symbol specification (76 bytes).
+/// Wire format for the numeric prefix of a symbol specification (569 bytes).
 ///
-/// Matches the MQL5 wire layout. Fields: seven `f64` price/lot fields, one
-/// `i32` digits, then `bid` and `ask`.
+/// Carries the 84 official MT5 symbol numeric fields in declaration order.
+/// The `CMD_SYM_INFO` / `CMD_SYMBOLS_GET` payload appends twelve
+/// length-prefixed UTF-8 strings (`category`, `currency_base`,
+/// `currency_profit`, `currency_margin`, `bank`, `description`, `exchange`,
+/// `formula`, `isin`, `name`, `page`, `path`) after this prefix.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[repr(C, packed)]
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Mt5SymInfo {
-    pub point: f64,
-    pub tick_value: f64,
-    pub tick_size: f64,
-    pub lot_step: f64,
-    pub min_lot: f64,
-    pub max_lot: f64,
-    pub spread: f64,
+    pub custom: u8,
+    pub chart_mode: i32,
+    pub select: u8,
+    pub visible: u8,
+    pub session_deals: i64,
+    pub session_buy_orders: i64,
+    pub session_sell_orders: i64,
+    pub volume: i64,
+    pub volumehigh: i64,
+    pub volumelow: i64,
+    pub time: i64,
     pub digits: i32,
-    /// The last bid the terminal reported.
+    pub spread: i32,
+    pub spread_float: u8,
+    pub ticks_bookdepth: i32,
+    pub trade_calc_mode: i32,
+    pub trade_mode: i32,
+    pub start_time: i64,
+    pub expiration_time: i64,
+    pub trade_stops_level: i32,
+    pub trade_freeze_level: i32,
+    pub trade_exemode: i32,
+    pub swap_mode: i32,
+    pub swap_rollover3days: i32,
+    pub margin_hedged_use_leg: u8,
+    pub expiration_mode: i32,
+    pub filling_mode: i32,
+    pub order_mode: i32,
+    pub order_gtc_mode: i32,
+    pub option_mode: i32,
+    pub option_right: i32,
     pub bid: f64,
-    /// The last ask the terminal reported.
+    pub bidhigh: f64,
+    pub bidlow: f64,
     pub ask: f64,
+    pub askhigh: f64,
+    pub asklow: f64,
+    pub last: f64,
+    pub lasthigh: f64,
+    pub lastlow: f64,
+    pub volume_real: f64,
+    pub volumehigh_real: f64,
+    pub volumelow_real: f64,
+    pub option_strike: f64,
+    pub point: f64,
+    pub trade_tick_value: f64,
+    pub trade_tick_value_profit: f64,
+    pub trade_tick_value_loss: f64,
+    pub trade_tick_size: f64,
+    pub trade_contract_size: f64,
+    pub trade_accrued_interest: f64,
+    pub trade_face_value: f64,
+    pub trade_liquidity_rate: f64,
+    pub volume_min: f64,
+    pub volume_max: f64,
+    pub volume_step: f64,
+    pub volume_limit: f64,
+    pub swap_long: f64,
+    pub swap_short: f64,
+    pub margin_initial: f64,
+    pub margin_maintenance: f64,
+    pub session_volume: f64,
+    pub session_turnover: f64,
+    pub session_interest: f64,
+    pub session_buy_orders_volume: f64,
+    pub session_sell_orders_volume: f64,
+    pub session_open: f64,
+    pub session_close: f64,
+    pub session_aw: f64,
+    pub session_price_settlement: f64,
+    pub session_price_limit_min: f64,
+    pub session_price_limit_max: f64,
+    pub margin_hedged: f64,
+    pub price_change: f64,
+    pub price_volatility: f64,
+    pub price_theoretical: f64,
+    pub price_greeks_delta: f64,
+    pub price_greeks_theta: f64,
+    pub price_greeks_gamma: f64,
+    pub price_greeks_vega: f64,
+    pub price_greeks_rho: f64,
+    pub price_greeks_omega: f64,
+    pub price_sensitivity: f64,
+    pub basis: f64,
 }
 
 /// Wire format for OHLCV bar rate (60 bytes).
@@ -441,7 +516,7 @@ pub const MAX_EVENT_SIZE: usize = max_event_size(
 );
 
 // Ensure struct memory layouts match C header at compile-time.
-const_assert_eq!(std::mem::size_of::<Mt5SymInfo>(), 76);
+const_assert_eq!(std::mem::size_of::<Mt5SymInfo>(), 569);
 const_assert_eq!(std::mem::size_of::<Mt5Rate>(), 60);
 const_assert_eq!(std::mem::size_of::<Mt5Tick>(), 44);
 const_assert_eq!(std::mem::size_of::<Mt5TradeResult>(), 44);
@@ -460,7 +535,7 @@ const_assert_eq!(std::mem::size_of::<Mt5Stats>(), 64);
 const_assert_eq!(MAX_EVENT_SIZE, 176);
 
 // Ensure field offsets match expected layout (validates packing).
-assert_eq_size!(Mt5SymInfo, [u8; 76]);
+assert_eq_size!(Mt5SymInfo, [u8; 569]);
 assert_eq_size!(Mt5Rate, [u8; 60]);
 assert_eq_size!(Mt5Tick, [u8; 44]);
 assert_eq_size!(Mt5TradeResult, [u8; 44]);

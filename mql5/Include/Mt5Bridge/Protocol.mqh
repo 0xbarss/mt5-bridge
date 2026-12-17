@@ -385,6 +385,14 @@ void PackStr(uchar &b[], const string s) {
     ArrayCopy(b, bytes, n, 0, len);
 }
 
+// Append raw bytes to a payload buffer.
+void PackBytes(uchar &b[], const uchar &src[], int count) {
+    if (count <= 0) return;
+    int n = ArraySize(b);
+    ArrayResize(b, n + count);
+    ArrayCopy(b, src, n, 0, count);
+}
+
 // ── Response senders (protocol v6+) ─────────────────────────────────────────
 
 uint  g_current_cmd    = 0;

@@ -96,12 +96,12 @@ fn test_live_symbol_info() {
     let (client, _guard) = require_client_or_skip!("test_live_symbol_info");
 
     let info = client.symbol_info("EURUSD").expect("symbol_info failed");
-    assert_eq!(info.symbol, "EURUSD");
+    assert_eq!(info.name, "EURUSD");
     assert!(info.digits >= 3);
     assert!(info.point > 0.0);
-    assert!(info.tick_size > 0.0);
-    assert!(info.min_lot > 0.0);
-    assert!(info.max_lot >= info.min_lot);
+    assert!(info.trade_tick_size > 0.0);
+    assert!(info.volume_min > 0.0);
+    assert!(info.volume_max >= info.volume_min);
 
     // Verify lot and price helper behavior on live symbol data
     let rounded_lot = info.round_lot(0.12345);
@@ -184,7 +184,7 @@ fn test_live_pending_order_lifecycle() {
     let limit_price = info.round_price(tick.bid - (200.0 * info.point));
     let initial_sl = info.round_price(limit_price - (100.0 * info.point));
     let initial_tp = info.round_price(limit_price + (100.0 * info.point));
-    let req = OrderRequest::pending("EURUSD", OrderType::BuyLimit, info.min_lot, limit_price)
+    let req = OrderRequest::pending("EURUSD", OrderType::BuyLimit, info.volume_min, limit_price)
         .stop_loss(initial_sl)
         .take_profit(initial_tp)
         .comment("live_test_suite")
@@ -255,7 +255,7 @@ fn test_live_market_order_lifecycle() {
     let (client, _guard) = require_client_or_skip!("test_live_market_order_lifecycle");
 
     let info = client.symbol_info("EURUSD").expect("info failed");
-    let req = OrderRequest::buy("EURUSD", info.min_lot).comment("live_market_test");
+    let req = OrderRequest::buy("EURUSD", info.volume_min).comment("live_market_test");
 
     let trade_res = match client.order_send(&req) {
         Ok(r) => r,

@@ -446,21 +446,33 @@ typedef struct {
 } Mt5Position;
 ```
 
-### `Mt5Order` (140 bytes)
+### `Mt5Order` (244 bytes)
 ```c
 typedef struct {
-    uint64_t ticket;          // [0..7]   Order ticket
-    int64_t  time_setup;      // [8..15]  Setup time (UTC seconds)
-    int32_t  order_type;      // [16..19] ENUM_ORDER_TYPE (BuyLimit, etc.)
-    uint64_t magic;           // [20..27] Magic number
-    double   volume_initial;  // [28..35] Requested initial volume
-    double   volume_current;  // [36..43] Remaining active volume
-    double   price_open;      // [44..51] Desired trigger price
-    double   sl;              // [52..59] Stop Loss price
-    double   tp;              // [60..67] Take Profit price
-    double   price_current;   // [68..75] Current market price
-    char     symbol[32];      // [76..107] Symbol name
-    char     comment[32];     // [108..139] Order comment
+    uint64_t ticket;          // [0..7]     Order ticket
+    int64_t  time_setup;      // [8..15]    Setup time (UTC seconds)
+    int64_t  time_setup_msc;  // [16..23]   Setup time (UTC milliseconds)
+    int64_t  time_done;       // [24..31]   Completion time (UTC seconds, 0 while working)
+    int64_t  time_done_msc;   // [32..39]   Completion time (UTC milliseconds)
+    int64_t  time_expiration; // [40..47]   Expiration time (UTC seconds, 0 for GTC)
+    int32_t  order_type;      // [48..51]   ENUM_ORDER_TYPE (BuyLimit, etc.)
+    int32_t  type_time;       // [52..55]   ENUM_ORDER_TYPE_TIME
+    int32_t  type_filling;    // [56..59]   ENUM_ORDER_TYPE_FILLING
+    int32_t  state;           // [60..63]   ENUM_ORDER_STATE
+    uint64_t magic;           // [64..71]   Magic number
+    uint64_t position_id;     // [72..79]   Linked position identifier
+    uint64_t position_by_id;  // [80..87]   Opposite position identifier
+    int32_t  reason;          // [88..91]   ENUM_ORDER_REASON
+    double   volume_initial;  // [92..99]   Requested initial volume
+    double   volume_current;  // [100..107] Remaining active volume
+    double   price_open;      // [108..115] Desired trigger price
+    double   sl;              // [116..123] Stop Loss price
+    double   tp;              // [124..131] Take Profit price
+    double   price_current;   // [132..139] Current market price
+    double   price_stoplimit; // [140..147] Stop-limit trigger price
+    char     symbol[32];      // [148..179] Symbol name
+    char     comment[32];     // [180..211] Order comment
+    char     external_id[32]; // [212..243] External system identifier
 } Mt5Order;
 ```
 

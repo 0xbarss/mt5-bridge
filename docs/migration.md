@@ -13,7 +13,7 @@ This document details protocol evolution across versions and provides migration 
 | **v6** | `6` | Expanded `PacketHdr` from 12 bytes to 16 bytes with `request_id`. Added `event_seq` to `Mt5TickEvent` (88 B), `Mt5TradeEvent` (176 B), `Mt5BookEvent` (72 B). |
 | **v7** | `7` | Expanded `Mt5SymInfo` from 60 bytes to 76 bytes (added `bid` and `ask`). Added closed bar streaming (`CMD_SUBSCRIBE_BARS`, `CMD_UNSUBSCRIBE_BARS`, `Mt5BarEvent` 96 bytes). |
 | **v8** | `8` | Python event streaming exports (`RegisterEventCallback`, `PollEvent`, `EventsDroppedTotal`, `GetOrphanCount`). |
-| **v9** | `9` *(Current)* | Widened `CMD_ACCOUNT` to all 28 official account fields (151-byte prefix + 4 strings), and widened `CMD_SYM_INFO` and `CMD_SYMBOLS_GET` to all 96 official symbol fields (569-byte `Mt5SymInfo` numeric prefix + 12 strings; minimum payload 617 bytes). |
+| **v9** | `9` *(Current)* | Widened `CMD_ACCOUNT` to all 28 official account fields (151-byte prefix + 4 strings), widened `CMD_SYM_INFO` and `CMD_SYMBOLS_GET` to all 96 official symbol fields (569-byte `Mt5SymInfo` numeric prefix + 12 strings; minimum payload 617 bytes), and widened `Mt5Order`/`CMD_ORDERS_GET` entries to all 24 official order fields (244 bytes). |
 
 ---
 
@@ -39,6 +39,11 @@ This document details protocol evolution across versions and provides migration 
 ### Python API Updates
 - `PySymbolInfo` exposes all 96 official fields with the same official names, plus legacy read/write aliases `symbol`, `tick_value`, `tick_size`, `lot_step`, `min_lot`, and `max_lot`.
 - Existing Python code that reads or writes the legacy aliases continues to work; new code should use `name`, `trade_tick_value`, `trade_tick_size`, `volume_step`, `volume_min`, and `volume_max`.
+
+### Order Info Updates (Protocol v9)
+- **`CMD_ORDERS_GET` entries widened:** each working order is now a 244-byte packed `Mt5Order` with the official field order: `ticket`, `time_setup`, `time_setup_msc`, `time_done`, `time_done_msc`, `time_expiration`, `order_type`, `type_time`, `type_filling`, `state`, `magic`, `position_id`, `position_by_id`, `reason`, `volume_initial`, `volume_current`, `price_open`, `sl`, `tp`, `price_current`, `price_stoplimit`, `symbol`, `comment`, and `external_id`. The previous v8 entry was 140 bytes.
+- **Rust `WorkingOrder`:** exposes all 24 official fields as `time_setup_msc`, `time_done`, `time_done_msc`, `time_expiration`, `type_time`, `type_filling`, `state`, `position_id`, `position_by_id`, `reason`, `price_stoplimit`, and `external_id`, in addition to the existing fields.
+- **Python `PyWorkingOrder`:** exposes the same official fields; `order_type` returns the full order type name (`buy`, `sell`, `buy_limit`, `sell_limit`, `buy_stop`, `sell_stop`).
 
 ### Account Info Updates (Protocol v9)
 - **`CMD_ACCOUNT` response widened:** starts with a 151-byte fixed numeric prefix covering account login, trade mode, leverage, limits, margin settings, balances, equity, credit, profit, margin values, assets, liabilities, and blocked commission. Four length-prefixed UTF-8 strings (`name`, `server`, `currency`, `company`) follow. Minimum payload size is 167 bytes; the previous v8 payload was 72 bytes.

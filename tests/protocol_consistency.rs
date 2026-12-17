@@ -158,6 +158,141 @@ fn deal_struct_field_order_is_identical_on_wire() {
 }
 
 #[test]
+fn order_struct_field_order_is_identical_on_wire() {
+    let mut raw = Mt5Order {
+        ticket: 1,
+        time_setup: 2,
+        time_setup_msc: 3,
+        time_done: 4,
+        time_done_msc: 5,
+        time_expiration: 6,
+        order_type: 7,
+        type_time: 8,
+        type_filling: 9,
+        state: 10,
+        magic: 11,
+        position_id: 12,
+        position_by_id: 13,
+        reason: 14,
+        volume_initial: 15.0,
+        volume_current: 16.0,
+        price_open: 17.0,
+        sl: 18.0,
+        tp: 19.0,
+        price_current: 20.0,
+        price_stoplimit: 21.0,
+        ..Default::default()
+    };
+    raw.symbol[0] = b'S';
+    raw.comment[0] = b'C';
+    raw.external_id[0] = b'E';
+
+    let bytes: [u8; 244] = unsafe { std::mem::transmute(raw) };
+    let u64_at = |o: usize| u64::from_le_bytes(bytes[o..o + 8].try_into().unwrap());
+    let i64_at = |o: usize| i64::from_le_bytes(bytes[o..o + 8].try_into().unwrap());
+    let i32_at = |o: usize| i32::from_le_bytes(bytes[o..o + 4].try_into().unwrap());
+    let f64_at = |o: usize| f64::from_le_bytes(bytes[o..o + 8].try_into().unwrap());
+
+    assert_eq!(u64_at(0), 1);
+    assert_eq!(
+        (i64_at(8), i64_at(16), i64_at(24), i64_at(32), i64_at(40)),
+        (2, 3, 4, 5, 6)
+    );
+    assert_eq!(
+        (i32_at(48), i32_at(52), i32_at(56), i32_at(60)),
+        (7, 8, 9, 10)
+    );
+    assert_eq!((u64_at(64), u64_at(72), u64_at(80)), (11, 12, 13));
+    assert_eq!(i32_at(88), 14);
+    assert_eq!(
+        (
+            f64_at(92),
+            f64_at(100),
+            f64_at(108),
+            f64_at(116),
+            f64_at(124),
+            f64_at(132),
+            f64_at(140)
+        ),
+        (15.0, 16.0, 17.0, 18.0, 19.0, 20.0, 21.0)
+    );
+    assert_eq!((bytes[148], bytes[180], bytes[212]), (b'S', b'C', b'E'));
+}
+
+#[test]
+fn ea_orders_response_layout_matches_rust_wire_order() {
+    let ea = ea_source();
+    let body = &ea[ea.find("void HandleOrdersGet(").expect("HandleOrdersGet")..];
+    let body = &body[..body.find("\n}\n").unwrap()];
+    let sources = [
+        "OrderGetInteger(ORDER_TIME_SETUP)",
+        "OrderGetInteger(ORDER_TIME_SETUP_MSC)",
+        "OrderGetInteger(ORDER_TIME_DONE)",
+        "OrderGetInteger(ORDER_TIME_DONE_MSC)",
+        "OrderGetInteger(ORDER_TIME_EXPIRATION)",
+        "OrderGetInteger(ORDER_TYPE)",
+        "OrderGetInteger(ORDER_TYPE_TIME)",
+        "OrderGetInteger(ORDER_TYPE_FILLING)",
+        "OrderGetInteger(ORDER_STATE)",
+        "OrderGetInteger(ORDER_MAGIC)",
+        "OrderGetInteger(ORDER_POSITION_ID)",
+        "OrderGetInteger(ORDER_POSITION_BY_ID)",
+        "OrderGetInteger(ORDER_REASON)",
+        "OrderGetDouble(ORDER_VOLUME_INITIAL)",
+        "OrderGetDouble(ORDER_VOLUME_CURRENT)",
+        "OrderGetDouble(ORDER_PRICE_OPEN)",
+        "OrderGetDouble(ORDER_SL)",
+        "OrderGetDouble(ORDER_TP)",
+        "OrderGetDouble(ORDER_PRICE_CURRENT)",
+        "OrderGetDouble(ORDER_PRICE_STOPLIMIT)",
+        "OrderGetString(ORDER_SYMBOL)",
+        "OrderGetString(ORDER_COMMENT)",
+        "OrderGetString(ORDER_EXTERNAL_ID)",
+    ];
+    for source in sources {
+        assert!(body.contains(source), "EA HandleOrdersGet missing {source}");
+    }
+
+    let packs = [
+        "PackU64(data, ticket)",
+        "PackI64(data, ord_time_setup)",
+        "PackI64(data, ord_time_setup_msc)",
+        "PackI64(data, ord_time_done)",
+        "PackI64(data, ord_time_done_msc)",
+        "PackI64(data, ord_time_exp)",
+        "PackI32(data, ord_type)",
+        "PackI32(data, ord_type_time)",
+        "PackI32(data, ord_type_filling)",
+        "PackI32(data, ord_state)",
+        "PackU64(data, ord_magic)",
+        "PackU64(data, ord_position_id)",
+        "PackU64(data, ord_position_by)",
+        "PackI32(data, ord_reason)",
+        "PackF64(data, vol_init)",
+        "PackF64(data, vol_curr)",
+        "PackF64(data, price_open)",
+        "PackF64(data, sl)",
+        "PackF64(data, tp)",
+        "PackF64(data, price_curr)",
+        "PackF64(data, price_stoplimit)",
+        "PackFixedString32(data, sym)",
+        "PackFixedString32(data, comment)",
+        "PackFixedString32(data, external_id)",
+    ];
+    let positions: Vec<usize> = packs
+        .iter()
+        .map(|k| {
+            body.find(k)
+                .unwrap_or_else(|| panic!("EA HandleOrdersGet missing {k}"))
+        })
+        .collect();
+    assert!(
+        positions.windows(2).all(|w| w[0] < w[1]),
+        "EA packs Mt5Order fields in the wrong order: {positions:?}"
+    );
+}
+
+#[test]
 fn ea_token_format_matches_the_rust_wire_id() {
     let ea = ea_source();
     assert_eq!(define(&ea, "WIRE_ID_LEN"), WIRE_ID_LEN as u64);

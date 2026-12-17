@@ -7,8 +7,9 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 use mt5_bridge::ffi::{Mt5BarEvent, Mt5BookEvent, Mt5TickEvent, Mt5TradeEvent};
-use mt5_bridge::{Bar, BookEvent, OrderType, StreamMode, Tick, TradeEvent};
+use mt5_bridge::{Bar, BookEvent, StreamMode, Tick, TradeEvent};
 
+use crate::constants::order_type_name;
 use crate::PyBar;
 
 #[cfg(feature = "async")]
@@ -39,17 +40,6 @@ fn decode_raw_struct<T: Copy>(payload: &[u8], name: &str) -> PyResult<T> {
     }
     // SAFETY: length was verified above and `read_unaligned` handles arbitrary alignment.
     Ok(unsafe { read_unaligned(payload.as_ptr() as *const T) })
-}
-
-fn order_type_name(ot: OrderType) -> &'static str {
-    match ot {
-        OrderType::Buy => "buy",
-        OrderType::Sell => "sell",
-        OrderType::BuyLimit => "buy_limit",
-        OrderType::SellLimit => "sell_limit",
-        OrderType::BuyStop => "buy_stop",
-        OrderType::SellStop => "sell_stop",
-    }
 }
 
 /// Decoded real-time tick event pushed by MetaTrader 5.

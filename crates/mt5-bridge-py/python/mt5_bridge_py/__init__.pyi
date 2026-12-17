@@ -540,16 +540,28 @@ class PyPosition:
 class PyWorkingOrder:
     ticket: int
     time_setup: int
+    time_setup_msc: int
+    time_done: int
+    time_done_msc: int
+    time_expiration: int
     order_type: str
+    type_time: int
+    type_filling: int
+    state: int
     magic: int
+    position_id: int
+    position_by_id: int
+    reason: int
     volume_initial: float
     volume_current: float
     price_open: float
     stop_loss: float
     take_profit: float
     price_current: float
+    price_stoplimit: float
     symbol: str
     comment: str
+    external_id: str
     def __init__(self) -> None: ...
 
 class PyDeal:

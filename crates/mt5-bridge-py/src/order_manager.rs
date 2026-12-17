@@ -11,10 +11,10 @@ use mt5_bridge::reconciliation::{
 use mt5_bridge::types::{
     comment_matches_client_order_id as rust_comment_matches_client_order_id,
     parse_wire_id as rust_parse_wire_id, wire_id as rust_wire_id, OrderRequest, OrderState,
-    OrderType, TrackedOrder,
+    TrackedOrder,
 };
 
-use crate::constants::{parse_order_type, PyOrderTypeArg};
+use crate::constants::{order_type_name, parse_order_type, PyOrderTypeArg};
 use crate::errors::to_py_err;
 use crate::{parse_level, Client, PyPosition, PyTradeResult, PyWorkingOrder};
 
@@ -202,17 +202,6 @@ impl PySafetyPolicy {
     }
 }
 
-fn order_type_str(ot: OrderType) -> &'static str {
-    match ot {
-        OrderType::Buy => "buy",
-        OrderType::Sell => "sell",
-        OrderType::BuyLimit => "buy_limit",
-        OrderType::SellLimit => "sell_limit",
-        OrderType::BuyStop => "buy_stop",
-        OrderType::SellStop => "sell_stop",
-    }
-}
-
 /// Snapshot of an order tracked by `OrderManager`.
 #[pyclass(name = "TrackedOrder")]
 #[derive(Clone)]
@@ -269,7 +258,7 @@ impl From<TrackedOrder> for PyTrackedOrder {
             client_order_id: o.client_order_id,
             wire_id: o.wire_id,
             symbol: o.symbol,
-            order_type: order_type_str(o.order_type).to_string(),
+            order_type: order_type_name(o.order_type).to_string(),
             requested_volume: o.requested_volume,
             requested_price: o.requested_price,
             requested_stop_loss: o.requested_stop_loss,

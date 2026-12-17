@@ -696,25 +696,51 @@ fn test_working_order_wire_decoding_and_helpers() {
     let mut comment = [0u8; 32];
     comment[..17].copy_from_slice(b"cid:ord-5678:test");
 
+    let mut external_id = [0u8; 32];
+    external_id[..8].copy_from_slice(b"EXT-2002");
+
     let mut raw = mt5_bridge::ffi::Mt5Order {
         ticket: 2002,
         time_setup: 1700000010,
+        time_setup_msc: 1700000010123,
+        time_done: 1700000020,
+        time_done_msc: 1700000020456,
+        time_expiration: 1700003600,
         order_type: 2, // BuyLimit
+        type_time: 2,
+        type_filling: 1,
+        state: 4,
         magic: 998877,
+        position_id: 3002,
+        position_by_id: 4002,
+        reason: 3,
         volume_initial: 1.0,
         volume_current: 0.4,
         price_open: 1.08000,
         sl: 1.07500,
         tp: 1.09000,
         price_current: 1.08300,
+        price_stoplimit: 1.07950,
         symbol,
         comment,
+        external_id,
     };
 
     let ord = WorkingOrder::from_raw(raw);
     assert_eq!(ord.ticket, 2002);
     assert_eq!(ord.time_setup, 1700000010);
+    assert_eq!(ord.time_setup_msc, 1700000010123);
+    assert_eq!(ord.time_done, 1700000020);
+    assert_eq!(ord.time_done_msc, 1700000020456);
+    assert_eq!(ord.time_expiration, 1700003600);
     assert_eq!(ord.order_type, OrderType::BuyLimit);
+    assert_eq!(ord.type_time, 2);
+    assert_eq!(ord.type_filling, 1);
+    assert_eq!(ord.state, 4);
+    assert_eq!(ord.magic, 998877);
+    assert_eq!(ord.position_id, 3002);
+    assert_eq!(ord.position_by_id, 4002);
+    assert_eq!(ord.reason, 3);
     assert!(ord.matches_magic(998877));
     assert_eq!(ord.volume_initial, 1.0);
     assert_eq!(ord.volume_current, 0.4);
@@ -722,8 +748,10 @@ fn test_working_order_wire_decoding_and_helpers() {
     assert_eq!(ord.stop_loss, 1.07500);
     assert_eq!(ord.take_profit, 1.09000);
     assert_eq!(ord.price_current, 1.08300);
+    assert_eq!(ord.price_stoplimit, 1.07950);
     assert_eq!(ord.symbol, "GBPUSD");
     assert_eq!(ord.comment, "cid:ord-5678:test");
+    assert_eq!(ord.external_id, "EXT-2002");
 
     // Test different order types
     raw.order_type = 3;
@@ -1016,7 +1044,7 @@ fn test_all_wire_abi_layouts_and_sizes() {
     assert_eq!(std::mem::size_of::<Mt5Tick>(), 44);
     assert_eq!(std::mem::size_of::<Mt5TradeResult>(), 44);
     assert_eq!(std::mem::size_of::<Mt5Position>(), 148);
-    assert_eq!(std::mem::size_of::<Mt5Order>(), 140);
+    assert_eq!(std::mem::size_of::<Mt5Order>(), 244);
     assert_eq!(std::mem::size_of::<Mt5Deal>(), 152);
     assert_eq!(std::mem::size_of::<PacketHdr>(), 16);
     assert_eq!(std::mem::size_of::<Mt5TickEvent>(), 88);

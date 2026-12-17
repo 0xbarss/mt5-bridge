@@ -1362,11 +1362,29 @@ mod tests {
                         x if x == ProtocolCmd::OrdersGet as u16 => {
                             let mut ord = Mt5Order {
                                 ticket: 999,
+                                time_setup: 1_700_000_300,
+                                time_setup_msc: 1_700_000_300_250,
+                                time_expiration: 1_700_003_600,
+                                order_type: 2,
+                                type_time: 2,
+                                type_filling: 1,
+                                state: 4,
                                 magic: 42,
+                                position_id: 1001,
+                                position_by_id: 2002,
+                                reason: 3,
                                 volume_initial: 0.2,
+                                volume_current: 0.2,
+                                price_open: 1.2500,
+                                sl: 1.2400,
+                                tp: 1.2600,
+                                price_current: 1.2505,
+                                price_stoplimit: 1.2495,
                                 ..Default::default()
                             };
                             write_fixed_cstr(&mut ord.symbol, "GBPUSD");
+                            write_fixed_cstr(&mut ord.comment, "cid:ord-1");
+                            write_fixed_cstr(&mut ord.external_id, "EXT-999");
                             write_frame(
                                 &mut server_stream,
                                 PacketKind::Response,
@@ -1605,7 +1623,20 @@ mod tests {
                 .len(),
             1
         );
-        assert_eq!(client.pending_orders().unwrap().len(), 1);
+        let pending = client.pending_orders().unwrap();
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].ticket, 999);
+        assert_eq!(pending[0].time_setup_msc, 1_700_000_300_250);
+        assert_eq!(pending[0].time_expiration, 1_700_003_600);
+        assert_eq!(pending[0].order_type, OrderType::BuyLimit);
+        assert_eq!(pending[0].type_time, 2);
+        assert_eq!(pending[0].type_filling, 1);
+        assert_eq!(pending[0].state, 4);
+        assert_eq!(pending[0].position_id, 1001);
+        assert_eq!(pending[0].position_by_id, 2002);
+        assert_eq!(pending[0].reason, 3);
+        assert_eq!(pending[0].price_stoplimit, 1.2495);
+        assert_eq!(pending[0].external_id, "EXT-999");
         assert_eq!(client.deals(1_699_999_000, 1_700_001_000).unwrap().len(), 1);
         assert_eq!(client.symbols_total().unwrap(), 2);
         assert_eq!(client.symbols_page(0, 10).unwrap()[0].name, "EURUSD");

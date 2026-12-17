@@ -425,6 +425,95 @@ def test_fake_pipe_async_client_parity():
     asyncio.run(run())
 
 
+def test_py_working_order_official_fields():
+    wo = mb.PyWorkingOrder()
+    assert wo.ticket == 0
+    assert wo.time_setup == 0
+    assert wo.time_setup_msc == 0
+    assert wo.time_done == 0
+    assert wo.time_done_msc == 0
+    assert wo.time_expiration == 0
+    assert wo.order_type == ""
+    assert wo.type_time == 0
+    assert wo.type_filling == 0
+    assert wo.state == 0
+    assert wo.magic == 0
+    assert wo.position_id == 0
+    assert wo.position_by_id == 0
+    assert wo.reason == 0
+    assert wo.volume_initial == 0.0
+    assert wo.volume_current == 0.0
+    assert wo.price_open == 0.0
+    assert wo.stop_loss == 0.0
+    assert wo.take_profit == 0.0
+    assert wo.price_current == 0.0
+    assert wo.price_stoplimit == 0.0
+    assert wo.symbol == ""
+    assert wo.comment == ""
+    assert wo.external_id == ""
+    assert "WorkingOrder(ticket=0" in repr(wo)
+
+    wo.time_expiration = 1_800_000_000
+    wo.state = 4
+    wo.position_id = 55
+    wo.price_stoplimit = 1.0795
+    wo.external_id = "EXT-1"
+    assert wo.time_expiration == 1_800_000_000
+    assert wo.state == 4
+    assert wo.position_id == 55
+    assert wo.price_stoplimit == 1.0795
+    assert wo.external_id == "EXT-1"
+
+
+def test_fake_pipe_pending_order_exposes_wide_fields():
+    client = testing.connect_fake()
+    try:
+        res = client.order_send(
+            "EURUSD",
+            "buy_limit",
+            0.25,
+            1.0800,
+            sl=1.0700,
+            tp=1.1000,
+            expiration=2_000_000_000,
+            magic=88,
+            client_order_id="pending-wide-1",
+        )
+        assert res.retcode == 10008
+        assert res.deal == 0
+
+        orders = client.pending_orders(magic=88, symbol="EURUSD")
+        assert len(orders) == 1
+        order = orders[0]
+        assert order.ticket == res.order
+        assert order.time_setup == 1_700_000_200
+        assert order.time_setup_msc == 1_700_000_200_000
+        assert order.time_done == 0
+        assert order.time_done_msc == 0
+        assert order.time_expiration == 2_000_000_000
+        assert order.order_type == "buy_limit"
+        assert order.type_time == 2
+        assert order.type_filling == 2
+        assert order.state == 1
+        assert order.magic == 88
+        assert order.position_id == 0
+        assert order.position_by_id == 0
+        assert order.reason == 3
+        assert order.volume_initial == 0.25
+        assert order.volume_current == 0.25
+        assert order.price_open == 1.0800
+        assert order.stop_loss == 1.0700
+        assert order.take_profit == 1.1000
+        assert order.price_current == 1.0852
+        assert order.price_stoplimit == 0.0
+        assert order.symbol == "EURUSD"
+        assert order.comment.startswith("cid:")
+        assert order.external_id == ""
+        assert len(client.pending_orders(symbol="GBPUSD")) == 0
+    finally:
+        client.shutdown()
+
+
 def test_fake_pipe_symbol_helpers():
     client = testing.connect_fake()
     sym = client.symbol_info("EURUSD")

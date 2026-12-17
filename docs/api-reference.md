@@ -453,16 +453,28 @@ pub struct Position {
 pub struct WorkingOrder {
     pub ticket: u64,
     pub time_setup: i64,
+    pub time_setup_msc: i64,
+    pub time_done: i64,
+    pub time_done_msc: i64,
+    pub time_expiration: i64,
     pub order_type: OrderType,
+    pub type_time: i32,
+    pub type_filling: i32,
+    pub state: i32,
     pub magic: u64,
+    pub position_id: u64,
+    pub position_by_id: u64,
+    pub reason: i32,
     pub volume_initial: f64,
     pub volume_current: f64,
     pub price_open: f64,
     pub stop_loss: f64,
     pub take_profit: f64,
     pub price_current: f64,
+    pub price_stoplimit: f64,
     pub symbol: String,
     pub comment: String,
+    pub external_id: String,
 }
 ```
 

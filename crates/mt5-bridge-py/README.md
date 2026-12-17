@@ -424,13 +424,14 @@ All data classes are constructible directly and also returned by the client.
 | `PyBridgeStats` | `PyBridgeStats()` | `uptime_secs`, `requests_total`, `tick_drops`, `trade_drops`, `book_drops`, `bar_drops`, `tick_queue_depth`, `trade_queue_depth`, `last_error`, `protocol`, `latency_p50_us`, `latency_p95_us`, `latency_p99_us` |
 | `PyTradeResult` | `PyTradeResult(retcode, deal, order, position, volume, price)` | `retcode`, `deal`, `order`, `position`, `volume`, `price` |
 | `PyPosition` | `PyPosition()` | `ticket`, `time`, `position_type`, `magic`, `volume`, `price_open`, `stop_loss`, `take_profit`, `price_current`, `profit`, `swap`, `symbol`, `comment` |
-| `PyWorkingOrder` | `PyWorkingOrder()` | `ticket`, `time_setup`, `order_type`, `magic`, `volume_initial`, `volume_current`, `price_open`, `stop_loss`, `take_profit`, `price_current`, `symbol`, `comment` |
+| `PyWorkingOrder` | `PyWorkingOrder()` | `ticket`, `time_setup`, `time_setup_msc`, `time_done`, `time_done_msc`, `time_expiration`, `order_type`, `type_time`, `type_filling`, `state`, `magic`, `position_id`, `position_by_id`, `reason`, `volume_initial`, `volume_current`, `price_open`, `stop_loss`, `take_profit`, `price_current`, `price_stoplimit`, `symbol`, `comment`, `external_id` |
 | `PyDeal` | `PyDeal()` | `ticket`, `order`, `position_id`, `time`, `direction`, `entry`, `magic`, `volume`, `price`, `commission`, `swap`, `profit`, `symbol`, `comment` |
 | `PyCalendarEvent` | `PyCalendarEvent()` | `id`, `time`, `country`, `currency`, `importance`, `title`, `actual`, `forecast`, `previous` |
 | `PyEvent` | `PyEvent(event_type, payload)` | `event_type` (u16), `payload` (bytes) |
 
 **Data class methods**
 
+- `PyWorkingOrder` exposes all 24 official MT5 order fields; `order_type` is one of `buy`, `sell`, `buy_limit`, `sell_limit`, `buy_stop`, or `sell_stop`.
 - `PyAccountInfo` fields follow the official MT5 account fields. `profit` and `margin_level` are broker-reported float attributes (replacing the earlier derived `profit()` and `margin_level()` methods). `free_margin` remains a read/write property alias for `margin_free`.
 - `PyTick.spread()` → float (`ask - bid`)
 - `PyTick.mid()` → float (`(ask + bid) / 2`)

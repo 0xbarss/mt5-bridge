@@ -363,6 +363,89 @@ fn test_live_pending_order_lifecycle() {
 }
 
 #[test]
+fn test_live_working_order_official_fields() {
+    if !is_demo_confirmed() {
+        eprintln!(
+            "SKIPPING test_live_working_order_official_fields: Demo account guard is active. \
+             Set MT5_DEMO_ACCOUNT=1 to confirm you are using a demo account before running order tests."
+        );
+        return;
+    }
+
+    let (client, _guard) = require_client_or_skip!("test_live_working_order_official_fields");
+
+    let tick = client.symbol_tick("EURUSD").expect("tick failed");
+    let info = client.symbol_info("EURUSD").expect("info failed");
+
+    let limit_price = info.round_price(tick.bid - (200.0 * info.point));
+    let sl = info.round_price(limit_price - (100.0 * info.point));
+    let tp = info.round_price(limit_price + (100.0 * info.point));
+    let expiration = Utc::now().timestamp() + 7 * 24 * 3600;
+    let req = OrderRequest::pending("EURUSD", OrderType::BuyLimit, info.volume_min, limit_price)
+        .stop_loss(sl)
+        .take_profit(tp)
+        .comment("live_order_fields")
+        .expiration(expiration)
+        .deviation(10);
+
+    let trade_res = match client.order_send(&req) {
+        Ok(r) => r,
+        Err(Mt5Error::OrderSendFailed { retcode: 10018, .. }) => {
+            println!(
+                "Market is closed (weekend) for EURUSD; live order field check skipped gracefully"
+            );
+            return;
+        }
+        Err(e) => panic!("order_send failed: {:?}", e),
+    };
+    assert!(trade_res.is_success());
+    assert!(trade_res.is_placed());
+    let ticket = trade_res.order;
+    assert!(ticket > 0);
+
+    let _order_guard = OrderGuard {
+        client: &client,
+        ticket,
+    };
+
+    let order = client
+        .pending_orders()
+        .expect("client.pending_orders failed")
+        .into_iter()
+        .find(|o| o.ticket == ticket)
+        .expect("placed pending order not returned by pending_orders");
+    println!("Live working order: {order:?}");
+
+    assert_eq!(order.ticket, ticket);
+    assert_eq!(order.order_type, OrderType::BuyLimit);
+    assert_eq!(order.symbol, "EURUSD");
+    assert_eq!(order.comment, "live_order_fields");
+    assert!(order.magic > 0);
+    assert_eq!(order.volume_initial, info.volume_min);
+    assert_eq!(order.volume_current, info.volume_min);
+    assert!((order.price_open - limit_price).abs() < info.point * 5.0);
+    assert!((order.stop_loss - sl).abs() < info.point * 5.0);
+    assert!((order.take_profit - tp).abs() < info.point * 5.0);
+    assert!(order.price_current > 0.0);
+    assert_eq!(order.price_stoplimit, 0.0);
+    assert_eq!(order.time_done, 0);
+    assert_eq!(order.time_done_msc, 0);
+    let now = Utc::now().timestamp();
+    assert!((order.time_setup - now).abs() <= 30);
+    assert!(order.time_setup_msc > 0);
+    assert_eq!(order.time_setup_msc / 1000, order.time_setup);
+    assert!(order.time_expiration > now);
+    assert!(order.time_expiration <= expiration + 86_400);
+    assert_eq!(order.type_time, 2);
+    assert!(order.type_filling >= 0);
+    assert_eq!(order.state, 1);
+    assert_eq!(order.reason, 3);
+    assert_eq!(order.position_id, 0);
+    assert_eq!(order.position_by_id, 0);
+    assert_eq!(order.external_id, "");
+}
+
+#[test]
 fn test_live_chunked_history() {
     let (client, _guard) = require_client_or_skip!("test_live_chunked_history");
 

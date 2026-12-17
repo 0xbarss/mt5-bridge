@@ -692,15 +692,15 @@ impl FakeEaServer {
                             let tp = reader.read_f64().unwrap_or(0.0);
                             let comment = read_wire_str(&mut reader).unwrap_or_default();
                             let _dev = reader.read_u32().unwrap_or(10);
-                            let _exp = reader.read_i64().unwrap_or(0);
+                            let exp = reader.read_i64().unwrap_or(0);
                             let magic = reader.read_u64().unwrap_or(0);
 
                             if config.disconnect_on_order_send && !state.disconnected_once {
                                 state.disconnected_once = true;
                                 if config.execute_before_disconnect {
-                                    record_execution(
+                                    record_order(
                                         &mut state, &sym, otype, vol, price, sl, tp, &comment,
-                                        magic,
+                                        magic, exp,
                                     );
                                 }
                                 break;
@@ -728,9 +728,9 @@ impl FakeEaServer {
                                 {
                                     *cached
                                 } else {
-                                    let executed = record_execution(
+                                    let executed = record_order(
                                         &mut state, &sym, otype, vol, price, sl, tp, &comment,
-                                        magic,
+                                        magic, exp,
                                     );
                                     if let Some(k) = wire_key {
                                         state.ea_cache.insert(k, executed);
@@ -1126,6 +1126,73 @@ impl FakeEaServer {
         });
 
         Mt5Client::from_stream(client_stream, ConnectionConfig::default(), 0, "", "", true)
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn record_order(
+    state: &mut ServerState,
+    sym: &str,
+    otype: i32,
+    vol: f64,
+    price: f64,
+    sl: f64,
+    tp: f64,
+    comment: &str,
+    magic: u64,
+    expiration: i64,
+) -> Mt5TradeResult {
+    if (2..=5).contains(&otype) {
+        return record_pending_order(
+            state, sym, otype, vol, price, sl, tp, comment, magic, expiration,
+        );
+    }
+    record_execution(state, sym, otype, vol, price, sl, tp, comment, magic)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn record_pending_order(
+    state: &mut ServerState,
+    sym: &str,
+    otype: i32,
+    vol: f64,
+    price: f64,
+    sl: f64,
+    tp: f64,
+    comment: &str,
+    magic: u64,
+    expiration: i64,
+) -> Mt5TradeResult {
+    let order_ticket = state.next_ticket;
+    state.next_ticket += 1;
+    let time_setup = 1_700_000_200i64;
+    let mut ord = Mt5Order {
+        ticket: order_ticket,
+        time_setup,
+        time_setup_msc: time_setup * 1000,
+        time_expiration: expiration,
+        order_type: otype,
+        type_time: if expiration > 0 { 2 } else { 0 },
+        type_filling: 2,
+        state: 1,
+        magic,
+        reason: 3,
+        volume_initial: vol,
+        volume_current: vol,
+        price_open: if price > 0.0 { price } else { 1.0850 },
+        sl,
+        tp,
+        price_current: 1.0852,
+        ..Default::default()
+    };
+    write_fixed_cstr(&mut ord.symbol, sym);
+    write_fixed_cstr(&mut ord.comment, comment);
+    state.pending_orders.push(ord);
+    Mt5TradeResult {
+        retcode: 10008,
+        order: order_ticket,
+        price,
+        ..Default::default()
     }
 }
 

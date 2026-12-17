@@ -10,14 +10,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Wide symbol info (protocol v9):** `symbol_info()`, `symbols_page()`, `SymbolInfo`, and `PySymbolInfo` now expose all 96 official MetaTrader 5 `symbol_info()` fields (trading modes, stops/freeze levels, volume limits, swaps, margins, sessions, quotes, descriptive strings, and more). `CMD_SYM_INFO` returns a 569-byte packed `Mt5SymInfo` numeric prefix followed by 12 length-prefixed UTF-8 strings (minimum payload 617 bytes); `CMD_SYMBOLS_GET` entries use `[u32 payload_len][wide symbol payload]` framing.
+- **Wide working order info (protocol v9):** `pending_orders()` / `WorkingOrder` / `PyWorkingOrder` now expose all 24 official MT5 order fields, adding setup/completion timestamps in milliseconds, expiration, `type_time`, `type_filling`, `state`, `position_id`, `position_by_id`, `reason`, `price_stoplimit`, and `external_id`. Each `CMD_ORDERS_GET` entry is now a 244-byte packed `Mt5Order` (previously 140 bytes).
 - **Wide account info (protocol v9):** `account_info()` / `AccountInfo` / `PyAccountInfo` now expose the full official MT5 account data set (login, trade mode, leverage, limit orders, margin modes, trade permissions, FIFO/currency digits, balances, credit, broker-reported `profit` and `margin_level`, margin levels, assets/liabilities, blocked commission, and `name`/`server`/`currency`/`company`). The `CMD_ACCOUNT` response is now a 151-byte packed numeric prefix followed by four length-prefixed UTF-8 strings; the minimum payload is 167 bytes.
 - **Protocol consistency coverage:** Added tests verifying the EA account response pack order matches the Rust field layout, plus full account payload decode, truncation, and trailing-byte tests.
 
 ### Changed
 
 - **Breaking (Rust):** `SymbolInfo` uses official MT5 field names (`symbol` → `name`, `tick_value` → `trade_tick_value`, `tick_size` → `trade_tick_size`, `lot_step` → `volume_step`, `min_lot` → `volume_min`, `max_lot` → `volume_max`); `spread` and `digits` are now `i32`, and all remaining official numeric and string fields are exposed.
+- **Breaking (Python):** `PyWorkingOrder.order_type` now returns the full order type name (`buy_limit`, `sell_limit`, `buy_stop`, `sell_stop`) instead of collapsing pending orders to `buy`/`sell`.
 - **Breaking (Python):** `PySymbolInfo` exposes all 96 official fields; legacy read/write aliases `symbol`, `tick_value`, `tick_size`, `lot_step`, `min_lot`, and `max_lot` are retained.
-- **Breaking:** `PROTOCOL_VERSION` bumped from `8` to `9` across Rust and MQL5 for the widened `CMD_ACCOUNT`, `CMD_SYM_INFO`, and re-framed `CMD_SYMBOLS_GET` payloads.
+- **Breaking:** `PROTOCOL_VERSION` bumped from `8` to `9` across Rust and MQL5 for the widened `CMD_ACCOUNT`, `CMD_SYM_INFO`, `CMD_ORDERS_GET`, and re-framed `CMD_SYMBOLS_GET` payloads.
 - **Breaking (Rust):** `AccountInfo.free_margin` renamed to `margin_free`; the derived `profit()` and `margin_level()` helper methods were replaced by broker-reported `profit` and `margin_level` fields. `AccountInfo` now implements `Default`.
 - **Breaking (Python):** `PyAccountInfo.profit()` and `PyAccountInfo.margin_level()` methods were replaced by broker-reported `profit` and `margin_level` fields. `free_margin` remains a read/write alias for `margin_free`. The first six constructor arguments keep their positional order, with the remaining account fields accepted as keyword-only arguments.
 

@@ -622,19 +622,32 @@ fn partially_filled_limit_order_with_a_working_remainder() {
     let _ = mgr.submit_order(&broker, req);
 
     broker.inject_deal(entry_deal(9201, 8201, 7201, "lim-1", 0.4, 1.0800));
+    let now = chrono::Utc::now();
     broker.inject_pending(WorkingOrder {
         ticket: 8201,
-        time_setup: chrono::Utc::now().timestamp(),
+        time_setup: now.timestamp(),
+        time_setup_msc: now.timestamp_millis(),
+        time_done: 0,
+        time_done_msc: 0,
+        time_expiration: 0,
         order_type: OrderType::BuyLimit,
+        type_time: 0,
+        type_filling: 2,
+        state: 1,
         magic: MAGIC,
+        position_id: 0,
+        position_by_id: 0,
+        reason: 3,
         volume_initial: 1.0,
         volume_current: 0.6,
         price_open: 1.0800,
         stop_loss: 1.0800,
         take_profit: 0.0,
         price_current: 1.0805,
+        price_stoplimit: 0.0,
         symbol: "EURUSD".to_string(),
         comment: format!("cid:{}", wire_id("lim-1")),
+        external_id: String::new(),
     });
     mgr.reconcile(&broker).unwrap();
     let t = mgr.get_order("lim-1").unwrap();
@@ -907,16 +920,28 @@ fn mismatched_pending_order_type_price_and_volume_are_detected() {
     let ord = WorkingOrder {
         ticket: 3001,
         time_setup: 0,
+        time_setup_msc: 0,
+        time_done: 0,
+        time_done_msc: 0,
+        time_expiration: 0,
         order_type: OrderType::SellStop,
+        type_time: 0,
+        type_filling: 2,
+        state: 1,
         magic: MAGIC,
+        position_id: 0,
+        position_by_id: 0,
+        reason: 3,
         volume_initial: 2.0,
         volume_current: 2.0,
         price_open: 1.0900,
         stop_loss: 0.0,
         take_profit: 0.0,
         price_current: 1.0,
+        price_stoplimit: 0.0,
         symbol: "EURUSD".into(),
         comment: format!("cid:{}", wire_id("pend-1")),
+        external_id: String::new(),
     };
     mgr.reconcile_with_deals(vec![], vec![ord], vec![]);
     let kinds: Vec<_> = mgr

@@ -18,7 +18,8 @@ mod numpy_out;
 mod order_manager;
 mod streaming;
 use constants::{
-    parse_copy_ticks_flags, parse_order_type, parse_timeframe, PyOrderTypeArg, PyTimeframeArg,
+    order_type_name, parse_copy_ticks_flags, parse_order_type, parse_timeframe, PyOrderTypeArg,
+    PyTimeframeArg,
 };
 use errors::to_py_err;
 use numpy_out::{
@@ -1654,9 +1655,29 @@ pub struct PyWorkingOrder {
     #[pyo3(get, set)]
     pub time_setup: i64,
     #[pyo3(get, set)]
+    pub time_setup_msc: i64,
+    #[pyo3(get, set)]
+    pub time_done: i64,
+    #[pyo3(get, set)]
+    pub time_done_msc: i64,
+    #[pyo3(get, set)]
+    pub time_expiration: i64,
+    #[pyo3(get, set)]
     pub order_type: String,
     #[pyo3(get, set)]
+    pub type_time: i32,
+    #[pyo3(get, set)]
+    pub type_filling: i32,
+    #[pyo3(get, set)]
+    pub state: i32,
+    #[pyo3(get, set)]
     pub magic: u64,
+    #[pyo3(get, set)]
+    pub position_id: u64,
+    #[pyo3(get, set)]
+    pub position_by_id: u64,
+    #[pyo3(get, set)]
+    pub reason: i32,
     #[pyo3(get, set)]
     pub volume_initial: f64,
     #[pyo3(get, set)]
@@ -1670,9 +1691,13 @@ pub struct PyWorkingOrder {
     #[pyo3(get, set)]
     pub price_current: f64,
     #[pyo3(get, set)]
+    pub price_stoplimit: f64,
+    #[pyo3(get, set)]
     pub symbol: String,
     #[pyo3(get, set)]
     pub comment: String,
+    #[pyo3(get, set)]
+    pub external_id: String,
 }
 
 #[pymethods]
@@ -1695,20 +1720,28 @@ impl From<WorkingOrder> for PyWorkingOrder {
         Self {
             ticket: w.ticket,
             time_setup: w.time_setup,
-            order_type: if w.order_type.is_buy() {
-                "buy".to_string()
-            } else {
-                "sell".to_string()
-            },
+            time_setup_msc: w.time_setup_msc,
+            time_done: w.time_done,
+            time_done_msc: w.time_done_msc,
+            time_expiration: w.time_expiration,
+            order_type: order_type_name(w.order_type).to_string(),
+            type_time: w.type_time,
+            type_filling: w.type_filling,
+            state: w.state,
             magic: w.magic,
+            position_id: w.position_id,
+            position_by_id: w.position_by_id,
+            reason: w.reason,
             volume_initial: w.volume_initial,
             volume_current: w.volume_current,
             price_open: w.price_open,
             stop_loss: w.stop_loss,
             take_profit: w.take_profit,
             price_current: w.price_current,
+            price_stoplimit: w.price_stoplimit,
             symbol: w.symbol,
             comment: w.comment,
+            external_id: w.external_id,
         }
     }
 }

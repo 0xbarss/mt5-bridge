@@ -186,23 +186,35 @@ impl Default for Mt5Position {
     }
 }
 
-/// Wire format for working pending order (140 bytes).
+/// Wire format for working pending order (244 bytes).
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[repr(C, packed)]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Mt5Order {
     pub ticket: u64,
     pub time_setup: i64,
+    pub time_setup_msc: i64,
+    pub time_done: i64,
+    pub time_done_msc: i64,
+    pub time_expiration: i64,
     pub order_type: i32, // 2 = BuyLimit, 3 = SellLimit, 4 = BuyStop, 5 = SellStop
+    pub type_time: i32,
+    pub type_filling: i32,
+    pub state: i32,
     pub magic: u64,
+    pub position_id: u64,
+    pub position_by_id: u64,
+    pub reason: i32,
     pub volume_initial: f64,
     pub volume_current: f64,
     pub price_open: f64,
     pub sl: f64,
     pub tp: f64,
     pub price_current: f64,
+    pub price_stoplimit: f64,
     pub symbol: [u8; 32],
     pub comment: [u8; 32],
+    pub external_id: [u8; 32],
 }
 
 impl Default for Mt5Order {
@@ -210,16 +222,28 @@ impl Default for Mt5Order {
         Self {
             ticket: 0,
             time_setup: 0,
+            time_setup_msc: 0,
+            time_done: 0,
+            time_done_msc: 0,
+            time_expiration: 0,
             order_type: 0,
+            type_time: 0,
+            type_filling: 0,
+            state: 0,
             magic: 0,
+            position_id: 0,
+            position_by_id: 0,
+            reason: 0,
             volume_initial: 0.0,
             volume_current: 0.0,
             price_open: 0.0,
             sl: 0.0,
             tp: 0.0,
             price_current: 0.0,
+            price_stoplimit: 0.0,
             symbol: [0u8; 32],
             comment: [0u8; 32],
+            external_id: [0u8; 32],
         }
     }
 }
@@ -521,7 +545,7 @@ const_assert_eq!(std::mem::size_of::<Mt5Rate>(), 60);
 const_assert_eq!(std::mem::size_of::<Mt5Tick>(), 44);
 const_assert_eq!(std::mem::size_of::<Mt5TradeResult>(), 44);
 const_assert_eq!(std::mem::size_of::<Mt5Position>(), 148);
-const_assert_eq!(std::mem::size_of::<Mt5Order>(), 140);
+const_assert_eq!(std::mem::size_of::<Mt5Order>(), 244);
 const_assert_eq!(std::mem::size_of::<Mt5Deal>(), 152);
 const_assert_eq!(std::mem::size_of::<PacketHdr>(), 16);
 const_assert_eq!(std::mem::size_of::<Mt5TickEvent>(), 88);
@@ -540,7 +564,7 @@ assert_eq_size!(Mt5Rate, [u8; 60]);
 assert_eq_size!(Mt5Tick, [u8; 44]);
 assert_eq_size!(Mt5TradeResult, [u8; 44]);
 assert_eq_size!(Mt5Position, [u8; 148]);
-assert_eq_size!(Mt5Order, [u8; 140]);
+assert_eq_size!(Mt5Order, [u8; 244]);
 assert_eq_size!(Mt5Deal, [u8; 152]);
 assert_eq_size!(PacketHdr, [u8; 16]);
 assert_eq_size!(Mt5TickEvent, [u8; 88]);

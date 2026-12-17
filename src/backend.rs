@@ -1113,19 +1113,34 @@ impl TradingBackend for DryRunBackend {
         let g = self.state.lock().unwrap();
         Ok(g.pending
             .iter()
-            .map(|o| WorkingOrder {
-                ticket: o.ticket,
-                time_setup: Utc::now().timestamp(),
-                order_type: o.order_type,
-                magic: o.magic,
-                volume_initial: o.volume_initial,
-                volume_current: o.volume_current,
-                price_open: o.price_open,
-                stop_loss: o.stop_loss,
-                take_profit: o.take_profit,
-                price_current: o.price_current,
-                symbol: o.symbol.clone(),
-                comment: String::new(),
+            .map(|o| {
+                let now = Utc::now();
+                WorkingOrder {
+                    ticket: o.ticket,
+                    time_setup: now.timestamp(),
+                    time_setup_msc: now.timestamp_millis(),
+                    time_done: 0,
+                    time_done_msc: 0,
+                    time_expiration: 0,
+                    order_type: o.order_type,
+                    type_time: 0,
+                    type_filling: 2,
+                    state: 1,
+                    magic: o.magic,
+                    position_id: 0,
+                    position_by_id: 0,
+                    reason: 3,
+                    volume_initial: o.volume_initial,
+                    volume_current: o.volume_current,
+                    price_open: o.price_open,
+                    stop_loss: o.stop_loss,
+                    take_profit: o.take_profit,
+                    price_current: o.price_current,
+                    price_stoplimit: 0.0,
+                    symbol: o.symbol.clone(),
+                    comment: String::new(),
+                    external_id: String::new(),
+                }
             })
             .collect())
     }
@@ -1455,19 +1470,34 @@ impl TradingBackend for ReplayBackend {
         let g = self.state.lock().unwrap();
         Ok(g.pending
             .iter()
-            .map(|o| WorkingOrder {
-                ticket: o.ticket,
-                time_setup: Utc::now().timestamp(),
-                order_type: o.order_type,
-                magic: o.magic,
-                volume_initial: o.volume_initial,
-                volume_current: o.volume_current,
-                price_open: o.price_open,
-                stop_loss: o.stop_loss,
-                take_profit: o.take_profit,
-                price_current: o.price_current,
-                symbol: o.symbol.clone(),
-                comment: String::new(),
+            .map(|o| {
+                let now = Utc::now();
+                WorkingOrder {
+                    ticket: o.ticket,
+                    time_setup: now.timestamp(),
+                    time_setup_msc: now.timestamp_millis(),
+                    time_done: 0,
+                    time_done_msc: 0,
+                    time_expiration: 0,
+                    order_type: o.order_type,
+                    type_time: 0,
+                    type_filling: 2,
+                    state: 1,
+                    magic: o.magic,
+                    position_id: 0,
+                    position_by_id: 0,
+                    reason: 3,
+                    volume_initial: o.volume_initial,
+                    volume_current: o.volume_current,
+                    price_open: o.price_open,
+                    stop_loss: o.stop_loss,
+                    take_profit: o.take_profit,
+                    price_current: o.price_current,
+                    price_stoplimit: 0.0,
+                    symbol: o.symbol.clone(),
+                    comment: String::new(),
+                    external_id: String::new(),
+                }
             })
             .collect())
     }

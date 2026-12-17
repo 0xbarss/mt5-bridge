@@ -138,6 +138,18 @@ pub(crate) fn parse_timeframe(arg: PyTimeframeArg) -> PyResult<Timeframe> {
     }
 }
 
+/// Canonical lower-case name for an [`OrderType`].
+pub(crate) fn order_type_name(ot: OrderType) -> &'static str {
+    match ot {
+        OrderType::Buy => "buy",
+        OrderType::Sell => "sell",
+        OrderType::BuyLimit => "buy_limit",
+        OrderType::SellLimit => "sell_limit",
+        OrderType::BuyStop => "buy_stop",
+        OrderType::SellStop => "sell_stop",
+    }
+}
+
 /// Parse an order type from a string name or MT5 `ENUM_ORDER_TYPE` integer constant.
 pub(crate) fn parse_order_type(arg: PyOrderTypeArg) -> PyResult<OrderType> {
     match arg {

@@ -509,6 +509,60 @@ impl FakeEaServer {
                             .await;
                             false
                         }
+                        x if x == ProtocolCmd::TicksRange as u16 => {
+                            let _symbol = read_wire_str(&mut reader).unwrap_or_default();
+                            let date_from = reader.read_i64().unwrap_or(1_700_000_000);
+                            let date_to = reader.read_i64().unwrap_or(date_from);
+                            let flags = reader.read_u32().unwrap_or(3);
+                            if date_from < 0 || date_to < 0 || date_from > date_to {
+                                let _ = write_frame(
+                                    &mut server_stream,
+                                    PacketKind::Response,
+                                    cmd_id,
+                                    -1,
+                                    req_id,
+                                    &[],
+                                )
+                                .await;
+                            } else if date_to - date_from > 3_600 {
+                                let _ = write_frame(
+                                    &mut server_stream,
+                                    PacketKind::Response,
+                                    cmd_id,
+                                    -2,
+                                    req_id,
+                                    &[],
+                                )
+                                .await;
+                            } else {
+                                let tick_flags = if flags == 2 { 8 | 16 } else { 2 | 4 };
+                                let count = (date_to - date_from + 1) as usize;
+                                let mut ticks = Vec::with_capacity(count);
+                                for idx in 0..count {
+                                    let sec = date_from + idx as i64;
+                                    let bid = 1.0950 + (idx % 100) as f64 * 0.0001;
+                                    ticks.push(Mt5Tick {
+                                        time: sec * 1000,
+                                        bid,
+                                        ask: bid + 0.0002,
+                                        last: bid,
+                                        volume: 10 + idx as u64,
+                                        flags: tick_flags,
+                                    });
+                                }
+                                let p = push_list_bytes(&ticks);
+                                let _ = write_frame(
+                                    &mut server_stream,
+                                    PacketKind::Response,
+                                    cmd_id,
+                                    ticks.len() as i32,
+                                    req_id,
+                                    &p,
+                                )
+                                .await;
+                            }
+                            false
+                        }
                         x if x == ProtocolCmd::RatesFrom as u16 => {
                             let _symbol = read_wire_str(&mut reader).unwrap_or_default();
                             let tf_const = reader.read_i32().unwrap_or(1);
@@ -1217,6 +1271,49 @@ mod tests {
             .copy_ticks_from("EURUSD", date_from, 0, crate::CopyTicksFlags::All)
             .unwrap()
             .is_empty());
+    }
+
+    #[test]
+    fn fake_ea_server_copy_ticks_range_returns_ticks_and_chunks() {
+        let client = FakeEaServer::connect(FakeEaConfig::default()).unwrap();
+        let date_from = 1_700_000_100;
+        let date_to = date_from + 4;
+        let ticks = client
+            .copy_ticks_range("EURUSD", date_from, date_to, crate::CopyTicksFlags::All)
+            .unwrap();
+        assert_eq!(ticks.len(), 5);
+        assert_eq!(ticks[0].symbol, "EURUSD");
+        assert_eq!(ticks[0].time, date_from);
+        assert_eq!(ticks[0].time_msc, date_from * 1000);
+        assert_eq!(ticks[4].time, date_to);
+        assert_eq!(ticks[4].time_msc, date_to * 1000);
+        assert_eq!(ticks[0].flags, 2 | 4);
+
+        let trade_ticks = client
+            .copy_ticks_range(
+                "EURUSD",
+                date_from,
+                date_from + 1,
+                crate::CopyTicksFlags::Trade,
+            )
+            .unwrap();
+        assert_eq!(trade_ticks.len(), 2);
+        assert_eq!(trade_ticks[0].flags, 8 | 16);
+
+        // Trigger adaptive bisection (> 3600s) and verify boundary dedup.
+        let chunked_end = date_from + 4_000;
+        let chunked = client
+            .copy_ticks_range("EURUSD", date_from, chunked_end, crate::CopyTicksFlags::All)
+            .unwrap();
+        assert_eq!(chunked.len(), 4_001);
+        assert_eq!(chunked.first().unwrap().time, date_from);
+        assert_eq!(chunked.last().unwrap().time, chunked_end);
+        assert!(chunked.windows(2).all(|w| w[0].time_msc < w[1].time_msc));
+
+        assert!(matches!(
+            client.copy_ticks_range("EURUSD", date_to, date_from, crate::CopyTicksFlags::All),
+            Err(crate::Mt5Error::InvalidTimeRange { .. })
+        ));
     }
 
     #[test]

@@ -46,6 +46,7 @@ To automate terminal login and EA attachment on Windows or Wine, use the scripts
 | `mt5.copy_rates_from(symbol, tf, date_from, count)` | `client.copy_rates_from(symbol, tf, date_from, count)` | Returns up to `count` `Rate` objects ending at or before `date_from` (UTC seconds), in chronological order. |
 | `mt5.copy_rates_from_pos(symbol, tf, start_pos, count)` | `client.copy_rates_from_pos(symbol, tf, start_pos, count)` | Returns up to `count` `Rate` objects starting at bar index `start_pos` (`0` = current bar), in chronological order. |
 | `mt5.copy_ticks_from(symbol, date_from, count, flags)` | `client.copy_ticks_from(symbol, date_from, count, flags)` | Returns up to `count` `Tick` objects starting from `date_from` (UTC seconds), filtered by `COPY_TICKS_ALL`/`INFO`/`TRADE`. |
+| `mt5.copy_ticks_range(symbol, date_from, date_to, flags)` | `client.copy_ticks_range(symbol, date_from, date_to, flags)` | Returns `Tick` objects within `[date_from, date_to]` (UTC seconds), filtered by `COPY_TICKS_ALL`/`INFO`/`TRADE`, auto-chunked for large ranges. |
 | *(large ranges)* | `client.copy_rates_chunked(...)` / `copy_rates_chunked_np(...)` | Automatically splits large ranges into chunks. `copy_rates_chunked_cancellable` accepts a `CancelToken`. |
 | *(OHLCV bars)* | `client.copy_bars(symbol, tf, from_, to)` / `client.copy_bars_np(...)` | Returns `list[PyBar]` or 48-byte NumPy structured array (dict of typed arrays as the fallback). |
 

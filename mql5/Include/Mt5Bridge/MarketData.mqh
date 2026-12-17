@@ -159,6 +159,22 @@ void SendTicksResponse(long h, const MqlTick &ticks[], int send_ticks) {
     SendResponse(h, send_ticks, data, (uint)ArraySize(data));
 }
 
+bool MapCopyTicksFlags(uint flags, uint &mql_flags) {
+    if (flags == 1) {
+        mql_flags = COPY_TICKS_INFO;
+        return true;
+    }
+    if (flags == 2) {
+        mql_flags = COPY_TICKS_TRADE;
+        return true;
+    }
+    if (flags == 0 || flags == 3) {
+        mql_flags = COPY_TICKS_ALL;
+        return true;
+    }
+    return false;
+}
+
 void HandleCopyTicksFrom(long h, const uchar &payload[], uint len) {
     int off = 0;
     string sym = "";
@@ -180,11 +196,7 @@ void HandleCopyTicksFrom(long h, const uchar &payload[], uint len) {
     }
 
     uint mql_flags = COPY_TICKS_ALL;
-    if (flags == 1) {
-        mql_flags = COPY_TICKS_INFO;
-    } else if (flags == 2) {
-        mql_flags = COPY_TICKS_TRADE;
-    } else if (flags != 0 && flags != 3) {
+    if (!MapCopyTicksFlags(flags, mql_flags)) {
         SendError(h);
         return;
     }
@@ -209,6 +221,64 @@ void HandleCopyTicksFrom(long h, const uchar &payload[], uint len) {
         send_ticks = count;
     }
     SendTicksResponse(h, ticks, send_ticks);
+}
+
+void HandleCopyTicksRange(long h, const uchar &payload[], uint len) {
+    int off = 0;
+    string sym = "";
+    long date_from = 0;
+    long date_to = 0;
+    uint flags = 0;
+
+    if (!SafeUnpackStr(payload, off, len, sym) ||
+        !SafeUnpackI64(payload, off, len, date_from) ||
+        !SafeUnpackI64(payload, off, len, date_to) ||
+        !SafeUnpackU32(payload, off, len, flags) ||
+        date_from < 0 ||
+        date_to < 0 ||
+        date_from > date_to) {
+        SendError(h);
+        return;
+    }
+
+    if (!EnsureSymbolAvailable(sym)) {
+        uchar e[1]; SendResponse(h, 0, e, 0); return;
+    }
+
+    uint mql_flags = COPY_TICKS_ALL;
+    if (!MapCopyTicksFlags(flags, mql_flags)) {
+        SendError(h);
+        return;
+    }
+
+    ulong from_msc = 0;
+    if (date_from > 0) {
+        from_msc = (ulong)(date_from + GetServerUtcOffset((datetime)date_from)) * 1000;
+    }
+    ulong to_msc = 0;
+    if (date_to > 0) {
+        to_msc = (ulong)(date_to + GetServerUtcOffset((datetime)date_to)) * 1000;
+    }
+
+    MqlTick ticks[];
+    ArraySetAsSeries(ticks, false);
+
+    ResetLastError();
+    int filled = CopyTicksRange(sym, ticks, mql_flags, from_msc, to_msc);
+    if (filled < 0) {
+        SendError(h);
+        return;
+    }
+
+    // Cap single-frame response below MAX_PAYLOAD_SIZE (16 MiB / 44 B ~= 381k ticks);
+    // status -2 signals the client to bisect the time range into smaller chunks.
+    if (filled > 350000) {
+        uchar e[1];
+        SendResponse(h, -2, e, 0);
+        return;
+    }
+
+    SendTicksResponse(h, ticks, filled);
 }
 
 void HandleCopyRatesFromPos(long h, const uchar &payload[], uint len) {
@@ -919,6 +989,7 @@ bool DispatchRequest(long h) {
         case CMD_RATES_FROM:         HandleCopyRatesFrom(h, payload, pay_len);   break;
         case CMD_RATES_FROM_POS:     HandleCopyRatesFromPos(h, payload, pay_len); break;
         case CMD_TICKS_FROM:         HandleCopyTicksFrom(h, payload, pay_len);    break;
+        case CMD_TICKS_RANGE:        HandleCopyTicksRange(h, payload, pay_len);   break;
         default:
             Print("MT5Bridge: unknown cmd=", cmd);
             SendError(h);

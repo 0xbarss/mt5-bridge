@@ -846,6 +846,9 @@ class _SyncClientApi:
     def copy_ticks_from(
         self, symbol: str, date_from: int, count: int, flags: int = 3
     ) -> list[PyTick]: ...
+    def copy_ticks_range(
+        self, symbol: str, date_from: int, date_to: int, flags: int = 3
+    ) -> list[PyTick]: ...
     def copy_bars_np(
         self, symbol: str, timeframe: TimeframeArg, from_: int, to: int
     ) -> Any: ...
@@ -1038,6 +1041,9 @@ class _AsyncClientApi:
     ) -> list[Rate]: ...
     async def copy_ticks_from(
         self, symbol: str, date_from: int, count: int, flags: int = 3
+    ) -> list[PyTick]: ...
+    async def copy_ticks_range(
+        self, symbol: str, date_from: int, date_to: int, flags: int = 3
     ) -> list[PyTick]: ...
     async def copy_bars_np(
         self, symbol: str, timeframe: TimeframeArg, from_: int, to: int

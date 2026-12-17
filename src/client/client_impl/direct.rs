@@ -457,9 +457,37 @@ impl DirectClient {
 
         let timeout = self.conn.config().rates_timeout;
         let capacity = count.max(0) as usize;
-        match self.request(ProtocolCmd::TicksFrom, writer.into_bytes(), timeout) {
+        let outcome = self.request(ProtocolCmd::TicksFrom, writer.into_bytes(), timeout);
+        self.decode_ticks_outcome(symbol, outcome, Some(capacity))
+    }
+
+    pub(crate) fn fetch_ticks_range_raw(
+        &self,
+        symbol: &str,
+        date_from: i64,
+        date_to: i64,
+        flags: u32,
+    ) -> std::result::Result<Vec<Tick>, i32> {
+        let mut writer = PayloadWriter::new();
+        writer.push_str(symbol);
+        writer.push_i64(date_from);
+        writer.push_i64(date_to);
+        writer.push_u32(flags);
+
+        let timeout = self.conn.config().rates_timeout;
+        let outcome = self.request(ProtocolCmd::TicksRange, writer.into_bytes(), timeout);
+        self.decode_ticks_outcome(symbol, outcome, None)
+    }
+
+    fn decode_ticks_outcome(
+        &self,
+        symbol: &str,
+        outcome: RequestOutcome,
+        capacity: Option<usize>,
+    ) -> std::result::Result<Vec<Tick>, i32> {
+        match outcome {
             RequestOutcome::Responded { status, payload } if status >= 0 => {
-                let limit = (status as usize).min(capacity);
+                let limit = capacity.map_or(status as usize, |cap| (status as usize).min(cap));
                 let ticks = Self::decode_structs::<Mt5Tick>(&payload, limit)
                     .into_iter()
                     .map(|raw| Tick::from_raw(symbol, raw))

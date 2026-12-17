@@ -2078,6 +2078,26 @@ impl Client {
         Ok(ticks.into_iter().map(PyTick::from).collect())
     }
 
+    /// Fetch historical ticks within `[date_from, date_to]` (UTC seconds).
+    #[pyo3(signature = (symbol, date_from, date_to, flags=3))]
+    fn copy_ticks_range(
+        &self,
+        py: Python<'_>,
+        symbol: &str,
+        date_from: i64,
+        date_to: i64,
+        flags: u32,
+    ) -> PyResult<Vec<PyTick>> {
+        let parsed_flags = parse_copy_ticks_flags(flags)?;
+        let ticks = py
+            .detach(|| {
+                self.inner
+                    .copy_ticks_range(symbol, date_from, date_to, parsed_flags)
+            })
+            .map_err(to_py_err)?;
+        Ok(ticks.into_iter().map(PyTick::from).collect())
+    }
+
     /// Fetch historical rates in chunks, bypassing the 1M-bar single-call limit.
     #[pyo3(signature = (symbol, timeframe, start, end, chunk_bars=2000))]
     fn copy_rates_chunked(
@@ -2885,6 +2905,24 @@ impl AsyncClient {
         let parsed_flags = parse_copy_ticks_flags(flags)?;
         let ticks = self
             .run_blocking(move || inner.copy_ticks_from(&symbol, date_from, count, parsed_flags))
+            .await?;
+        Ok(ticks.into_iter().map(PyTick::from).collect())
+    }
+
+    /// Fetch historical ticks within `[date_from, date_to]` (UTC seconds).
+    #[pyo3(signature = (symbol, date_from, date_to, flags=3))]
+    async fn copy_ticks_range(
+        &self,
+        symbol: &str,
+        date_from: i64,
+        date_to: i64,
+        flags: u32,
+    ) -> PyResult<Vec<PyTick>> {
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        let parsed_flags = parse_copy_ticks_flags(flags)?;
+        let ticks = self
+            .run_blocking(move || inner.copy_ticks_range(&symbol, date_from, date_to, parsed_flags))
             .await?;
         Ok(ticks.into_iter().map(PyTick::from).collect())
     }

@@ -137,6 +137,17 @@ pub trait TradingBackend {
         Err(Mt5Error::UnsupportedFeature("CopyTicksFrom"))
     }
 
+    /// Fetch historical ticks within `[date_from, date_to]` (UTC seconds).
+    fn copy_ticks_range(
+        &self,
+        _symbol: &str,
+        _date_from: i64,
+        _date_to: i64,
+        _flags: CopyTicksFlags,
+    ) -> Result<Vec<Tick>> {
+        Err(Mt5Error::UnsupportedFeature("CopyTicksRange"))
+    }
+
     /// Chunked historical-rate download with cooperative cancellation.
     ///
     /// Implementations should check `cancel` between chunks and return a partial
@@ -288,6 +299,16 @@ impl TradingBackend for Mt5Client {
         flags: CopyTicksFlags,
     ) -> Result<Vec<Tick>> {
         Mt5Client::copy_ticks_from(self, symbol, date_from, count, flags)
+    }
+
+    fn copy_ticks_range(
+        &self,
+        symbol: &str,
+        date_from: i64,
+        date_to: i64,
+        flags: CopyTicksFlags,
+    ) -> Result<Vec<Tick>> {
+        Mt5Client::copy_ticks_range(self, symbol, date_from, date_to, flags)
     }
 
     fn copy_rates_chunked(
@@ -458,6 +479,15 @@ impl<T: TradingBackend + ?Sized> TradingBackend for Arc<T> {
     ) -> Result<Vec<Tick>> {
         (**self).copy_ticks_from(symbol, date_from, count, flags)
     }
+    fn copy_ticks_range(
+        &self,
+        symbol: &str,
+        date_from: i64,
+        date_to: i64,
+        flags: CopyTicksFlags,
+    ) -> Result<Vec<Tick>> {
+        (**self).copy_ticks_range(symbol, date_from, date_to, flags)
+    }
 
     fn copy_rates_chunked(
         &self,
@@ -580,6 +610,15 @@ impl<T: TradingBackend + ?Sized> TradingBackend for &T {
         flags: CopyTicksFlags,
     ) -> Result<Vec<Tick>> {
         (**self).copy_ticks_from(symbol, date_from, count, flags)
+    }
+    fn copy_ticks_range(
+        &self,
+        symbol: &str,
+        date_from: i64,
+        date_to: i64,
+        flags: CopyTicksFlags,
+    ) -> Result<Vec<Tick>> {
+        (**self).copy_ticks_range(symbol, date_from, date_to, flags)
     }
 
     fn copy_rates_chunked(

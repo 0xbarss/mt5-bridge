@@ -102,6 +102,7 @@ fn command_ids_agree_across_rust_and_ea() {
         ("CMD_RATES_FROM", ProtocolCmd::RatesFrom),
         ("CMD_RATES_FROM_POS", ProtocolCmd::RatesFromPos),
         ("CMD_TICKS_FROM", ProtocolCmd::TicksFrom),
+        ("CMD_TICKS_RANGE", ProtocolCmd::TicksRange),
     ];
     for (name, cmd) in table {
         assert_eq!(define(&ea, name), cmd as u64, "EA {name}");
@@ -119,6 +120,7 @@ fn command_ids_agree_across_rust_and_ea() {
     assert!(ea.contains("case CMD_RATES_FROM:") && ea.contains("void HandleCopyRatesFrom("));
     assert!(ea.contains("case CMD_RATES_FROM_POS:") && ea.contains("void HandleCopyRatesFromPos("));
     assert!(ea.contains("case CMD_TICKS_FROM:") && ea.contains("void HandleCopyTicksFrom("));
+    assert!(ea.contains("case CMD_TICKS_RANGE:") && ea.contains("void HandleCopyTicksRange("));
     assert!(ea.contains("case CMD_DEALS_GET:") && ea.contains("void HandleDealsGet("));
     assert!(ea.contains("case CMD_SUBSCRIBE_TICKS:") && ea.contains("void HandleSubscribeTicks("));
     assert!(ea.contains("case CMD_SUBSCRIBE_TRADE:") && ea.contains("void HandleSubscribeTrade("));

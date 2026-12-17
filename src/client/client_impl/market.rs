@@ -194,6 +194,61 @@ impl Mt5Client {
             })
     }
 
+    /// Fetch historical ticks within `[date_from, date_to]` (UTC seconds),
+    /// filtered by `flags` (`CopyTicksFlags::All`, `Info`, or `Trade`), in chronological order.
+    ///
+    /// Automatically chunks oversized ranges when a single response exceeds the
+    /// protocol frame limit (`status == -2`), bisecting the time window and
+    /// deduplicating boundary ticks.
+    ///
+    /// Matches the official MetaTrader 5 `copy_ticks_range` semantics.
+    pub fn copy_ticks_range(
+        &self,
+        symbol: &str,
+        date_from: i64,
+        date_to: i64,
+        flags: CopyTicksFlags,
+    ) -> Result<Vec<Tick>> {
+        if date_from > date_to {
+            return Err(Mt5Error::InvalidTimeRange {
+                start: date_from,
+                end: date_to,
+            });
+        }
+        let _ = CString::new(symbol)?;
+        let flags_const = flags.to_mt5_const();
+
+        let mut all_ticks = Vec::new();
+        // Process [start, mid] before [mid, end] via LIFO stack so ticks stay chronological.
+        let mut stack = vec![(date_from, date_to)];
+        while let Some((start, end)) = stack.pop() {
+            match self
+                .direct
+                .fetch_ticks_range_raw(symbol, start, end, flags_const)
+            {
+                Ok(chunk) => {
+                    if let Some(last_msc) = all_ticks.last().map(|t: &Tick| t.time_msc) {
+                        all_ticks.extend(chunk.into_iter().filter(|t| t.time_msc > last_msc));
+                    } else {
+                        all_ticks.extend(chunk);
+                    }
+                }
+                Err(-2) if end.saturating_sub(start) >= 2 => {
+                    let mid = start + (end - start) / 2;
+                    stack.push((mid, end));
+                    stack.push((start, mid));
+                }
+                Err(status) => {
+                    return Err(Mt5Error::CopyTicksFailed {
+                        symbol: symbol.to_string(),
+                        status,
+                    });
+                }
+            }
+        }
+        Ok(all_ticks)
+    }
+
     /// Robust, chunked historical data downloader with completeness and missing range tracking.
     pub fn copy_rates_chunked_detailed(
         &self,

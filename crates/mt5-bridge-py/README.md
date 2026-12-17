@@ -469,6 +469,7 @@ All data classes are constructible directly and also returned by the client.
 | `client.copy_rates_from(symbol, timeframe, date_from, count)` | list[Rate] | Up to `count` raw rates ending at or before `date_from` (UTC seconds) |
 | `client.copy_rates_from_pos(symbol, timeframe, start_pos, count)` | list[Rate] | Up to `count` raw rates starting at bar index `start_pos` (`0` = current bar) |
 | `client.copy_ticks_from(symbol, date_from, count, flags=COPY_TICKS_ALL)` | list[PyTick] | Up to `count` historical ticks starting from `date_from` (UTC seconds) |
+| `client.copy_ticks_range(symbol, date_from, date_to, flags=COPY_TICKS_ALL)` | list[PyTick] | Historical ticks within `[date_from, date_to]` (UTC seconds), auto-chunked |
 | `client.copy_bars_np(symbol, timeframe, from, to)` | Any | 48-byte NumPy structured array (dict of typed arrays fallback) |
 | `client.copy_rates_np(symbol, timeframe, from, to)` | Any | 60-byte NumPy structured array (dict of typed arrays fallback) |
 | `client.copy_rates_chunked_np(symbol, timeframe, start, end, chunk_bars=2000)` | Any | Chunked rates in the same NumPy/columnar format |
@@ -510,6 +511,7 @@ All data classes are constructible directly and also returned by the client.
 | `await client.copy_rates_from(symbol, timeframe, date_from, count)` | list[Rate] | Up to `count` raw rates ending at or before `date_from` (UTC seconds) |
 | `await client.copy_rates_from_pos(symbol, timeframe, start_pos, count)` | list[Rate] | Up to `count` raw rates starting at bar index `start_pos` (`0` = current bar) |
 | `await client.copy_ticks_from(symbol, date_from, count, flags=COPY_TICKS_ALL)` | list[PyTick] | Up to `count` historical ticks starting from `date_from` (UTC seconds) |
+| `await client.copy_ticks_range(symbol, date_from, date_to, flags=COPY_TICKS_ALL)` | list[PyTick] | Historical ticks within `[date_from, date_to]` (UTC seconds), auto-chunked |
 | `await client.copy_bars_np(symbol, timeframe, from, to)` | Any | 48-byte NumPy structured array (dict of typed arrays fallback) |
 | `await client.copy_rates_np(symbol, timeframe, from, to)` | Any | 60-byte NumPy structured array (dict of typed arrays fallback) |
 | `await client.copy_rates_chunked_np(symbol, timeframe, start, end, chunk_bars=2000)` | Any | Chunked rates in the same NumPy/columnar format |

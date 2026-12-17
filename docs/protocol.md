@@ -109,6 +109,7 @@ Error codes (`status < 0`):
 | `29` | `CMD_RATES_FROM` | Req → Resp | Count-based historical OHLCV query: symbol, timeframe, `date_from` UTC, `count` bars. |
 | `30` | `CMD_RATES_FROM_POS` | Req → Resp | Index-based historical OHLCV query: symbol, timeframe, `start_pos` bar index (`0` = current), `count` bars. |
 | `31` | `CMD_TICKS_FROM` | Req → Resp | Historical tick query: symbol, `date_from` (UTC seconds), `count` ticks, `flags` (`COPY_TICKS_INFO=1`, `COPY_TICKS_TRADE=2`, `COPY_TICKS_ALL=3`). |
+| `32` | `CMD_TICKS_RANGE` | Req → Resp | Historical tick range query: symbol, `date_from` (UTC seconds), `date_to` (UTC seconds), `flags`; returns status `-2` when over single-frame cap (client bisects). |
 
 ---
 

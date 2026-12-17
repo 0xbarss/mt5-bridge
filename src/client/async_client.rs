@@ -160,6 +160,26 @@ impl AsyncMt5Client {
             })
             .await
     }
+
+    /// Fetch historical ticks within `[date_from, date_to]` (UTC seconds),
+    /// filtered by `flags`, in chronological order.
+    ///
+    /// Wraps [`Mt5Client::copy_ticks_range`] in a blocking task.
+    pub async fn copy_ticks_range(
+        &self,
+        symbol: &str,
+        date_from: i64,
+        date_to: i64,
+        flags: CopyTicksFlags,
+    ) -> Result<Vec<Tick>> {
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        self.pool
+            .run(Duration::from_secs(120), "copy_ticks_range", move || {
+                inner.copy_ticks_range(&symbol, date_from, date_to, flags)
+            })
+            .await
+    }
 }
 
 #[cfg(test)]

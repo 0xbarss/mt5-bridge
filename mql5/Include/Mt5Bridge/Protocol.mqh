@@ -127,6 +127,7 @@ uint  WaitForSingleObject(long hHandle, uint dwMilliseconds);
 #define CMD_RATES_FROM        29
 #define CMD_RATES_FROM_POS    30
 #define CMD_TICKS_FROM        31
+#define CMD_TICKS_RANGE       32
 
 enum ENUM_SERVER_TIME_CONVENTION {
     SERVER_TIME_FIXED = 0,

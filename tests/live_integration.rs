@@ -251,6 +251,32 @@ fn test_live_copy_ticks_from() {
     }
 }
 
+#[test]
+fn test_live_copy_ticks_range() {
+    let (client, _guard) = require_client_or_skip!("test_live_copy_ticks_range");
+
+    let latest = client.symbol_tick("EURUSD").expect("symbol_tick failed");
+    let to = latest.time;
+    let from = (to - 300).max(0);
+    let ticks = client
+        .copy_ticks_range("EURUSD", from, to, mt5_bridge::CopyTicksFlags::All)
+        .expect("copy_ticks_range failed");
+    assert!(
+        !ticks.is_empty(),
+        "Expected ticks in recent 5-minute window"
+    );
+    for w in ticks.windows(2) {
+        assert!(
+            w[0].time_msc <= w[1].time_msc,
+            "Ticks should be chronologically ordered"
+        );
+    }
+    for t in &ticks {
+        assert!(t.time >= from && t.time <= to + 1);
+        assert!(t.bid > 0.0 || t.ask > 0.0 || t.last > 0.0);
+    }
+}
+
 struct OrderGuard<'a> {
     client: &'a Mt5Client,
     ticket: u64,

@@ -529,6 +529,19 @@ def test_fake_pipe_rates_and_chunked_history():
     assert pos_rates[0].time == 1_700_000_000 - 6 * 60
     assert client.copy_rates_from_pos("EURUSD", "M1", 0, 0) == []
 
+    ticks = client.copy_ticks_from("EURUSD", t0, 5, mb.COPY_TICKS_ALL)
+    assert len(ticks) == 5
+    assert isinstance(ticks[0], mb.PyTick)
+    assert ticks[0].symbol == "EURUSD"
+    assert ticks[0].time == t0
+    assert ticks[0].time_msc == t0 * 1000
+    assert ticks[-1].time == t0 + 4
+    assert ticks[0].flags == (mb.TICK_FLAG_BID | mb.TICK_FLAG_ASK)
+    trade_ticks = client.copy_ticks_from("EURUSD", t0, 2, mb.COPY_TICKS_TRADE)
+    assert len(trade_ticks) == 2
+    assert trade_ticks[0].flags == (mb.TICK_FLAG_LAST | mb.TICK_FLAG_VOLUME)
+    assert client.copy_ticks_from("EURUSD", t0, 0) == []
+
     chunked = client.copy_rates_chunked("EURUSD", "M1", t0, t1, chunk_bars=2)
     assert len(chunked) == 5
 
@@ -569,6 +582,10 @@ def test_fake_pipe_rates_and_chunked_history():
         assert len(apos) == 5
         assert apos[-1].time == 1_700_000_000 - 2 * 60
         assert apos[0].time == 1_700_000_000 - 6 * 60
+        aticks = await aclient.copy_ticks_from("EURUSD", t0, 5, mb.COPY_TICKS_INFO)
+        assert len(aticks) == 5
+        assert aticks[0].time == t0
+        assert aticks[-1].time == t0 + 4
         achunked = await aclient.copy_rates_chunked("EURUSD", "M1", t0, t1, chunk_bars=2)
         assert len(achunked) == 5
         adetailed = await aclient.copy_rates_chunked_detailed("EURUSD", "M1", t0, t1, chunk_bars=2)

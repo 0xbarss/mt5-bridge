@@ -6,6 +6,9 @@ from typing import Any, AsyncIterator, Callable, Iterator, TypeAlias
 from . import constants as constants
 from . import testing as testing
 from .constants import (
+    COPY_TICKS_ALL as COPY_TICKS_ALL,
+    COPY_TICKS_INFO as COPY_TICKS_INFO,
+    COPY_TICKS_TRADE as COPY_TICKS_TRADE,
     DEAL_ENTRY_IN as DEAL_ENTRY_IN,
     DEAL_ENTRY_INOUT as DEAL_ENTRY_INOUT,
     DEAL_ENTRY_OUT as DEAL_ENTRY_OUT,
@@ -73,8 +76,16 @@ from .constants import (
     TRADE_RETCODE_TIMEOUT as TRADE_RETCODE_TIMEOUT,
     TRADE_RETCODE_TOO_MANY_REQUESTS as TRADE_RETCODE_TOO_MANY_REQUESTS,
     TRADE_RETCODE_TRADE_DISABLED as TRADE_RETCODE_TRADE_DISABLED,
+    TICK_FLAG_ASK as TICK_FLAG_ASK,
+    TICK_FLAG_BID as TICK_FLAG_BID,
+    TICK_FLAG_BUY as TICK_FLAG_BUY,
+    TICK_FLAG_LAST as TICK_FLAG_LAST,
+    TICK_FLAG_SELL as TICK_FLAG_SELL,
+    TICK_FLAG_VOLUME as TICK_FLAG_VOLUME,
+    CopyTicks as CopyTicks,
     DealEntry as DealEntry,
     OrderType as OrderType,
+    TickFlag as TickFlag,
     Timeframe as Timeframe,
     TradeRetcode as TradeRetcode,
 )
@@ -832,6 +843,9 @@ class _SyncClientApi:
         end: int,
         chunk_bars: int = 2000,
     ) -> list[Rate]: ...
+    def copy_ticks_from(
+        self, symbol: str, date_from: int, count: int, flags: int = 3
+    ) -> list[PyTick]: ...
     def copy_bars_np(
         self, symbol: str, timeframe: TimeframeArg, from_: int, to: int
     ) -> Any: ...
@@ -1022,6 +1036,9 @@ class _AsyncClientApi:
         end: int,
         chunk_bars: int = 2000,
     ) -> list[Rate]: ...
+    async def copy_ticks_from(
+        self, symbol: str, date_from: int, count: int, flags: int = 3
+    ) -> list[PyTick]: ...
     async def copy_bars_np(
         self, symbol: str, timeframe: TimeframeArg, from_: int, to: int
     ) -> Any: ...

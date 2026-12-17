@@ -12,8 +12,8 @@
 use crate::client::Mt5Client;
 use crate::error::{Mt5Error, Result};
 use crate::types::{
-    AccountInfo, Deal, DealEntry, HistoryResult, HistoryState, Level, OrderRequest, OrderType,
-    Position, Rate, TerminalInfo, Timeframe, TradeResult, WorkingOrder,
+    AccountInfo, CopyTicksFlags, Deal, DealEntry, HistoryResult, HistoryState, Level, OrderRequest,
+    OrderType, Position, Rate, TerminalInfo, Tick, Timeframe, TradeResult, WorkingOrder,
 };
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
@@ -124,6 +124,17 @@ pub trait TradingBackend {
         _count: usize,
     ) -> Result<Vec<Rate>> {
         Err(Mt5Error::UnsupportedFeature("CopyRatesFromPos"))
+    }
+
+    /// Fetch up to `count` historical ticks starting from `date_from` (UTC seconds).
+    fn copy_ticks_from(
+        &self,
+        _symbol: &str,
+        _date_from: i64,
+        _count: usize,
+        _flags: CopyTicksFlags,
+    ) -> Result<Vec<Tick>> {
+        Err(Mt5Error::UnsupportedFeature("CopyTicksFrom"))
     }
 
     /// Chunked historical-rate download with cooperative cancellation.
@@ -267,6 +278,16 @@ impl TradingBackend for Mt5Client {
         count: usize,
     ) -> Result<Vec<Rate>> {
         Mt5Client::copy_rates_from_pos(self, symbol, timeframe, start_pos, count)
+    }
+
+    fn copy_ticks_from(
+        &self,
+        symbol: &str,
+        date_from: i64,
+        count: usize,
+        flags: CopyTicksFlags,
+    ) -> Result<Vec<Tick>> {
+        Mt5Client::copy_ticks_from(self, symbol, date_from, count, flags)
     }
 
     fn copy_rates_chunked(
@@ -428,6 +449,15 @@ impl<T: TradingBackend + ?Sized> TradingBackend for Arc<T> {
     ) -> Result<Vec<Rate>> {
         (**self).copy_rates_from_pos(symbol, timeframe, start_pos, count)
     }
+    fn copy_ticks_from(
+        &self,
+        symbol: &str,
+        date_from: i64,
+        count: usize,
+        flags: CopyTicksFlags,
+    ) -> Result<Vec<Tick>> {
+        (**self).copy_ticks_from(symbol, date_from, count, flags)
+    }
 
     fn copy_rates_chunked(
         &self,
@@ -541,6 +571,15 @@ impl<T: TradingBackend + ?Sized> TradingBackend for &T {
         count: usize,
     ) -> Result<Vec<Rate>> {
         (**self).copy_rates_from_pos(symbol, timeframe, start_pos, count)
+    }
+    fn copy_ticks_from(
+        &self,
+        symbol: &str,
+        date_from: i64,
+        count: usize,
+        flags: CopyTicksFlags,
+    ) -> Result<Vec<Tick>> {
+        (**self).copy_ticks_from(symbol, date_from, count, flags)
     }
 
     fn copy_rates_chunked(

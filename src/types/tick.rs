@@ -66,3 +66,33 @@ impl Tick {
         (self.ask + self.bid) / 2.0
     }
 }
+
+/// Filter flags for historical tick queries (`copy_ticks_from`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[repr(u32)]
+pub enum CopyTicksFlags {
+    /// Ticks containing Bid and/or Ask price changes (`COPY_TICKS_INFO = 1`).
+    Info = 1,
+    /// Ticks containing Last price and/or Volume changes (`COPY_TICKS_TRADE = 2`).
+    Trade = 2,
+    /// All ticks (`COPY_TICKS_ALL = 3`).
+    #[default]
+    All = 3,
+}
+
+impl CopyTicksFlags {
+    /// Convert to the MQL5 `ENUM_COPY_TICKS` wire constant.
+    pub const fn to_mt5_const(self) -> u32 {
+        self as u32
+    }
+
+    /// Parse a raw wire/integer flag into [`CopyTicksFlags`].
+    pub const fn from_u32(value: u32) -> Option<Self> {
+        match value {
+            1 => Some(Self::Info),
+            2 => Some(Self::Trade),
+            3 => Some(Self::All),
+            _ => None,
+        }
+    }
+}

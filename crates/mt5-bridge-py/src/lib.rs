@@ -17,7 +17,9 @@ mod errors;
 mod numpy_out;
 mod order_manager;
 mod streaming;
-use constants::{parse_order_type, parse_timeframe, PyOrderTypeArg, PyTimeframeArg};
+use constants::{
+    parse_copy_ticks_flags, parse_order_type, parse_timeframe, PyOrderTypeArg, PyTimeframeArg,
+};
 use errors::to_py_err;
 use numpy_out::{
     bar_to_namedtuple, bars_to_numpy_or_columns, rate_to_namedtuple, rates_to_columns,
@@ -2056,6 +2058,26 @@ impl Client {
         Ok(rates.into_iter().map(PyRate::from).collect())
     }
 
+    /// Fetch up to `count` historical ticks starting from `date_from` (UTC seconds).
+    #[pyo3(signature = (symbol, date_from, count, flags=3))]
+    fn copy_ticks_from(
+        &self,
+        py: Python<'_>,
+        symbol: &str,
+        date_from: i64,
+        count: usize,
+        flags: u32,
+    ) -> PyResult<Vec<PyTick>> {
+        let parsed_flags = parse_copy_ticks_flags(flags)?;
+        let ticks = py
+            .detach(|| {
+                self.inner
+                    .copy_ticks_from(symbol, date_from, count, parsed_flags)
+            })
+            .map_err(to_py_err)?;
+        Ok(ticks.into_iter().map(PyTick::from).collect())
+    }
+
     /// Fetch historical rates in chunks, bypassing the 1M-bar single-call limit.
     #[pyo3(signature = (symbol, timeframe, start, end, chunk_bars=2000))]
     fn copy_rates_chunked(
@@ -2847,6 +2869,24 @@ impl AsyncClient {
             .run_blocking(move || inner.copy_rates_from_pos(&symbol, tf, start_pos, count))
             .await?;
         Ok(rates.into_iter().map(PyRate::from).collect())
+    }
+
+    /// Fetch up to `count` historical ticks starting from `date_from` (UTC seconds).
+    #[pyo3(signature = (symbol, date_from, count, flags=3))]
+    async fn copy_ticks_from(
+        &self,
+        symbol: &str,
+        date_from: i64,
+        count: usize,
+        flags: u32,
+    ) -> PyResult<Vec<PyTick>> {
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        let parsed_flags = parse_copy_ticks_flags(flags)?;
+        let ticks = self
+            .run_blocking(move || inner.copy_ticks_from(&symbol, date_from, count, parsed_flags))
+            .await?;
+        Ok(ticks.into_iter().map(PyTick::from).collect())
     }
 
     /// Fetch historical rates in chunks, bypassing the 1M-bar single-call limit.

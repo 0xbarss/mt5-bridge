@@ -12,6 +12,9 @@ pub enum Mt5Error {
     #[error("CopyRates failed for symbol '{symbol}' (status {status})")]
     CopyRatesFailed { symbol: String, status: i32 },
 
+    #[error("CopyTicks failed for symbol '{symbol}' (status {status})")]
+    CopyTicksFailed { symbol: String, status: i32 },
+
     #[error("AccountInfo query failed (status {0})")]
     AccountInfoFailed(i32),
 

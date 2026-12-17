@@ -586,6 +586,7 @@ pub enum ProtocolCmd {
     TerminalInfo = 28,
     RatesFrom = 29,
     RatesFromPos = 30,
+    TicksFrom = 31,
 }
 
 #[cfg(test)]

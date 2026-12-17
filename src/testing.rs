@@ -474,6 +474,41 @@ impl FakeEaServer {
                             .await;
                             false
                         }
+                        x if x == ProtocolCmd::TicksFrom as u16 => {
+                            let _symbol = read_wire_str(&mut reader).unwrap_or_default();
+                            let date_from = reader.read_i64().unwrap_or(1_700_000_000);
+                            let count = reader.read_i32().unwrap_or(0).max(0) as usize;
+                            let flags = reader.read_u32().unwrap_or(3);
+                            let base_msc = if date_from > 0 {
+                                date_from * 1000
+                            } else {
+                                1_700_000_000_000
+                            };
+                            let tick_flags = if flags == 2 { 8 | 16 } else { 2 | 4 };
+                            let mut ticks = Vec::with_capacity(count);
+                            for idx in 0..count {
+                                let bid = 1.0950 + idx as f64 * 0.0001;
+                                ticks.push(Mt5Tick {
+                                    time: base_msc + idx as i64 * 1000,
+                                    bid,
+                                    ask: bid + 0.0002,
+                                    last: bid,
+                                    volume: 10 + idx as u64,
+                                    flags: tick_flags,
+                                });
+                            }
+                            let p = push_list_bytes(&ticks);
+                            let _ = write_frame(
+                                &mut server_stream,
+                                PacketKind::Response,
+                                cmd_id,
+                                ticks.len() as i32,
+                                req_id,
+                                &p,
+                            )
+                            .await;
+                            false
+                        }
                         x if x == ProtocolCmd::RatesFrom as u16 => {
                             let _symbol = read_wire_str(&mut reader).unwrap_or_default();
                             let tf_const = reader.read_i32().unwrap_or(1);
@@ -499,6 +534,41 @@ impl FakeEaServer {
                             .await;
                             false
                         }
+                        x if x == ProtocolCmd::TicksFrom as u16 => {
+                            let _symbol = read_wire_str(&mut reader).unwrap_or_default();
+                            let date_from = reader.read_i64().unwrap_or(1_700_000_000);
+                            let count = reader.read_i32().unwrap_or(0).max(0) as usize;
+                            let flags = reader.read_u32().unwrap_or(3);
+                            let base_msc = if date_from > 0 {
+                                date_from * 1000
+                            } else {
+                                1_700_000_000_000
+                            };
+                            let tick_flags = if flags == 2 { 8 | 16 } else { 2 | 4 };
+                            let mut ticks = Vec::with_capacity(count);
+                            for idx in 0..count {
+                                let bid = 1.0950 + idx as f64 * 0.0001;
+                                ticks.push(Mt5Tick {
+                                    time: base_msc + idx as i64 * 1000,
+                                    bid,
+                                    ask: bid + 0.0002,
+                                    last: bid,
+                                    volume: 10 + idx as u64,
+                                    flags: tick_flags,
+                                });
+                            }
+                            let p = push_list_bytes(&ticks);
+                            let _ = write_frame(
+                                &mut server_stream,
+                                PacketKind::Response,
+                                cmd_id,
+                                ticks.len() as i32,
+                                req_id,
+                                &p,
+                            )
+                            .await;
+                            false
+                        }
                         x if x == ProtocolCmd::RatesFromPos as u16 => {
                             let _symbol = read_wire_str(&mut reader).unwrap_or_default();
                             let tf_const = reader.read_i32().unwrap_or(1);
@@ -518,6 +588,41 @@ impl FakeEaServer {
                                 PacketKind::Response,
                                 cmd_id,
                                 rates.len() as i32,
+                                req_id,
+                                &p,
+                            )
+                            .await;
+                            false
+                        }
+                        x if x == ProtocolCmd::TicksFrom as u16 => {
+                            let _symbol = read_wire_str(&mut reader).unwrap_or_default();
+                            let date_from = reader.read_i64().unwrap_or(1_700_000_000);
+                            let count = reader.read_i32().unwrap_or(0).max(0) as usize;
+                            let flags = reader.read_u32().unwrap_or(3);
+                            let base_msc = if date_from > 0 {
+                                date_from * 1000
+                            } else {
+                                1_700_000_000_000
+                            };
+                            let tick_flags = if flags == 2 { 8 | 16 } else { 2 | 4 };
+                            let mut ticks = Vec::with_capacity(count);
+                            for idx in 0..count {
+                                let bid = 1.0950 + idx as f64 * 0.0001;
+                                ticks.push(Mt5Tick {
+                                    time: base_msc + idx as i64 * 1000,
+                                    bid,
+                                    ask: bid + 0.0002,
+                                    last: bid,
+                                    volume: 10 + idx as u64,
+                                    flags: tick_flags,
+                                });
+                            }
+                            let p = push_list_bytes(&ticks);
+                            let _ = write_frame(
+                                &mut server_stream,
+                                PacketKind::Response,
+                                cmd_id,
+                                ticks.len() as i32,
                                 req_id,
                                 &p,
                             )
@@ -1085,6 +1190,31 @@ mod tests {
         assert_eq!(rates[0].real_volume, 500);
         assert!(client
             .copy_rates_from_pos("EURUSD", crate::Timeframe::M1, 0, 0)
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn fake_ea_server_copy_ticks_from_returns_count_ticks() {
+        let client = FakeEaServer::connect(FakeEaConfig::default()).unwrap();
+        let date_from = 1_700_000_100;
+        let ticks = client
+            .copy_ticks_from("EURUSD", date_from, 5, crate::CopyTicksFlags::All)
+            .unwrap();
+        assert_eq!(ticks.len(), 5);
+        assert_eq!(ticks[0].symbol, "EURUSD");
+        assert_eq!(ticks[0].time, date_from);
+        assert_eq!(ticks[0].time_msc, date_from * 1000);
+        assert_eq!(ticks[4].time, date_from + 4);
+        assert_eq!(ticks[4].time_msc, (date_from + 4) * 1000);
+        assert_eq!(ticks[0].flags, 2 | 4);
+        let trade_ticks = client
+            .copy_ticks_from("EURUSD", date_from, 2, crate::CopyTicksFlags::Trade)
+            .unwrap();
+        assert_eq!(trade_ticks.len(), 2);
+        assert_eq!(trade_ticks[0].flags, 8 | 16);
+        assert!(client
+            .copy_ticks_from("EURUSD", date_from, 0, crate::CopyTicksFlags::All)
             .unwrap()
             .is_empty());
     }

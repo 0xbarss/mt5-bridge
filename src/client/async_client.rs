@@ -14,7 +14,7 @@
 use crate::client::Mt5Client;
 use crate::error::Result;
 use crate::gateway::executor::BlockingExecutor;
-use crate::types::{AccountInfo, Bar, Rate, TerminalInfo, Timeframe};
+use crate::types::{AccountInfo, Bar, CopyTicksFlags, Rate, TerminalInfo, Tick, Timeframe};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -137,6 +137,26 @@ impl AsyncMt5Client {
         self.pool
             .run(Duration::from_secs(120), "copy_rates_from_pos", move || {
                 inner.copy_rates_from_pos(&symbol, timeframe, start_pos, count)
+            })
+            .await
+    }
+
+    /// Fetch up to `count` historical ticks starting from `date_from` (UTC seconds),
+    /// filtered by `flags`, in chronological order.
+    ///
+    /// Wraps [`Mt5Client::copy_ticks_from`] in a blocking task.
+    pub async fn copy_ticks_from(
+        &self,
+        symbol: &str,
+        date_from: i64,
+        count: usize,
+        flags: CopyTicksFlags,
+    ) -> Result<Vec<Tick>> {
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        self.pool
+            .run(Duration::from_secs(120), "copy_ticks_from", move || {
+                inner.copy_ticks_from(&symbol, date_from, count, flags)
             })
             .await
     }

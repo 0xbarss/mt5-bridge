@@ -108,6 +108,7 @@ Error codes (`status < 0`):
 | `28` | `CMD_TERMINAL_INFO` | Req → Resp | Query terminal status, capabilities, connectivity, and paths (46-byte fixed prefix + 6 length-prefixed strings). |
 | `29` | `CMD_RATES_FROM` | Req → Resp | Count-based historical OHLCV query: symbol, timeframe, `date_from` UTC, `count` bars. |
 | `30` | `CMD_RATES_FROM_POS` | Req → Resp | Index-based historical OHLCV query: symbol, timeframe, `start_pos` bar index (`0` = current), `count` bars. |
+| `31` | `CMD_TICKS_FROM` | Req → Resp | Historical tick query: symbol, `date_from` (UTC seconds), `count` ticks, `flags` (`COPY_TICKS_INFO=1`, `COPY_TICKS_TRADE=2`, `COPY_TICKS_ALL=3`). |
 
 ---
 

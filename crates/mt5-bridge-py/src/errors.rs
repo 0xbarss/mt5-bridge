@@ -144,6 +144,7 @@ fn error_code(err: &RustMt5Error) -> i32 {
         | RustMt5Error::OrderModifyFailed { retcode, .. } => *retcode as i32,
         RustMt5Error::InitFailed(status)
         | RustMt5Error::CopyRatesFailed { status, .. }
+        | RustMt5Error::CopyTicksFailed { status, .. }
         | RustMt5Error::AccountInfoFailed(status)
         | RustMt5Error::SymbolsTotalFailed(status)
         | RustMt5Error::SymbolsGetFailed(status)
@@ -249,7 +250,8 @@ pub(crate) fn to_py_err(err: RustMt5Error) -> PyErr {
             set_attr(py, e, "expected_magic", expected_magic);
             set_attr(py, e, "actual_magic", actual_magic);
         }),
-        RustMt5Error::CopyRatesFailed { symbol, status } => make_err::<Mt5Error>(msg, |py, e| {
+        RustMt5Error::CopyRatesFailed { symbol, status }
+        | RustMt5Error::CopyTicksFailed { symbol, status } => make_err::<Mt5Error>(msg, |py, e| {
             set_attr(py, e, "symbol", symbol);
             set_attr(py, e, "status", status);
         }),

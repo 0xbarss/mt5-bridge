@@ -162,6 +162,38 @@ impl Mt5Client {
             })
     }
 
+    /// Fetch up to `count` historical ticks starting from `date_from` (UTC seconds),
+    /// filtered by `flags` (`CopyTicksFlags::All`, `Info`, or `Trade`), in chronological order.
+    ///
+    /// Matches the official MetaTrader 5 `copy_ticks_from` semantics.
+    pub fn copy_ticks_from(
+        &self,
+        symbol: &str,
+        date_from: i64,
+        count: usize,
+        flags: CopyTicksFlags,
+    ) -> Result<Vec<Tick>> {
+        let _ = CString::new(symbol)?;
+        if count == 0 {
+            return Ok(Vec::new());
+        }
+
+        const MAX_SINGLE_FETCH_TICKS: usize = 1_000_000;
+        if count > MAX_SINGLE_FETCH_TICKS {
+            return Err(Mt5Error::Other(format!(
+                "Requested count ({count} ticks) exceeds maximum single fetch limit of {MAX_SINGLE_FETCH_TICKS} ticks."
+            )));
+        }
+
+        let count_i32 = i32::try_from(count).unwrap_or(i32::MAX);
+        self.direct
+            .fetch_ticks_from_raw(symbol, date_from, count_i32, flags.to_mt5_const())
+            .map_err(|status| Mt5Error::CopyTicksFailed {
+                symbol: symbol.to_string(),
+                status,
+            })
+    }
+
     /// Robust, chunked historical data downloader with completeness and missing range tracking.
     pub fn copy_rates_chunked_detailed(
         &self,

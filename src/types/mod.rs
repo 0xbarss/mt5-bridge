@@ -41,7 +41,7 @@ pub use stats::BridgeStats;
 pub use stream_mode::StreamMode;
 pub use symbol::SymbolInfo;
 pub use terminal::TerminalInfo;
-pub use tick::Tick;
+pub use tick::{CopyTicksFlags, Tick};
 pub use timeframe::Timeframe;
 pub use tracked_order::TrackedOrder;
 pub use trade_event::{BookEvent, EventEffect, Fill, RejectionEvidence, TradeEvent};

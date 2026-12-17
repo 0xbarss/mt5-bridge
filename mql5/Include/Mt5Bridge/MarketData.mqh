@@ -133,6 +133,84 @@ void HandleCopyRatesFrom(long h, const uchar &payload[], uint len) {
     SendRatesResponse(h, rates, send_bars);
 }
 
+void SendTicksResponse(long h, const MqlTick &ticks[], int send_ticks) {
+    if (send_ticks <= 0) {
+        uchar e[1];
+        SendResponse(h, 0, e, 0);
+        return;
+    }
+
+    // Serialise as packed wire format: i64 (time_msc UTC) + 3*f64 + u64 + u32 = 44 bytes
+    // (matches Mt5Tick in src/ffi.rs).
+    uchar data[];
+    for (int i = 0; i < send_ticks; i++) {
+        long offset_ms = InpConvertToUTC ? GetServerUtcOffset((datetime)ticks[i].time) * 1000 : 0;
+        long tick_ms = (long)ticks[i].time_msc;
+        if (tick_ms <= 0) {
+            tick_ms = (long)ticks[i].time * 1000;
+        }
+        PackI64(data, tick_ms - offset_ms);
+        PackF64(data, ticks[i].bid);
+        PackF64(data, ticks[i].ask);
+        PackF64(data, ticks[i].last);
+        PackU64(data, ticks[i].volume);
+        PackU32(data, ticks[i].flags);
+    }
+    SendResponse(h, send_ticks, data, (uint)ArraySize(data));
+}
+
+void HandleCopyTicksFrom(long h, const uchar &payload[], uint len) {
+    int off = 0;
+    string sym = "";
+    long date_from = 0;
+    int count = 0;
+    uint flags = 0;
+
+    if (!SafeUnpackStr(payload, off, len, sym) ||
+        !SafeUnpackI64(payload, off, len, date_from) ||
+        !SafeUnpackI32(payload, off, len, count) ||
+        !SafeUnpackU32(payload, off, len, flags) ||
+        count < 0) {
+        SendError(h);
+        return;
+    }
+
+    if (count == 0 || !EnsureSymbolAvailable(sym)) {
+        uchar e[1]; SendResponse(h, 0, e, 0); return;
+    }
+
+    uint mql_flags = COPY_TICKS_ALL;
+    if (flags == 1) {
+        mql_flags = COPY_TICKS_INFO;
+    } else if (flags == 2) {
+        mql_flags = COPY_TICKS_TRADE;
+    } else if (flags != 0 && flags != 3) {
+        SendError(h);
+        return;
+    }
+
+    ulong from_msc = 0;
+    if (date_from > 0) {
+        from_msc = (ulong)(date_from + GetServerUtcOffset((datetime)date_from)) * 1000;
+    }
+
+    MqlTick ticks[];
+    ArraySetAsSeries(ticks, false);
+
+    ResetLastError();
+    int filled = CopyTicks(sym, ticks, mql_flags, from_msc, (uint)count);
+    if (filled < 0) {
+        SendError(h);
+        return;
+    }
+
+    int send_ticks = filled;
+    if (send_ticks > count) {
+        send_ticks = count;
+    }
+    SendTicksResponse(h, ticks, send_ticks);
+}
+
 void HandleCopyRatesFromPos(long h, const uchar &payload[], uint len) {
     int off = 0;
     string sym = "";
@@ -840,6 +918,7 @@ bool DispatchRequest(long h) {
         case CMD_TERMINAL_INFO:      HandleTerminalInfo(h);                      break;
         case CMD_RATES_FROM:         HandleCopyRatesFrom(h, payload, pay_len);   break;
         case CMD_RATES_FROM_POS:     HandleCopyRatesFromPos(h, payload, pay_len); break;
+        case CMD_TICKS_FROM:         HandleCopyTicksFrom(h, payload, pay_len);    break;
         default:
             Print("MT5Bridge: unknown cmd=", cmd);
             SendError(h);

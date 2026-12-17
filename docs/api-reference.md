@@ -47,6 +47,7 @@ Comprehensive reference for public structs, enums, methods, and functions in `mt
 | Method | Signature | Description |
 | :--- | :--- | :--- |
 | `copy_rates_range` | `pub fn copy_rates_range(&self, symbol: &str, timeframe: Timeframe, from: i64, to: i64) -> Result<Vec<Rate>>` | Alias for `copy_rates` using the official MT5 name. Returns raw `Rate` structs (including `spread` and `real_volume`) within UTC timestamp range `[from, to]`. |
+| `copy_rates_from` | `pub fn copy_rates_from(&self, symbol: &str, timeframe: Timeframe, date_from: i64, count: usize) -> Result<Vec<Rate>>` | Count-based historical query returning up to `count` raw `Rate` structs ending at or before `date_from` (UTC seconds), in chronological order. |
 | `copy_rates` | `pub fn copy_rates(&self, symbol: &str, timeframe: Timeframe, from: i64, to: i64) -> Result<Vec<Rate>>` | Raw `Rate` structs within UTC timestamp range `[from, to]`. Rejects requests exceeding 1M bars. |
 | `copy_bars` | `pub fn copy_bars(&self, symbol: &str, timeframe: Timeframe, from: i64, to: i64) -> Result<Vec<Bar>>` | Convenience wrapper around `copy_rates` returning clean `Bar` records. |
 | `copy_rates_chunked` | `pub fn copy_rates_chunked(&self, symbol: &str, timeframe: Timeframe, start: i64, end: i64, chunk_bars: usize) -> Result<Vec<Rate>>` | Deep history downloader with stabilization retries. |

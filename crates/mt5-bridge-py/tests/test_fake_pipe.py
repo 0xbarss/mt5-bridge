@@ -515,6 +515,13 @@ def test_fake_pipe_rates_and_chunked_history():
     assert range_rates[0].real_volume == 500
     assert range_rates[0].volume == 100
 
+    from_rates = client.copy_rates_from("EURUSD", "M1", t1, 5)
+    assert len(from_rates) == 5
+    assert isinstance(from_rates[0], mb.Rate)
+    assert from_rates[0].time == t0
+    assert from_rates[-1].time == t1
+    assert client.copy_rates_from("EURUSD", "M1", t1, 0) == []
+
     chunked = client.copy_rates_chunked("EURUSD", "M1", t0, t1, chunk_bars=2)
     assert len(chunked) == 5
 
@@ -547,6 +554,10 @@ def test_fake_pipe_rates_and_chunked_history():
         assert len(arange) == 5
         assert arange[0].spread == 12
         assert arange[0].real_volume == 500
+        afrom = await aclient.copy_rates_from("EURUSD", "M1", t1, 5)
+        assert len(afrom) == 5
+        assert afrom[0].time == t0
+        assert afrom[-1].time == t1
         achunked = await aclient.copy_rates_chunked("EURUSD", "M1", t0, t1, chunk_bars=2)
         assert len(achunked) == 5
         adetailed = await aclient.copy_rates_chunked_detailed("EURUSD", "M1", t0, t1, chunk_bars=2)

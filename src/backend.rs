@@ -104,6 +104,17 @@ pub trait TradingBackend {
         Err(Mt5Error::UnsupportedFeature("CopyRates"))
     }
 
+    /// Fetch up to `count` historical rates ending at or before `date_from` (UTC seconds).
+    fn copy_rates_from(
+        &self,
+        _symbol: &str,
+        _timeframe: Timeframe,
+        _date_from: i64,
+        _count: usize,
+    ) -> Result<Vec<Rate>> {
+        Err(Mt5Error::UnsupportedFeature("CopyRatesFrom"))
+    }
+
     /// Chunked historical-rate download with cooperative cancellation.
     ///
     /// Implementations should check `cancel` between chunks and return a partial
@@ -225,6 +236,16 @@ impl TradingBackend for Mt5Client {
         to: i64,
     ) -> Result<Vec<Rate>> {
         Mt5Client::copy_rates(self, symbol, timeframe, from, to)
+    }
+
+    fn copy_rates_from(
+        &self,
+        symbol: &str,
+        timeframe: Timeframe,
+        date_from: i64,
+        count: usize,
+    ) -> Result<Vec<Rate>> {
+        Mt5Client::copy_rates_from(self, symbol, timeframe, date_from, count)
     }
 
     fn copy_rates_chunked(
@@ -368,6 +389,15 @@ impl<T: TradingBackend + ?Sized> TradingBackend for Arc<T> {
     ) -> Result<Vec<Rate>> {
         (**self).copy_rates(symbol, timeframe, from, to)
     }
+    fn copy_rates_from(
+        &self,
+        symbol: &str,
+        timeframe: Timeframe,
+        date_from: i64,
+        count: usize,
+    ) -> Result<Vec<Rate>> {
+        (**self).copy_rates_from(symbol, timeframe, date_from, count)
+    }
 
     fn copy_rates_chunked(
         &self,
@@ -463,6 +493,15 @@ impl<T: TradingBackend + ?Sized> TradingBackend for &T {
         to: i64,
     ) -> Result<Vec<Rate>> {
         (**self).copy_rates(symbol, timeframe, from, to)
+    }
+    fn copy_rates_from(
+        &self,
+        symbol: &str,
+        timeframe: Timeframe,
+        date_from: i64,
+        count: usize,
+    ) -> Result<Vec<Rate>> {
+        (**self).copy_rates_from(symbol, timeframe, date_from, count)
     }
 
     fn copy_rates_chunked(

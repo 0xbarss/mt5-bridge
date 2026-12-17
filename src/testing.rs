@@ -190,6 +190,47 @@ fn write_fixed_cstr(dst: &mut [u8], s: &str) {
     dst[..n].copy_from_slice(&bytes[..n]);
 }
 
+fn fake_tf_step_secs(tf_const: i32) -> i64 {
+    match tf_const {
+        1 => 60,
+        2 => 120,
+        3 => 180,
+        4 => 240,
+        5 => 300,
+        6 => 360,
+        10 => 600,
+        12 => 720,
+        15 => 900,
+        20 => 1200,
+        30 => 1800,
+        16385 => 3600,
+        16386 => 7200,
+        16387 => 10800,
+        16388 => 14400,
+        16390 => 21600,
+        16392 => 28800,
+        16396 => 43200,
+        16408 => 86400,
+        32769 => 604800,
+        49153 => 2592000,
+        _ => 60,
+    }
+}
+
+fn make_fake_rate(time: i64, idx: i64) -> Mt5Rate {
+    let base = 1.0850 + (idx % 10) as f64 * 0.0001;
+    Mt5Rate {
+        time,
+        open: base,
+        high: base + 0.0010,
+        low: base - 0.0005,
+        close: base + 0.0005,
+        volume: 100 + idx,
+        spread: 12,
+        _rv: 500 + idx * 10,
+    }
+}
+
 fn read_wire_str(reader: &mut PayloadReader<'_>) -> Option<String> {
     let len = reader.read_u32().ok()? as usize;
     let bytes = reader.read_bytes(len).ok()?;
@@ -408,30 +449,7 @@ impl FakeEaServer {
                             let from = reader.read_i64().unwrap_or(0);
                             let to = reader.read_i64().unwrap_or(0);
                             let cap = reader.read_i32().unwrap_or(1000).max(0) as usize;
-                            let step_secs: i64 = match tf_const {
-                                1 => 60,
-                                2 => 120,
-                                3 => 180,
-                                4 => 240,
-                                5 => 300,
-                                6 => 360,
-                                10 => 600,
-                                12 => 720,
-                                15 => 900,
-                                20 => 1200,
-                                30 => 1800,
-                                16385 => 3600,
-                                16386 => 7200,
-                                16387 => 10800,
-                                16388 => 14400,
-                                16390 => 21600,
-                                16392 => 28800,
-                                16396 => 43200,
-                                16408 => 86400,
-                                32769 => 604800,
-                                49153 => 2592000,
-                                _ => 60,
-                            };
+                            let step_secs = fake_tf_step_secs(tf_const);
                             let mut rates = Vec::new();
                             let mut t = if from % step_secs == 0 {
                                 from
@@ -440,19 +458,34 @@ impl FakeEaServer {
                             };
                             let mut idx = 0i64;
                             while t <= to && rates.len() < cap {
-                                let base = 1.0850 + (idx % 10) as f64 * 0.0001;
-                                rates.push(Mt5Rate {
-                                    time: t,
-                                    open: base,
-                                    high: base + 0.0010,
-                                    low: base - 0.0005,
-                                    close: base + 0.0005,
-                                    volume: 100 + idx,
-                                    spread: 12,
-                                    _rv: 500 + idx * 10,
-                                });
+                                rates.push(make_fake_rate(t, idx));
                                 t += step_secs;
                                 idx += 1;
+                            }
+                            let p = push_list_bytes(&rates);
+                            let _ = write_frame(
+                                &mut server_stream,
+                                PacketKind::Response,
+                                cmd_id,
+                                rates.len() as i32,
+                                req_id,
+                                &p,
+                            )
+                            .await;
+                            false
+                        }
+                        x if x == ProtocolCmd::RatesFrom as u16 => {
+                            let _symbol = read_wire_str(&mut reader).unwrap_or_default();
+                            let tf_const = reader.read_i32().unwrap_or(1);
+                            let date_from = reader.read_i64().unwrap_or(0);
+                            let count = reader.read_i32().unwrap_or(0).max(0) as usize;
+                            let step_secs = fake_tf_step_secs(tf_const);
+                            let end_t = date_from - date_from.rem_euclid(step_secs);
+                            let mut rates = Vec::with_capacity(count);
+                            for idx in 0..count {
+                                let offset = (count - 1 - idx) as i64;
+                                let t = end_t - offset * step_secs;
+                                rates.push(make_fake_rate(t, idx as i64));
                             }
                             let p = push_list_bytes(&rates);
                             let _ = write_frame(
@@ -994,6 +1027,24 @@ mod tests {
                 .copy_rates("EURUSD", crate::Timeframe::M1, from, to)
                 .unwrap()
         );
+    }
+
+    #[test]
+    fn fake_ea_server_copy_rates_from_returns_count_bars() {
+        let client = FakeEaServer::connect(FakeEaConfig::default()).unwrap();
+        let date_from = 1_700_000_280;
+        let rates = client
+            .copy_rates_from("EURUSD", crate::Timeframe::M1, date_from, 5)
+            .unwrap();
+        assert_eq!(rates.len(), 5);
+        assert_eq!(rates[0].time, date_from - 4 * 60);
+        assert_eq!(rates[4].time, date_from);
+        assert_eq!(rates[0].spread, 12);
+        assert_eq!(rates[0].real_volume, 500);
+        assert!(client
+            .copy_rates_from("EURUSD", crate::Timeframe::M1, date_from, 0)
+            .unwrap()
+            .is_empty());
     }
 
     #[test]

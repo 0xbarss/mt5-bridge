@@ -584,6 +584,7 @@ pub enum ProtocolCmd {
     CalendarCountries = 26,
     Stats = 27,
     TerminalInfo = 28,
+    RatesFrom = 29,
 }
 
 #[cfg(test)]

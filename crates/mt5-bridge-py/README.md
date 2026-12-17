@@ -466,6 +466,7 @@ All data classes are constructible directly and also returned by the client.
 | `client.symbols_get(group=None)` | list[PySymbolInfo] | Alias for `symbols(group=...)` |
 | `client.copy_bars(symbol, timeframe, from, to)` | list[PyBar] | OHLCV bars |
 | `client.copy_rates_range(symbol, timeframe, from, to)` | list[Rate] | Raw rates with `spread` and `real_volume` (alias `copy_rates`) |
+| `client.copy_rates_from(symbol, timeframe, date_from, count)` | list[Rate] | Up to `count` raw rates ending at or before `date_from` (UTC seconds) |
 | `client.copy_bars_np(symbol, timeframe, from, to)` | Any | 48-byte NumPy structured array (dict of typed arrays fallback) |
 | `client.copy_rates_np(symbol, timeframe, from, to)` | Any | 60-byte NumPy structured array (dict of typed arrays fallback) |
 | `client.copy_rates_chunked_np(symbol, timeframe, start, end, chunk_bars=2000)` | Any | Chunked rates in the same NumPy/columnar format |
@@ -504,6 +505,7 @@ All data classes are constructible directly and also returned by the client.
 | `await client.symbols_get(group=None)` | list[PySymbolInfo] | Alias for `symbols(group=...)` |
 | `await client.copy_bars(symbol, timeframe, from, to)` | list[PyBar] | OHLCV bars |
 | `await client.copy_rates_range(symbol, timeframe, from, to)` | list[Rate] | Raw rates with `spread` and `real_volume` (alias `copy_rates`) |
+| `await client.copy_rates_from(symbol, timeframe, date_from, count)` | list[Rate] | Up to `count` raw rates ending at or before `date_from` (UTC seconds) |
 | `await client.copy_bars_np(symbol, timeframe, from, to)` | Any | 48-byte NumPy structured array (dict of typed arrays fallback) |
 | `await client.copy_rates_np(symbol, timeframe, from, to)` | Any | 60-byte NumPy structured array (dict of typed arrays fallback) |
 | `await client.copy_rates_chunked_np(symbol, timeframe, start, end, chunk_bars=2000)` | Any | Chunked rates in the same NumPy/columnar format |

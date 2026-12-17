@@ -394,7 +394,39 @@ impl DirectClient {
         writer.push_i32(cap_i32);
 
         let timeout = self.conn.config().rates_timeout;
-        match self.request(ProtocolCmd::Rates, writer.into_bytes(), timeout) {
+        self.decode_rates_outcome(
+            self.request(ProtocolCmd::Rates, writer.into_bytes(), timeout),
+            capacity,
+        )
+    }
+
+    pub(crate) fn fetch_rates_from_raw(
+        &self,
+        symbol: &str,
+        tf_const: i32,
+        date_from: i64,
+        count: i32,
+    ) -> std::result::Result<Vec<Rate>, i32> {
+        let mut writer = PayloadWriter::new();
+        writer.push_str(symbol);
+        writer.push_i32(tf_const);
+        writer.push_i64(date_from);
+        writer.push_i32(count);
+
+        let timeout = self.conn.config().rates_timeout;
+        let capacity = count.max(0) as usize;
+        self.decode_rates_outcome(
+            self.request(ProtocolCmd::RatesFrom, writer.into_bytes(), timeout),
+            capacity,
+        )
+    }
+
+    fn decode_rates_outcome(
+        &self,
+        outcome: RequestOutcome,
+        capacity: usize,
+    ) -> std::result::Result<Vec<Rate>, i32> {
+        match outcome {
             RequestOutcome::Responded { status, payload } if status >= 0 => {
                 let limit = (status as usize).min(capacity);
                 let rates = Self::decode_structs::<Mt5Rate>(&payload, limit)

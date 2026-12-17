@@ -106,6 +106,7 @@ Error codes (`status < 0`):
 | `26` | `CMD_CALENDAR_COUNTRIES` | Req → Resp | Countries that have calendar events. |
 | `27` | `CMD_STATS` | Req → Resp | Bridge statistics snapshot (`Mt5Stats`, 64 bytes packed). |
 | `28` | `CMD_TERMINAL_INFO` | Req → Resp | Query terminal status, capabilities, connectivity, and paths (46-byte fixed prefix + 6 length-prefixed strings). |
+| `29` | `CMD_RATES_FROM` | Req → Resp | Count-based historical OHLCV query: symbol, timeframe, `date_from` UTC, `count` bars. |
 
 ---
 

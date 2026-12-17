@@ -2024,6 +2024,22 @@ impl Client {
         Ok(rates.into_iter().map(PyRate::from).collect())
     }
 
+    /// Fetch up to `count` historical rates ending at or before `date_from` (UTC seconds).
+    fn copy_rates_from(
+        &self,
+        py: Python<'_>,
+        symbol: &str,
+        timeframe: PyTimeframeArg,
+        date_from: i64,
+        count: usize,
+    ) -> PyResult<Vec<PyRate>> {
+        let tf = parse_timeframe(timeframe)?;
+        let rates = py
+            .detach(|| self.inner.copy_rates_from(symbol, tf, date_from, count))
+            .map_err(to_py_err)?;
+        Ok(rates.into_iter().map(PyRate::from).collect())
+    }
+
     /// Fetch historical rates in chunks, bypassing the 1M-bar single-call limit.
     #[pyo3(signature = (symbol, timeframe, start, end, chunk_bars=2000))]
     fn copy_rates_chunked(
@@ -2779,6 +2795,23 @@ impl AsyncClient {
         let tf = parse_timeframe(timeframe)?;
         let rates = self
             .run_blocking(move || inner.copy_rates_range(&symbol, tf, from, to))
+            .await?;
+        Ok(rates.into_iter().map(PyRate::from).collect())
+    }
+
+    /// Fetch up to `count` historical rates ending at or before `date_from` (UTC seconds).
+    async fn copy_rates_from(
+        &self,
+        symbol: &str,
+        timeframe: PyTimeframeArg,
+        date_from: i64,
+        count: usize,
+    ) -> PyResult<Vec<PyRate>> {
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        let tf = parse_timeframe(timeframe)?;
+        let rates = self
+            .run_blocking(move || inner.copy_rates_from(&symbol, tf, date_from, count))
             .await?;
         Ok(rates.into_iter().map(PyRate::from).collect())
     }

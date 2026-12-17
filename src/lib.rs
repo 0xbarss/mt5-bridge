@@ -140,8 +140,8 @@ pub use types::{
     price_to_ticks, ticks_to_price, truncate_utf8, wire_id, AccountInfo, AttributeMismatch, Bar,
     BookEvent, BridgeStats, Deal, DealEntry, EventEffect, Fill, HistoryResult, HistoryState, Level,
     Magic, MismatchKind, OrderRequest, OrderState, OrderType, PingResult, Points, Position, Price,
-    Rate, RejectionEvidence, StreamMode, Symbol, SymbolInfo, Tick, Ticket, Timeframe, TrackedOrder,
-    TradeEvent, TradeResult, TradeRule, TradeStatus, Volume, WorkingOrder,
+    Rate, RejectionEvidence, StreamMode, Symbol, SymbolInfo, TerminalInfo, Tick, Ticket, Timeframe,
+    TrackedOrder, TradeEvent, TradeResult, TradeRule, TradeStatus, Volume, WorkingOrder,
     MAX_CLIENT_ORDER_ID_BYTES, MT5_COMMENT_MAX_BYTES, WIRE_COMMENT_PREFIX, WIRE_ID_LEN,
 };
 #[cfg(all(feature = "wal", feature = "json-journal"))]

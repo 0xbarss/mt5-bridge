@@ -648,6 +648,33 @@ void HandleStats(long h) {
     SendOkData(h, data, (uint)ArraySize(data));
 }
 
+void HandleTerminalInfo(long h) {
+    uchar data[];
+    PackU8(data, TerminalInfoInteger(TERMINAL_COMMUNITY_ACCOUNT) != 0 ? 1 : 0);
+    PackU8(data, TerminalInfoInteger(TERMINAL_COMMUNITY_CONNECTION) != 0 ? 1 : 0);
+    PackU8(data, TerminalInfoInteger(TERMINAL_CONNECTED) != 0 ? 1 : 0);
+    PackU8(data, TerminalInfoInteger(TERMINAL_DLLS_ALLOWED) != 0 ? 1 : 0);
+    PackU8(data, TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) != 0 ? 1 : 0);
+    PackU8(data, TerminalInfoInteger(TERMINAL_TRADEAPI_DISABLED) != 0 ? 1 : 0);
+    PackU8(data, TerminalInfoInteger(TERMINAL_EMAIL_ENABLED) != 0 ? 1 : 0);
+    PackU8(data, TerminalInfoInteger(TERMINAL_FTP_ENABLED) != 0 ? 1 : 0);
+    PackU8(data, TerminalInfoInteger(TERMINAL_NOTIFICATIONS_ENABLED) != 0 ? 1 : 0);
+    PackU8(data, TerminalInfoInteger(TERMINAL_MQID) != 0 ? 1 : 0);
+    PackI32(data, (int)TerminalInfoInteger(TERMINAL_BUILD));
+    PackI32(data, (int)TerminalInfoInteger(TERMINAL_MAXBARS));
+    PackI32(data, (int)TerminalInfoInteger(TERMINAL_CODEPAGE));
+    PackI64(data, TerminalInfoInteger(TERMINAL_PING_LAST));
+    PackF64(data, TerminalInfoDouble(TERMINAL_COMMUNITY_BALANCE));
+    PackF64(data, TerminalInfoDouble(TERMINAL_RETRANSMISSION));
+    PackStr(data, TerminalInfoString(TERMINAL_COMPANY));
+    PackStr(data, TerminalInfoString(TERMINAL_NAME));
+    PackStr(data, TerminalInfoString(TERMINAL_LANGUAGE));
+    PackStr(data, TerminalInfoString(TERMINAL_PATH));
+    PackStr(data, TerminalInfoString(TERMINAL_DATA_PATH));
+    PackStr(data, TerminalInfoString(TERMINAL_COMMONDATA_PATH));
+    SendOkData(h, data, (uint)ArraySize(data));
+}
+
 // ── Request dispatcher ────────────────────────────────────────────────────────
 
 bool DispatchRequest(long h) {
@@ -708,6 +735,7 @@ bool DispatchRequest(long h) {
         case CMD_CALENDAR_EVENTS:   HandleCalendarEvents(h, payload, pay_len);   break;
         case CMD_CALENDAR_COUNTRIES: HandleCalendarCountries(h);                break;
         case CMD_STATS:              HandleStats(h);                             break;
+        case CMD_TERMINAL_INFO:      HandleTerminalInfo(h);                      break;
         default:
             Print("MT5Bridge: unknown cmd=", cmd);
             SendError(h);

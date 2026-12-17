@@ -323,6 +323,48 @@ impl FakeEaServer {
                             .await;
                             false
                         }
+                        x if x == ProtocolCmd::TerminalInfo as u16 => {
+                            let mut p = Vec::new();
+                            p.extend_from_slice(&[
+                                1, // community_account
+                                1, // community_connection
+                                1, // connected
+                                0, // dlls_allowed
+                                1, // trade_allowed
+                                0, // tradeapi_disabled
+                                0, // email_enabled
+                                0, // ftp_enabled
+                                1, // notifications_enabled
+                                1, // mqid
+                            ]);
+                            p.extend_from_slice(&4620i32.to_le_bytes()); // build
+                            p.extend_from_slice(&100_000i32.to_le_bytes()); // maxbars
+                            p.extend_from_slice(&1252i32.to_le_bytes()); // codepage
+                            p.extend_from_slice(&15_250i64.to_le_bytes()); // ping_last
+                            p.extend_from_slice(&42.5f64.to_le_bytes()); // community_balance
+                            p.extend_from_slice(&0.25f64.to_le_bytes()); // retransmission
+                            for s in [
+                                "Fake Broker",
+                                "MetaTrader 5 Fake Terminal",
+                                "English",
+                                r"C:\Program Files\MetaTrader 5",
+                                r"C:\Users\Trader\AppData\Roaming\MetaQuotes\Terminal\FAKE",
+                                r"C:\Users\Trader\AppData\Roaming\MetaQuotes\Terminal\Common",
+                            ] {
+                                p.extend_from_slice(&(s.len() as u32).to_le_bytes());
+                                p.extend_from_slice(s.as_bytes());
+                            }
+                            let _ = write_frame(
+                                &mut server_stream,
+                                PacketKind::Response,
+                                cmd_id,
+                                1,
+                                req_id,
+                                &p,
+                            )
+                            .await;
+                            false
+                        }
                         x if x == ProtocolCmd::SymTick as u16 => {
                             let _sym = read_wire_str(&mut reader);
                             let tick = Mt5Tick {
@@ -983,6 +1025,23 @@ mod tests {
         assert_eq!(acct.margin_free, 10_000.0);
         assert!(acct.trade_allowed);
         assert!(acct.fifo_close);
+
+        let term = client.terminal_info().unwrap();
+        assert!(term.community_account);
+        assert!(term.community_connection);
+        assert!(term.connected);
+        assert!(!term.dlls_allowed);
+        assert!(term.trade_allowed);
+        assert!(!term.tradeapi_disabled);
+        assert_eq!(term.build, 4620);
+        assert_eq!(term.maxbars, 100_000);
+        assert_eq!(term.codepage, 1252);
+        assert_eq!(term.ping_last, 15_250);
+        assert_eq!(term.community_balance, 42.5);
+        assert_eq!(term.retransmission, 0.25);
+        assert_eq!(term.company, "Fake Broker");
+        assert_eq!(term.name, "MetaTrader 5 Fake Terminal");
+        assert_eq!(term.language, "English");
 
         let ping = client.ping().unwrap();
         assert_eq!(ping.protocol, PROTOCOL_VERSION);

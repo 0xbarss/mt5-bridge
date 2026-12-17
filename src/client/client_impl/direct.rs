@@ -337,6 +337,18 @@ impl DirectClient {
         AccountInfo::from_wire_payload(&payload).map_err(|_| Mt5Error::AccountInfoFailed(0))
     }
 
+    pub(crate) fn terminal_info(&self) -> Result<TerminalInfo> {
+        let timeout = self.conn.config().query_timeout;
+        let (status, payload) = match self.request(ProtocolCmd::TerminalInfo, Vec::new(), timeout) {
+            RequestOutcome::Responded { status, payload } => (status, payload),
+            _ => return Err(Mt5Error::TerminalInfoFailed(0)),
+        };
+        if status != 1 {
+            return Err(Mt5Error::TerminalInfoFailed(status));
+        }
+        TerminalInfo::from_wire_payload(&payload).map_err(|_| Mt5Error::TerminalInfoFailed(0))
+    }
+
     pub(crate) fn symbol_tick(&self, symbol: &str) -> Result<Tick> {
         let mut writer = PayloadWriter::new();
         writer.push_str(symbol);

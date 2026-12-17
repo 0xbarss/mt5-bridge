@@ -12,8 +12,8 @@ use crate::reconciliation::{
 use crate::risk::{PreTradeDecision, RiskEngine};
 use crate::session::{Mt5Session, SessionConfig};
 use crate::types::{
-    AccountInfo, Deal, HistoryResult, Level, OrderRequest, OrderState, Position, Timeframe,
-    TrackedOrder, TradeEvent, TradeResult, WorkingOrder,
+    AccountInfo, Deal, HistoryResult, Level, OrderRequest, OrderState, Position, TerminalInfo,
+    Timeframe, TrackedOrder, TradeEvent, TradeResult, WorkingOrder,
 };
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -48,6 +48,9 @@ pub enum P1Command {
 pub enum P2Command {
     AccountInfo {
         tx: oneshot::Sender<Result<AccountInfo>>,
+    },
+    TerminalInfo {
+        tx: oneshot::Sender<Result<TerminalInfo>>,
     },
     GetPositions {
         magic: Option<u64>,
@@ -176,6 +179,16 @@ impl Mt5GatewayHandle {
         let (tx, rx) = oneshot::channel();
         self.p2_tx
             .send(P2Command::AccountInfo { tx })
+            .await
+            .map_err(|_| Mt5Error::ChannelDisconnected)?;
+        rx.await.map_err(|_| Mt5Error::ChannelDisconnected)?
+    }
+
+    /// Query terminal information through the Priority 2 queue.
+    pub async fn terminal_info(&self) -> Result<TerminalInfo> {
+        let (tx, rx) = oneshot::channel();
+        self.p2_tx
+            .send(P2Command::TerminalInfo { tx })
             .await
             .map_err(|_| Mt5Error::ChannelDisconnected)?;
         rx.await.map_err(|_| Mt5Error::ChannelDisconnected)?
@@ -1054,6 +1067,27 @@ impl<B: TradingBackend + Send + Sync + 'static> Mt5Gateway<B> {
                 tokio::spawn(async move {
                     let res = executor
                         .run(timeout, "p2_account_info", move || backend.account_info())
+                        .await;
+                    if matches!(
+                        &res,
+                        Err(Mt5Error::PipeDisconnected) | Err(Mt5Error::TransmissionFailed(_))
+                    ) {
+                        let _ = dis_tx.try_send(());
+                    }
+                    let _ = tx.send(res);
+                });
+            }
+            P2Command::TerminalInfo { tx } => {
+                let Some(backend) = self.backend.clone() else {
+                    let _ = tx.send(Err(Mt5Error::PipeDisconnected));
+                    return;
+                };
+                let executor = self.executor.clone();
+                let timeout = self.p2_timeout;
+                let dis_tx = self.disconnect_trigger_tx.clone();
+                tokio::spawn(async move {
+                    let res = executor
+                        .run(timeout, "p2_terminal_info", move || backend.terminal_info())
                         .await;
                     if matches!(
                         &res,

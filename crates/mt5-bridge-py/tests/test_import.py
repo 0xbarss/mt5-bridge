@@ -48,6 +48,7 @@ def test_public_types_are_exported():
         "AsyncTerminalHandle",
         "TerminalStatus",
         "PyAccountInfo",
+        "PyTerminalInfo",
         "PySymbolInfo",
         "PyTick",
         "PyBar",

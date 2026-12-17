@@ -38,6 +38,38 @@ def test_fake_pipe_account_market_and_ping():
     assert acct.company == "Fake Broker"
     assert acct.free_margin == 24_500.0
 
+    term = client.terminal_info()
+    assert isinstance(term, mb.PyTerminalInfo)
+    assert term.community_account is True
+    assert term.community_connection is True
+    assert term.connected is True
+    assert term.dlls_allowed is False
+    assert term.trade_allowed is True
+    assert term.tradeapi_disabled is False
+    assert term.email_enabled is False
+    assert term.ftp_enabled is False
+    assert term.notifications_enabled is True
+    assert term.mqid is True
+    assert term.build == 4620
+    assert term.maxbars == 100_000
+    assert term.codepage == 1252
+    assert term.ping_last == 15_250
+    assert term.community_balance == 42.5
+    assert term.retransmission == 0.25
+    assert term.company == "Fake Broker"
+    assert term.name == "MetaTrader 5 Fake Terminal"
+    assert term.language == "English"
+    assert term.path == r"C:\Program Files\MetaTrader 5"
+    assert term.data_path == r"C:\Users\Trader\AppData\Roaming\MetaQuotes\Terminal\FAKE"
+    assert term.commondata_path == r"C:\Users\Trader\AppData\Roaming\MetaQuotes\Terminal\Common"
+    assert "TerminalInfo(build=4620" in repr(term)
+
+    term_kw = mb.PyTerminalInfo(build=4700, connected=True, trade_allowed=True, name="Custom")
+    assert term_kw.build == 4700
+    assert term_kw.connected is True
+    assert term_kw.trade_allowed is True
+    assert term_kw.name == "Custom"
+
     ping = client.ping()
     assert ping.protocol >= 1
 

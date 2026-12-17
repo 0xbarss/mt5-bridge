@@ -86,7 +86,7 @@ MetaQuotes provides an official Python integration (`MetaTrader5`), but:
 | **Trading** | `order_send` (market/pending), `order_close`, `order_close_with_magic`, `order_modify`, `order_modify_with_magic` |
 | **Subscriptions** | `subscribe_ticks`, `subscribe_trade`, `subscribe_book`, `subscribe_bars` and unsubscribe counterparts |
 | **Event Streaming** | `register_event_callback`, `poll_event`, `events_dropped_total`, `get_orphan_count`, `async for event in client.events()` |
-| **Data Classes** | `PyAccountInfo`, `PySymbolInfo`, `PyTick`, `PyBar`, `PyTradeResult`, `PyPosition`, `PyWorkingOrder`, `PyDeal`, `PyCalendarEvent`, `PyPingResult`, `PyBridgeStats`, `PyEvent` |
+| **Data Classes** | `PyAccountInfo`, `PyTerminalInfo`, `PySymbolInfo`, `PyTick`, `PyBar`, `PyTradeResult`, `PyPosition`, `PyWorkingOrder`, `PyDeal`, `PyCalendarEvent`, `PyPingResult`, `PyBridgeStats`, `PyEvent` |
 | **Platforms** | Windows natively; Wine on Linux with the Windows extension (no native Linux wheels are published) |
 
 ---

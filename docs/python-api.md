@@ -102,6 +102,7 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 | `client.ping()` | `PyPingResult` | Server time, protocol, RTT |
 | `client.stats()` | `PyBridgeStats` | Bridge uptime, requests, drops, latency (percentiles populated by the `metrics` feature) |
 | `client.account_info()` | `PyAccountInfo` | Full account info (settings, balances, margin, broker details) |
+| `client.terminal_info()` | `PyTerminalInfo` | Terminal status, capabilities, connectivity, build, ping, and paths |
 | `client.symbol_info(symbol)` | `PySymbolInfo` | Contract specs |
 | `client.symbol_tick(symbol)` | `PyTick` | Latest quote |
 | `client.symbols_total()` | `int` | Total symbols |

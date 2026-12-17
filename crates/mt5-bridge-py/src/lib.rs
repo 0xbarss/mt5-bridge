@@ -37,7 +37,7 @@ use mt5_bridge::client::{Mt5Client, Mt5Manager, TerminalConfig, TerminalHandle, 
 use mt5_bridge::error::Mt5Error;
 use mt5_bridge::types::{
     AccountInfo, Bar, BridgeStats, DealEntry, HistoryResult, HistoryState, Level, OrderRequest,
-    PingResult, Rate, SymbolInfo, Tick, TradeResult,
+    PingResult, Rate, SymbolInfo, TerminalInfo, Tick, TradeResult,
 };
 use mt5_bridge::{CalendarEvent, Deal, Position, WorkingOrder};
 #[cfg(feature = "async")]
@@ -300,6 +300,171 @@ impl From<AccountInfo> for PyAccountInfo {
             server: a.server,
             currency: a.currency,
             company: a.company,
+        }
+    }
+}
+
+#[pyclass]
+#[derive(Clone, Default)]
+pub struct PyTerminalInfo {
+    #[pyo3(get, set)]
+    pub community_account: bool,
+    #[pyo3(get, set)]
+    pub community_connection: bool,
+    #[pyo3(get, set)]
+    pub connected: bool,
+    #[pyo3(get, set)]
+    pub dlls_allowed: bool,
+    #[pyo3(get, set)]
+    pub trade_allowed: bool,
+    #[pyo3(get, set)]
+    pub tradeapi_disabled: bool,
+    #[pyo3(get, set)]
+    pub email_enabled: bool,
+    #[pyo3(get, set)]
+    pub ftp_enabled: bool,
+    #[pyo3(get, set)]
+    pub notifications_enabled: bool,
+    #[pyo3(get, set)]
+    pub mqid: bool,
+    #[pyo3(get, set)]
+    pub build: i32,
+    #[pyo3(get, set)]
+    pub maxbars: i32,
+    #[pyo3(get, set)]
+    pub codepage: i32,
+    #[pyo3(get, set)]
+    pub ping_last: i64,
+    #[pyo3(get, set)]
+    pub community_balance: f64,
+    #[pyo3(get, set)]
+    pub retransmission: f64,
+    #[pyo3(get, set)]
+    pub company: String,
+    #[pyo3(get, set)]
+    pub name: String,
+    #[pyo3(get, set)]
+    pub language: String,
+    #[pyo3(get, set)]
+    pub path: String,
+    #[pyo3(get, set)]
+    pub data_path: String,
+    #[pyo3(get, set)]
+    pub commondata_path: String,
+}
+
+#[pymethods]
+impl PyTerminalInfo {
+    #[new]
+    #[pyo3(signature = (
+        *,
+        community_account=false,
+        community_connection=false,
+        connected=false,
+        dlls_allowed=false,
+        trade_allowed=false,
+        tradeapi_disabled=false,
+        email_enabled=false,
+        ftp_enabled=false,
+        notifications_enabled=false,
+        mqid=false,
+        build=0,
+        maxbars=0,
+        codepage=0,
+        ping_last=0,
+        community_balance=0.0,
+        retransmission=0.0,
+        company="",
+        name="",
+        language="",
+        path="",
+        data_path="",
+        commondata_path="",
+    ))]
+    #[allow(clippy::too_many_arguments)]
+    fn new(
+        community_account: bool,
+        community_connection: bool,
+        connected: bool,
+        dlls_allowed: bool,
+        trade_allowed: bool,
+        tradeapi_disabled: bool,
+        email_enabled: bool,
+        ftp_enabled: bool,
+        notifications_enabled: bool,
+        mqid: bool,
+        build: i32,
+        maxbars: i32,
+        codepage: i32,
+        ping_last: i64,
+        community_balance: f64,
+        retransmission: f64,
+        company: &str,
+        name: &str,
+        language: &str,
+        path: &str,
+        data_path: &str,
+        commondata_path: &str,
+    ) -> Self {
+        Self {
+            community_account,
+            community_connection,
+            connected,
+            dlls_allowed,
+            trade_allowed,
+            tradeapi_disabled,
+            email_enabled,
+            ftp_enabled,
+            notifications_enabled,
+            mqid,
+            build,
+            maxbars,
+            codepage,
+            ping_last,
+            community_balance,
+            retransmission,
+            company: company.to_string(),
+            name: name.to_string(),
+            language: language.to_string(),
+            path: path.to_string(),
+            data_path: data_path.to_string(),
+            commondata_path: commondata_path.to_string(),
+        }
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "TerminalInfo(build={}, connected={}, trade_allowed={}, company={}, name={})",
+            self.build, self.connected, self.trade_allowed, self.company, self.name
+        )
+    }
+}
+
+impl From<TerminalInfo> for PyTerminalInfo {
+    fn from(t: TerminalInfo) -> Self {
+        Self {
+            community_account: t.community_account,
+            community_connection: t.community_connection,
+            connected: t.connected,
+            dlls_allowed: t.dlls_allowed,
+            trade_allowed: t.trade_allowed,
+            tradeapi_disabled: t.tradeapi_disabled,
+            email_enabled: t.email_enabled,
+            ftp_enabled: t.ftp_enabled,
+            notifications_enabled: t.notifications_enabled,
+            mqid: t.mqid,
+            build: t.build,
+            maxbars: t.maxbars,
+            codepage: t.codepage,
+            ping_last: t.ping_last,
+            community_balance: t.community_balance,
+            retransmission: t.retransmission,
+            company: t.company,
+            name: t.name,
+            language: t.language,
+            path: t.path,
+            data_path: t.data_path,
+            commondata_path: t.commondata_path,
         }
     }
 }
@@ -1765,6 +1930,13 @@ impl Client {
         Ok(PyAccountInfo::from(info).into_pyobject(py)?.unbind())
     }
 
+    fn terminal_info<'py>(&self, py: Python<'py>) -> PyResult<Py<PyTerminalInfo>> {
+        let info = py
+            .detach(|| self.inner.terminal_info())
+            .map_err(to_py_err)?;
+        Ok(PyTerminalInfo::from(info).into_pyobject(py)?.unbind())
+    }
+
     fn symbol_info<'py>(&self, py: Python<'py>, symbol: &str) -> PyResult<Py<PySymbolInfo>> {
         let info = py
             .detach(|| self.inner.symbol_info(symbol))
@@ -2507,6 +2679,13 @@ impl AsyncClient {
         let inner = Arc::clone(&self.inner);
         let info = self.run_blocking(move || inner.account_info()).await?;
         Ok(PyAccountInfo::from(info))
+    }
+
+    /// Query MetaTrader 5 terminal status, capabilities, connectivity, and paths.
+    async fn terminal_info(&self) -> PyResult<PyTerminalInfo> {
+        let inner = Arc::clone(&self.inner);
+        let info = self.run_blocking(move || inner.terminal_info()).await?;
+        Ok(PyTerminalInfo::from(info))
     }
 
     /// Symbol properties (point size, tick value, tick size, lot limits, digits).
@@ -4072,6 +4251,7 @@ fn _mt5_bridge_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
     #[cfg(feature = "async")]
     m.add_class::<PyAsyncTerminalHandle>()?;
     m.add_class::<PyAccountInfo>()?;
+    m.add_class::<PyTerminalInfo>()?;
     m.add_class::<PySymbolInfo>()?;
     m.add_class::<PyTick>()?;
     m.add_class::<PyBar>()?;

@@ -718,3 +718,55 @@ fn test_volume_lots_constructor() {
     assert_eq!(v.into_inner(), 0.50);
     assert_eq!(v, Volume(0.50));
 }
+
+#[test]
+fn test_terminal_info_from_wire_payload_roundtrip_and_trailing_bytes() {
+    let mut payload = Vec::new();
+    payload.extend_from_slice(&[1, 0, 1, 1, 1, 0, 1, 0, 1, 1]);
+    payload.extend_from_slice(&4620i32.to_le_bytes());
+    payload.extend_from_slice(&250_000i32.to_le_bytes());
+    payload.extend_from_slice(&65001i32.to_le_bytes());
+    payload.extend_from_slice(&12_345i64.to_le_bytes());
+    payload.extend_from_slice(&15.75f64.to_le_bytes());
+    payload.extend_from_slice(&0.5f64.to_le_bytes());
+    for s in [
+        "MetaQuotes",
+        "MetaTrader 5",
+        "English",
+        "C:\\MT5",
+        "C:\\MT5\\Data",
+        "C:\\MT5\\Common",
+    ] {
+        payload.extend_from_slice(&(s.len() as u32).to_le_bytes());
+        payload.extend_from_slice(s.as_bytes());
+    }
+
+    let info = TerminalInfo::from_wire_payload(&payload).expect("valid terminal_info payload");
+    assert!(info.community_account);
+    assert!(!info.community_connection);
+    assert!(info.connected);
+    assert!(info.dlls_allowed);
+    assert!(info.trade_allowed);
+    assert!(!info.tradeapi_disabled);
+    assert!(info.email_enabled);
+    assert!(!info.ftp_enabled);
+    assert!(info.notifications_enabled);
+    assert!(info.mqid);
+    assert_eq!(info.build, 4620);
+    assert_eq!(info.maxbars, 250_000);
+    assert_eq!(info.codepage, 65001);
+    assert_eq!(info.ping_last, 12_345);
+    assert_eq!(info.community_balance, 15.75);
+    assert_eq!(info.retransmission, 0.5);
+    assert_eq!(info.company, "MetaQuotes");
+    assert_eq!(info.name, "MetaTrader 5");
+    assert_eq!(info.language, "English");
+    assert_eq!(info.path, "C:\\MT5");
+    assert_eq!(info.data_path, "C:\\MT5\\Data");
+    assert_eq!(info.commondata_path, "C:\\MT5\\Common");
+
+    let mut with_trailing = payload.clone();
+    with_trailing.push(0x99);
+    let err = TerminalInfo::from_wire_payload(&with_trailing).unwrap_err();
+    assert!(err.to_string().contains("trailing bytes"));
+}

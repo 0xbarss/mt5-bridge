@@ -31,6 +31,7 @@ To automate terminal login and EA attachment on Windows or Wine, use the scripts
 | Official `MetaTrader5` | `mt5_bridge_py` | Notes |
 | :--- | :--- | :--- |
 | `mt5.account_info()` | `client.account_info()` | Returns `PyAccountInfo` with official account fields (`login`, `balance`, `equity`, `margin_free`, broker-reported `profit` and `margin_level`, `name`, `server`, `currency`, `company`, etc.). |
+| `mt5.terminal_info()` | `client.terminal_info()` | Returns `PyTerminalInfo` with official terminal fields (`build`, `connected`, `trade_allowed`, `dlls_allowed`, `ping_last`, `company`, `name`, `language`, `path`, `data_path`, `commondata_path`, etc.). |
 | `mt5.symbols_total()` | `client.symbols_total()` | Returns `int`. |
 | `mt5.symbols_get(group=...)` | `client.symbols(group=...)` or `client.symbols_get(group=...)` | Both accept an optional `group` glob filter (e.g. `"*USD*"`). |
 | `mt5.symbol_info(symbol)` | `client.symbol_info(symbol)` | Cached by default; use `symbol_info_fresh(symbol)` to bypass cache. |

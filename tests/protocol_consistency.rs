@@ -98,6 +98,7 @@ fn command_ids_agree_across_rust_and_ea() {
         ("CMD_CALENDAR_EVENTS", ProtocolCmd::CalendarEvents),
         ("CMD_CALENDAR_COUNTRIES", ProtocolCmd::CalendarCountries),
         ("CMD_STATS", ProtocolCmd::Stats),
+        ("CMD_TERMINAL_INFO", ProtocolCmd::TerminalInfo),
     ];
     for (name, cmd) in table {
         assert_eq!(define(&ea, name), cmd as u64, "EA {name}");
@@ -111,6 +112,7 @@ fn command_ids_agree_across_rust_and_ea() {
         ea.contains("case CMD_CALENDAR_COUNTRIES:") && ea.contains("void HandleCalendarCountries(")
     );
     assert!(ea.contains("case CMD_STATS:") && ea.contains("void HandleStats("));
+    assert!(ea.contains("case CMD_TERMINAL_INFO:") && ea.contains("void HandleTerminalInfo("));
     assert!(ea.contains("case CMD_DEALS_GET:") && ea.contains("void HandleDealsGet("));
     assert!(ea.contains("case CMD_SUBSCRIBE_TICKS:") && ea.contains("void HandleSubscribeTicks("));
     assert!(ea.contains("case CMD_SUBSCRIBE_TRADE:") && ea.contains("void HandleSubscribeTrade("));
@@ -337,6 +339,50 @@ fn ea_account_response_layout_matches_rust_wire_order() {
         "EA packs AccountInfo fields in the wrong order: {positions:?}"
     );
     assert!(!body.contains("PackFixedString32"));
+}
+
+#[test]
+fn ea_terminal_info_layout_matches_rust_wire_order() {
+    let ea = ea_source();
+    let body = &ea[ea
+        .find("void HandleTerminalInfo(")
+        .expect("HandleTerminalInfo")..];
+    let body = &body[..body.find("\n}\n").unwrap()];
+    let packs = [
+        "PackU8(data, TerminalInfoInteger(TERMINAL_COMMUNITY_ACCOUNT) != 0 ? 1 : 0)",
+        "PackU8(data, TerminalInfoInteger(TERMINAL_COMMUNITY_CONNECTION) != 0 ? 1 : 0)",
+        "PackU8(data, TerminalInfoInteger(TERMINAL_CONNECTED) != 0 ? 1 : 0)",
+        "PackU8(data, TerminalInfoInteger(TERMINAL_DLLS_ALLOWED) != 0 ? 1 : 0)",
+        "PackU8(data, TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) != 0 ? 1 : 0)",
+        "PackU8(data, TerminalInfoInteger(TERMINAL_TRADEAPI_DISABLED) != 0 ? 1 : 0)",
+        "PackU8(data, TerminalInfoInteger(TERMINAL_EMAIL_ENABLED) != 0 ? 1 : 0)",
+        "PackU8(data, TerminalInfoInteger(TERMINAL_FTP_ENABLED) != 0 ? 1 : 0)",
+        "PackU8(data, TerminalInfoInteger(TERMINAL_NOTIFICATIONS_ENABLED) != 0 ? 1 : 0)",
+        "PackU8(data, TerminalInfoInteger(TERMINAL_MQID) != 0 ? 1 : 0)",
+        "PackI32(data, (int)TerminalInfoInteger(TERMINAL_BUILD))",
+        "PackI32(data, (int)TerminalInfoInteger(TERMINAL_MAXBARS))",
+        "PackI32(data, (int)TerminalInfoInteger(TERMINAL_CODEPAGE))",
+        "PackI64(data, TerminalInfoInteger(TERMINAL_PING_LAST))",
+        "PackF64(data, TerminalInfoDouble(TERMINAL_COMMUNITY_BALANCE))",
+        "PackF64(data, TerminalInfoDouble(TERMINAL_RETRANSMISSION))",
+        "PackStr(data, TerminalInfoString(TERMINAL_COMPANY))",
+        "PackStr(data, TerminalInfoString(TERMINAL_NAME))",
+        "PackStr(data, TerminalInfoString(TERMINAL_LANGUAGE))",
+        "PackStr(data, TerminalInfoString(TERMINAL_PATH))",
+        "PackStr(data, TerminalInfoString(TERMINAL_DATA_PATH))",
+        "PackStr(data, TerminalInfoString(TERMINAL_COMMONDATA_PATH))",
+    ];
+    let positions: Vec<usize> = packs
+        .iter()
+        .map(|k| {
+            body.find(k)
+                .unwrap_or_else(|| panic!("EA HandleTerminalInfo missing {k}"))
+        })
+        .collect();
+    assert!(
+        positions.windows(2).all(|w| w[0] < w[1]),
+        "EA packs TerminalInfo fields in the wrong order: {positions:?}"
+    );
 }
 
 #[test]

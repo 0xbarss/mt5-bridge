@@ -24,6 +24,11 @@ impl Mt5Client {
         self.direct.account_info()
     }
 
+    /// Query MetaTrader 5 terminal status, capabilities, connectivity, and paths.
+    pub fn terminal_info(&self) -> Result<TerminalInfo> {
+        self.direct.terminal_info()
+    }
+
     /// Query symbol specifications (point size, tick value, lot sizes, spread, digits).
     ///
     /// Results are cached locally in-memory for `symbol_cache_ttl` duration.

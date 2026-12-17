@@ -13,7 +13,7 @@ use crate::client::Mt5Client;
 use crate::error::{Mt5Error, Result};
 use crate::types::{
     AccountInfo, Deal, DealEntry, HistoryResult, HistoryState, Level, OrderRequest, OrderType,
-    Position, Rate, Timeframe, TradeResult, WorkingOrder,
+    Position, Rate, TerminalInfo, Timeframe, TradeResult, WorkingOrder,
 };
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
@@ -86,6 +86,11 @@ pub trait TradingBackend {
     /// Account balance, equity, and margin information.
     fn account_info(&self) -> Result<AccountInfo> {
         Err(Mt5Error::UnsupportedFeature("AccountInfo"))
+    }
+
+    /// Terminal status, capabilities, connectivity, and paths.
+    fn terminal_info(&self) -> Result<TerminalInfo> {
+        Err(Mt5Error::UnsupportedFeature("TerminalInfo"))
     }
 
     /// Fetch historical rates for a symbol and timeframe.
@@ -206,6 +211,10 @@ impl TradingBackend for Mt5Client {
 
     fn account_info(&self) -> Result<AccountInfo> {
         Mt5Client::account_info(self)
+    }
+
+    fn terminal_info(&self) -> Result<TerminalInfo> {
+        Mt5Client::terminal_info(self)
     }
 
     fn copy_rates(
@@ -347,6 +356,9 @@ impl<T: TradingBackend + ?Sized> TradingBackend for Arc<T> {
     fn account_info(&self) -> Result<AccountInfo> {
         (**self).account_info()
     }
+    fn terminal_info(&self) -> Result<TerminalInfo> {
+        (**self).terminal_info()
+    }
     fn copy_rates(
         &self,
         symbol: &str,
@@ -439,6 +451,9 @@ impl<T: TradingBackend + ?Sized> TradingBackend for &T {
     }
     fn account_info(&self) -> Result<AccountInfo> {
         (**self).account_info()
+    }
+    fn terminal_info(&self) -> Result<TerminalInfo> {
+        (**self).terminal_info()
     }
     fn copy_rates(
         &self,

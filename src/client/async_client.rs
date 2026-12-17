@@ -14,7 +14,7 @@
 use crate::client::Mt5Client;
 use crate::error::Result;
 use crate::gateway::executor::BlockingExecutor;
-use crate::types::{AccountInfo, Bar, Timeframe};
+use crate::types::{AccountInfo, Bar, TerminalInfo, Timeframe};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -65,6 +65,18 @@ impl AsyncMt5Client {
         self.pool
             .run(Duration::from_secs(10), "account_info", move || {
                 inner.account_info()
+            })
+            .await
+    }
+
+    /// Query MetaTrader 5 terminal status, capabilities, connectivity, and paths.
+    ///
+    /// Wraps [`Mt5Client::terminal_info`] in a blocking task.
+    pub async fn terminal_info(&self) -> Result<TerminalInfo> {
+        let inner = Arc::clone(&self.inner);
+        self.pool
+            .run(Duration::from_secs(10), "terminal_info", move || {
+                inner.terminal_info()
             })
             .await
     }

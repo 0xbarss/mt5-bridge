@@ -119,6 +119,57 @@ def last_error() -> tuple[int, str]: ...
 # Core market & account data types
 # ---------------------------------------------------------------------------
 
+class PyTerminalInfo:
+    community_account: bool
+    community_connection: bool
+    connected: bool
+    dlls_allowed: bool
+    trade_allowed: bool
+    tradeapi_disabled: bool
+    email_enabled: bool
+    ftp_enabled: bool
+    notifications_enabled: bool
+    mqid: bool
+    build: int
+    maxbars: int
+    codepage: int
+    ping_last: int
+    community_balance: float
+    retransmission: float
+    company: str
+    name: str
+    language: str
+    path: str
+    data_path: str
+    commondata_path: str
+    def __init__(
+        self,
+        *,
+        community_account: bool = False,
+        community_connection: bool = False,
+        connected: bool = False,
+        dlls_allowed: bool = False,
+        trade_allowed: bool = False,
+        tradeapi_disabled: bool = False,
+        email_enabled: bool = False,
+        ftp_enabled: bool = False,
+        notifications_enabled: bool = False,
+        mqid: bool = False,
+        build: int = 0,
+        maxbars: int = 0,
+        codepage: int = 0,
+        ping_last: int = 0,
+        community_balance: float = 0.0,
+        retransmission: float = 0.0,
+        company: str = "",
+        name: str = "",
+        language: str = "",
+        path: str = "",
+        data_path: str = "",
+        commondata_path: str = "",
+    ) -> None: ...
+    def __repr__(self) -> str: ...
+
 class PyAccountInfo:
     login: int
     trade_mode: int
@@ -752,6 +803,7 @@ class _SyncClientApi:
     def pipe_name(self) -> str | None: ...
     def shutdown(self) -> None: ...
     def account_info(self) -> PyAccountInfo: ...
+    def terminal_info(self) -> PyTerminalInfo: ...
     def symbol_info(self, symbol: str) -> PySymbolInfo: ...
     def symbol_info_fresh(self, symbol: str) -> PySymbolInfo: ...
     def clear_symbol_cache(self) -> None: ...
@@ -937,6 +989,7 @@ class _AsyncClientApi:
     def last_error(self) -> tuple[int, str]: ...
     async def shutdown(self) -> None: ...
     async def account_info(self) -> PyAccountInfo: ...
+    async def terminal_info(self) -> PyTerminalInfo: ...
     async def symbol_info(self, symbol: str) -> PySymbolInfo: ...
     async def symbol_info_fresh(self, symbol: str) -> PySymbolInfo: ...
     async def symbol_tick(self, symbol: str) -> PyTick: ...

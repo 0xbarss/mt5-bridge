@@ -140,11 +140,11 @@ void HandleAccount(long h) {
     PackF64(data, (double)AccountInfoInteger(ACCOUNT_LEVERAGE));
     PackI32(data, (int)AccountInfoInteger(ACCOUNT_LIMIT_ORDERS));
     PackI32(data, (int)AccountInfoInteger(ACCOUNT_MARGIN_SO_MODE));
-    PackU8(data, AccountInfoInteger(ACCOUNT_TRADE_ALLOWED) != 0 ? 1 : 0);
-    PackU8(data, AccountInfoInteger(ACCOUNT_TRADE_EXPERT) != 0 ? 1 : 0);
+    PackU8(data, (uchar)(AccountInfoInteger(ACCOUNT_TRADE_ALLOWED) != 0 ? 1 : 0));
+    PackU8(data, (uchar)(AccountInfoInteger(ACCOUNT_TRADE_EXPERT) != 0 ? 1 : 0));
     PackI32(data, (int)AccountInfoInteger(ACCOUNT_MARGIN_MODE));
     PackI32(data, (int)AccountInfoInteger(ACCOUNT_CURRENCY_DIGITS));
-    PackU8(data, AccountInfoInteger(ACCOUNT_FIFO_CLOSE) != 0 ? 1 : 0);
+    PackU8(data, (uchar)(AccountInfoInteger(ACCOUNT_FIFO_CLOSE) != 0 ? 1 : 0));
     PackF64(data, AccountInfoDouble(ACCOUNT_BALANCE));
     PackF64(data, AccountInfoDouble(ACCOUNT_CREDIT));
     PackF64(data, AccountInfoDouble(ACCOUNT_PROFIT));
@@ -171,10 +171,10 @@ void HandleAccount(long h) {
 bool AppendSymbolPayload(uchar &data[], const string sym) {
     double point = SymbolInfoDouble(sym, SYMBOL_POINT);
     if (point <= 0.0) return false;
-    PackU8(data, SymbolInfoInteger(sym, SYMBOL_CUSTOM) != 0 ? 1 : 0);
+    PackU8(data, (uchar)(SymbolInfoInteger(sym, SYMBOL_CUSTOM) != 0 ? 1 : 0));
     PackI32(data, (int)SymbolInfoInteger(sym, SYMBOL_CHART_MODE));
-    PackU8(data, SymbolInfoInteger(sym, SYMBOL_SELECT) != 0 ? 1 : 0);
-    PackU8(data, SymbolInfoInteger(sym, SYMBOL_VISIBLE) != 0 ? 1 : 0);
+    PackU8(data, (uchar)(SymbolInfoInteger(sym, SYMBOL_SELECT) != 0 ? 1 : 0));
+    PackU8(data, (uchar)(SymbolInfoInteger(sym, SYMBOL_VISIBLE) != 0 ? 1 : 0));
     PackI64(data, SymbolInfoInteger(sym, SYMBOL_SESSION_DEALS));
     PackI64(data, SymbolInfoInteger(sym, SYMBOL_SESSION_BUY_ORDERS));
     PackI64(data, SymbolInfoInteger(sym, SYMBOL_SESSION_SELL_ORDERS));
@@ -184,7 +184,7 @@ bool AppendSymbolPayload(uchar &data[], const string sym) {
     PackI64(data, SymbolInfoInteger(sym, SYMBOL_TIME));
     PackI32(data, (int)SymbolInfoInteger(sym, SYMBOL_DIGITS));
     PackI32(data, (int)SymbolInfoInteger(sym, SYMBOL_SPREAD));
-    PackU8(data, SymbolInfoInteger(sym, SYMBOL_SPREAD_FLOAT) != 0 ? 1 : 0);
+    PackU8(data, (uchar)(SymbolInfoInteger(sym, SYMBOL_SPREAD_FLOAT) != 0 ? 1 : 0));
     PackI32(data, (int)SymbolInfoInteger(sym, SYMBOL_TICKS_BOOKDEPTH));
     PackI32(data, (int)SymbolInfoInteger(sym, SYMBOL_TRADE_CALC_MODE));
     PackI32(data, (int)SymbolInfoInteger(sym, SYMBOL_TRADE_MODE));
@@ -195,7 +195,7 @@ bool AppendSymbolPayload(uchar &data[], const string sym) {
     PackI32(data, (int)SymbolInfoInteger(sym, SYMBOL_TRADE_EXEMODE));
     PackI32(data, (int)SymbolInfoInteger(sym, SYMBOL_SWAP_MODE));
     PackI32(data, (int)SymbolInfoInteger(sym, SYMBOL_SWAP_ROLLOVER3DAYS));
-    PackU8(data, SymbolInfoInteger(sym, SYMBOL_MARGIN_HEDGED_USE_LEG) != 0 ? 1 : 0);
+    PackU8(data, (uchar)(SymbolInfoInteger(sym, SYMBOL_MARGIN_HEDGED_USE_LEG) != 0 ? 1 : 0));
     PackI32(data, (int)SymbolInfoInteger(sym, SYMBOL_EXPIRATION_MODE));
     PackI32(data, (int)SymbolInfoInteger(sym, SYMBOL_FILLING_MODE));
     PackI32(data, (int)SymbolInfoInteger(sym, SYMBOL_ORDER_MODE));
@@ -247,14 +247,14 @@ bool AppendSymbolPayload(uchar &data[], const string sym) {
     PackF64(data, SymbolInfoDouble(sym, SYMBOL_PRICE_CHANGE));
     PackF64(data, SymbolInfoDouble(sym, SYMBOL_PRICE_VOLATILITY));
     PackF64(data, SymbolInfoDouble(sym, SYMBOL_PRICE_THEORETICAL));
-    PackF64(data, SymbolInfoDouble(sym, SYMBOL_PRICE_GREEKS_DELTA));
-    PackF64(data, SymbolInfoDouble(sym, SYMBOL_PRICE_GREEKS_THETA));
-    PackF64(data, SymbolInfoDouble(sym, SYMBOL_PRICE_GREEKS_GAMMA));
-    PackF64(data, SymbolInfoDouble(sym, SYMBOL_PRICE_GREEKS_VEGA));
-    PackF64(data, SymbolInfoDouble(sym, SYMBOL_PRICE_GREEKS_RHO));
-    PackF64(data, SymbolInfoDouble(sym, SYMBOL_PRICE_GREEKS_OMEGA));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_PRICE_DELTA));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_PRICE_THETA));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_PRICE_GAMMA));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_PRICE_VEGA));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_PRICE_RHO));
+    PackF64(data, SymbolInfoDouble(sym, SYMBOL_PRICE_OMEGA));
     PackF64(data, SymbolInfoDouble(sym, SYMBOL_PRICE_SENSITIVITY));
-    PackF64(data, SymbolInfoDouble(sym, SYMBOL_BASIS));
+    PackF64(data, StringToDouble(SymbolInfoString(sym, SYMBOL_BASIS)));
     PackStr(data, SymbolInfoString(sym, SYMBOL_CATEGORY));
     PackStr(data, SymbolInfoString(sym, SYMBOL_CURRENCY_BASE));
     PackStr(data, SymbolInfoString(sym, SYMBOL_CURRENCY_PROFIT));
@@ -264,7 +264,7 @@ bool AppendSymbolPayload(uchar &data[], const string sym) {
     PackStr(data, SymbolInfoString(sym, SYMBOL_EXCHANGE));
     PackStr(data, SymbolInfoString(sym, SYMBOL_FORMULA));
     PackStr(data, SymbolInfoString(sym, SYMBOL_ISIN));
-    PackStr(data, SymbolInfoString(sym, SYMBOL_NAME));
+    PackStr(data, sym);
     PackStr(data, SymbolInfoString(sym, SYMBOL_PAGE));
     PackStr(data, SymbolInfoString(sym, SYMBOL_PATH));
     return true;
@@ -716,16 +716,16 @@ void HandleStats(long h) {
 
 void HandleTerminalInfo(long h) {
     uchar data[];
-    PackU8(data, TerminalInfoInteger(TERMINAL_COMMUNITY_ACCOUNT) != 0 ? 1 : 0);
-    PackU8(data, TerminalInfoInteger(TERMINAL_COMMUNITY_CONNECTION) != 0 ? 1 : 0);
-    PackU8(data, TerminalInfoInteger(TERMINAL_CONNECTED) != 0 ? 1 : 0);
-    PackU8(data, TerminalInfoInteger(TERMINAL_DLLS_ALLOWED) != 0 ? 1 : 0);
-    PackU8(data, TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) != 0 ? 1 : 0);
-    PackU8(data, TerminalInfoInteger(TERMINAL_TRADEAPI_DISABLED) != 0 ? 1 : 0);
-    PackU8(data, TerminalInfoInteger(TERMINAL_EMAIL_ENABLED) != 0 ? 1 : 0);
-    PackU8(data, TerminalInfoInteger(TERMINAL_FTP_ENABLED) != 0 ? 1 : 0);
-    PackU8(data, TerminalInfoInteger(TERMINAL_NOTIFICATIONS_ENABLED) != 0 ? 1 : 0);
-    PackU8(data, TerminalInfoInteger(TERMINAL_MQID) != 0 ? 1 : 0);
+    PackU8(data, (uchar)(TerminalInfoInteger(TERMINAL_COMMUNITY_ACCOUNT) != 0 ? 1 : 0));
+    PackU8(data, (uchar)(TerminalInfoInteger(TERMINAL_COMMUNITY_CONNECTION) != 0 ? 1 : 0));
+    PackU8(data, (uchar)(TerminalInfoInteger(TERMINAL_CONNECTED) != 0 ? 1 : 0));
+    PackU8(data, (uchar)(TerminalInfoInteger(TERMINAL_DLLS_ALLOWED) != 0 ? 1 : 0));
+    PackU8(data, (uchar)(TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) != 0 ? 1 : 0));
+    PackU8(data, (uchar)(MQLInfoInteger(MQL_TRADE_ALLOWED) == 0 ? 1 : 0));
+    PackU8(data, (uchar)(TerminalInfoInteger(TERMINAL_EMAIL_ENABLED) != 0 ? 1 : 0));
+    PackU8(data, (uchar)(TerminalInfoInteger(TERMINAL_FTP_ENABLED) != 0 ? 1 : 0));
+    PackU8(data, (uchar)(TerminalInfoInteger(TERMINAL_NOTIFICATIONS_ENABLED) != 0 ? 1 : 0));
+    PackU8(data, (uchar)(TerminalInfoInteger(TERMINAL_MQID) != 0 ? 1 : 0));
     PackI32(data, (int)TerminalInfoInteger(TERMINAL_BUILD));
     PackI32(data, (int)TerminalInfoInteger(TERMINAL_MAXBARS));
     PackI32(data, (int)TerminalInfoInteger(TERMINAL_CODEPAGE));

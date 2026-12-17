@@ -83,12 +83,21 @@ fn test_live_account_info() {
     let (client, _guard) = require_client_or_skip!("test_live_account_info");
 
     let acct = client.account_info().expect("account_info failed");
+    assert!(acct.login > 0, "Login should be positive");
+    assert!(acct.leverage > 0.0, "Leverage should be positive");
+    assert!(
+        acct.currency_digits > 0,
+        "Currency digits should be positive"
+    );
     assert!(acct.balance > 0.0, "Balance should be positive");
     assert!(acct.equity > 0.0, "Equity should be positive");
     assert!(
         acct.margin_free >= 0.0,
         "Free margin should be non-negative"
     );
+    assert!(!acct.currency.is_empty(), "Currency should be non-empty");
+    assert!(!acct.server.is_empty(), "Server should be non-empty");
+    assert!(!acct.company.is_empty(), "Company should be non-empty");
 }
 
 #[test]
@@ -100,14 +109,41 @@ fn test_live_symbol_info() {
     assert!(info.digits >= 3);
     assert!(info.point > 0.0);
     assert!(info.trade_tick_size > 0.0);
+    assert!(info.trade_contract_size > 0.0);
     assert!(info.volume_min > 0.0);
     assert!(info.volume_max >= info.volume_min);
+    assert!(info.bid > 0.0);
+    assert!(info.ask >= info.bid);
+    assert!(!info.currency_base.is_empty());
+    assert!(!info.currency_profit.is_empty());
+    assert!(!info.currency_margin.is_empty());
+    assert!(!info.description.is_empty());
+    assert!(!info.path.is_empty());
 
     // Verify lot and price helper behavior on live symbol data
     let rounded_lot = info.round_lot(0.12345);
     assert!(info.is_valid_lot(rounded_lot));
     let rounded_price = info.round_price(1.0854321);
     assert!((rounded_price - 1.08543).abs() < 1e-4);
+}
+
+#[test]
+fn test_live_terminal_info() {
+    let (client, _guard) = require_client_or_skip!("test_live_terminal_info");
+
+    let term = client.terminal_info().expect("terminal_info failed");
+    assert!(term.connected, "Terminal should be connected");
+    assert!(term.dlls_allowed, "DLLs must be allowed for bridge EA");
+    assert!(term.build > 0, "Terminal build should be positive");
+    assert!(term.maxbars > 0, "Terminal maxbars should be positive");
+    assert!(!term.company.is_empty(), "Company should be non-empty");
+    assert!(!term.name.is_empty(), "Name should be non-empty");
+    assert!(!term.path.is_empty(), "Path should be non-empty");
+    assert!(!term.data_path.is_empty(), "Data path should be non-empty");
+    assert!(
+        !term.commondata_path.is_empty(),
+        "Common data path should be non-empty"
+    );
 }
 
 #[test]
@@ -129,6 +165,27 @@ fn test_live_copy_rates_and_bars() {
     let last_bar = bars.last().unwrap();
     assert!(last_bar.high >= last_bar.low);
     assert!(last_bar.range() >= 0.0);
+}
+
+#[test]
+fn test_live_copy_rates_from() {
+    let (client, _guard) = require_client_or_skip!("test_live_copy_rates_from");
+
+    let now = Utc::now().timestamp();
+    let rates = client
+        .copy_rates_from("EURUSD", Timeframe::M15, now, 10)
+        .expect("copy_rates_from failed");
+    assert_eq!(rates.len(), 10, "Should fetch exact requested count");
+    for w in rates.windows(2) {
+        assert!(
+            w[0].time < w[1].time,
+            "Rates should be chronologically ordered"
+        );
+    }
+    for bar in &rates {
+        assert!(bar.high >= bar.low);
+        assert!(bar.open > 0.0 && bar.close > 0.0);
+    }
 }
 
 #[test]

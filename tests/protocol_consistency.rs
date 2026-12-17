@@ -200,6 +200,14 @@ fn ea_symbol_payload_layout_matches_rust_wire_order() {
             let (pack_type, call) = rest
                 .split_once("(data, ")
                 .unwrap_or_else(|| panic!("malformed pack call: {line}"));
+            if call == "sym);" {
+                fields.push((
+                    pack_type.to_string(),
+                    "SYMBOL_NAME".to_string(),
+                    call.to_string(),
+                ));
+                continue;
+            }
             let symbol_const = call
                 .split("SYMBOL_")
                 .nth(1)
@@ -251,9 +259,13 @@ fn ea_symbol_payload_layout_matches_rust_wire_order() {
     for (idx, field) in layout.fields.iter().enumerate() {
         let (pack_type, ea_const, call) = &fields[idx];
         let suffix = field.name.to_ascii_uppercase();
+        let expected_ea_const = if let Some(greek) = suffix.strip_prefix("PRICE_GREEKS_") {
+            format!("SYMBOL_PRICE_{greek}")
+        } else {
+            format!("SYMBOL_{suffix}")
+        };
         assert_eq!(
-            ea_const,
-            &format!("SYMBOL_{suffix}"),
+            ea_const, &expected_ea_const,
             "EA symbol field {idx} does not match Rust {}",
             field.name
         );
@@ -263,6 +275,12 @@ fn ea_symbol_payload_layout_matches_rust_wire_order() {
         } else if wide_ints.contains(&suffix.as_str()) {
             assert_eq!(pack_type, "I64", "pack width for {ea_const}");
             assert!(call.contains("SymbolInfoInteger"), "source for {ea_const}");
+        } else if suffix == "BASIS" {
+            assert_eq!(pack_type, "F64", "pack width for {ea_const}");
+            assert!(
+                call.contains("StringToDouble(SymbolInfoString"),
+                "source for {ea_const}"
+            );
         } else if idx >= 31 {
             assert_eq!(pack_type, "F64", "pack width for {ea_const}");
             assert!(call.contains("SymbolInfoDouble"), "source for {ea_const}");
@@ -290,7 +308,11 @@ fn ea_symbol_payload_layout_matches_rust_wire_order() {
         let (pack_type, ea_const, call) = &fields[84 + offset];
         assert_eq!(ea_const, expected, "EA symbol string field {offset}");
         assert_eq!(pack_type, "Str", "pack type for {expected}");
-        assert!(call.contains("SymbolInfoString"), "source for {expected}");
+        if *expected == "SYMBOL_NAME" {
+            assert_eq!(call, "sym);", "source for {expected}");
+        } else {
+            assert!(call.contains("SymbolInfoString"), "source for {expected}");
+        }
     }
 }
 
@@ -305,11 +327,11 @@ fn ea_account_response_layout_matches_rust_wire_order() {
         "PackF64(data, (double)AccountInfoInteger(ACCOUNT_LEVERAGE))",
         "PackI32(data, (int)AccountInfoInteger(ACCOUNT_LIMIT_ORDERS))",
         "PackI32(data, (int)AccountInfoInteger(ACCOUNT_MARGIN_SO_MODE))",
-        "PackU8(data, AccountInfoInteger(ACCOUNT_TRADE_ALLOWED) != 0 ? 1 : 0)",
-        "PackU8(data, AccountInfoInteger(ACCOUNT_TRADE_EXPERT) != 0 ? 1 : 0)",
+        "PackU8(data, (uchar)(AccountInfoInteger(ACCOUNT_TRADE_ALLOWED) != 0 ? 1 : 0))",
+        "PackU8(data, (uchar)(AccountInfoInteger(ACCOUNT_TRADE_EXPERT) != 0 ? 1 : 0))",
         "PackI32(data, (int)AccountInfoInteger(ACCOUNT_MARGIN_MODE))",
         "PackI32(data, (int)AccountInfoInteger(ACCOUNT_CURRENCY_DIGITS))",
-        "PackU8(data, AccountInfoInteger(ACCOUNT_FIFO_CLOSE) != 0 ? 1 : 0)",
+        "PackU8(data, (uchar)(AccountInfoInteger(ACCOUNT_FIFO_CLOSE) != 0 ? 1 : 0))",
         "PackF64(data, AccountInfoDouble(ACCOUNT_BALANCE))",
         "PackF64(data, AccountInfoDouble(ACCOUNT_CREDIT))",
         "PackF64(data, AccountInfoDouble(ACCOUNT_PROFIT))",
@@ -351,16 +373,16 @@ fn ea_terminal_info_layout_matches_rust_wire_order() {
         .expect("HandleTerminalInfo")..];
     let body = &body[..body.find("\n}\n").unwrap()];
     let packs = [
-        "PackU8(data, TerminalInfoInteger(TERMINAL_COMMUNITY_ACCOUNT) != 0 ? 1 : 0)",
-        "PackU8(data, TerminalInfoInteger(TERMINAL_COMMUNITY_CONNECTION) != 0 ? 1 : 0)",
-        "PackU8(data, TerminalInfoInteger(TERMINAL_CONNECTED) != 0 ? 1 : 0)",
-        "PackU8(data, TerminalInfoInteger(TERMINAL_DLLS_ALLOWED) != 0 ? 1 : 0)",
-        "PackU8(data, TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) != 0 ? 1 : 0)",
-        "PackU8(data, TerminalInfoInteger(TERMINAL_TRADEAPI_DISABLED) != 0 ? 1 : 0)",
-        "PackU8(data, TerminalInfoInteger(TERMINAL_EMAIL_ENABLED) != 0 ? 1 : 0)",
-        "PackU8(data, TerminalInfoInteger(TERMINAL_FTP_ENABLED) != 0 ? 1 : 0)",
-        "PackU8(data, TerminalInfoInteger(TERMINAL_NOTIFICATIONS_ENABLED) != 0 ? 1 : 0)",
-        "PackU8(data, TerminalInfoInteger(TERMINAL_MQID) != 0 ? 1 : 0)",
+        "PackU8(data, (uchar)(TerminalInfoInteger(TERMINAL_COMMUNITY_ACCOUNT) != 0 ? 1 : 0))",
+        "PackU8(data, (uchar)(TerminalInfoInteger(TERMINAL_COMMUNITY_CONNECTION) != 0 ? 1 : 0))",
+        "PackU8(data, (uchar)(TerminalInfoInteger(TERMINAL_CONNECTED) != 0 ? 1 : 0))",
+        "PackU8(data, (uchar)(TerminalInfoInteger(TERMINAL_DLLS_ALLOWED) != 0 ? 1 : 0))",
+        "PackU8(data, (uchar)(TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) != 0 ? 1 : 0))",
+        "PackU8(data, (uchar)(MQLInfoInteger(MQL_TRADE_ALLOWED) == 0 ? 1 : 0))",
+        "PackU8(data, (uchar)(TerminalInfoInteger(TERMINAL_EMAIL_ENABLED) != 0 ? 1 : 0))",
+        "PackU8(data, (uchar)(TerminalInfoInteger(TERMINAL_FTP_ENABLED) != 0 ? 1 : 0))",
+        "PackU8(data, (uchar)(TerminalInfoInteger(TERMINAL_NOTIFICATIONS_ENABLED) != 0 ? 1 : 0))",
+        "PackU8(data, (uchar)(TerminalInfoInteger(TERMINAL_MQID) != 0 ? 1 : 0))",
         "PackI32(data, (int)TerminalInfoInteger(TERMINAL_BUILD))",
         "PackI32(data, (int)TerminalInfoInteger(TERMINAL_MAXBARS))",
         "PackI32(data, (int)TerminalInfoInteger(TERMINAL_CODEPAGE))",

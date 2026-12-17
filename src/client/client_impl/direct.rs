@@ -332,44 +332,10 @@ impl DirectClient {
             RequestOutcome::Responded { status, payload } => (status, payload),
             _ => return Err(Mt5Error::AccountInfoFailed(0)),
         };
-        if status != 1 || payload.len() < 32 {
-            return Err(Mt5Error::AccountInfoFailed(if status == 1 {
-                0
-            } else {
-                status
-            }));
+        if status != 1 {
+            return Err(Mt5Error::AccountInfoFailed(status));
         }
-
-        let balance = f64::from_le_bytes(payload[0..8].try_into().unwrap());
-        let equity = f64::from_le_bytes(payload[8..16].try_into().unwrap());
-        let margin = f64::from_le_bytes(payload[16..24].try_into().unwrap());
-        let free_margin = f64::from_le_bytes(payload[24..32].try_into().unwrap());
-        let leverage = if payload.len() >= 40 {
-            f64::from_le_bytes(payload[32..40].try_into().unwrap())
-        } else {
-            0.0
-        };
-        let currency = if payload.len() > 40 {
-            let raw_bytes = &payload[40..];
-            let end = raw_bytes
-                .iter()
-                .position(|&b| b == 0)
-                .unwrap_or(raw_bytes.len());
-            String::from_utf8_lossy(&raw_bytes[..end])
-                .trim()
-                .to_string()
-        } else {
-            String::new()
-        };
-
-        Ok(AccountInfo {
-            balance,
-            equity,
-            margin,
-            free_margin,
-            leverage,
-            currency,
-        })
+        AccountInfo::from_wire_payload(&payload).map_err(|_| Mt5Error::AccountInfoFailed(0))
     }
 
     pub(crate) fn symbol_tick(&self, symbol: &str) -> Result<Tick> {
@@ -1070,12 +1036,34 @@ mod tests {
                         }
                         x if x == ProtocolCmd::Account as u16 => {
                             let mut p = Vec::new();
+                            p.extend_from_slice(&12345i64.to_le_bytes());
+                            p.extend_from_slice(&2i32.to_le_bytes());
+                            p.extend_from_slice(&100.0f64.to_le_bytes());
+                            p.extend_from_slice(&50i32.to_le_bytes());
+                            p.extend_from_slice(&1i32.to_le_bytes());
+                            p.push(1);
+                            p.push(1);
+                            p.extend_from_slice(&2i32.to_le_bytes());
+                            p.extend_from_slice(&2i32.to_le_bytes());
+                            p.push(1);
                             p.extend_from_slice(&10_000.5f64.to_le_bytes());
+                            p.extend_from_slice(&100.0f64.to_le_bytes());
+                            p.extend_from_slice(&250.25f64.to_le_bytes());
                             p.extend_from_slice(&10_250.25f64.to_le_bytes());
                             p.extend_from_slice(&500.0f64.to_le_bytes());
                             p.extend_from_slice(&9_750.25f64.to_le_bytes());
+                            p.extend_from_slice(&2050.05f64.to_le_bytes());
+                            p.extend_from_slice(&50.0f64.to_le_bytes());
+                            p.extend_from_slice(&30.0f64.to_le_bytes());
                             p.extend_from_slice(&100.0f64.to_le_bytes());
-                            p.extend_from_slice(b"USD\0");
+                            p.extend_from_slice(&50.0f64.to_le_bytes());
+                            p.extend_from_slice(&10_350.5f64.to_le_bytes());
+                            p.extend_from_slice(&100.0f64.to_le_bytes());
+                            p.extend_from_slice(&5.0f64.to_le_bytes());
+                            for s in ["Test Account", "Demo-Server", "USD", "Test Broker"] {
+                                p.extend_from_slice(&(s.len() as u32).to_le_bytes());
+                                p.extend_from_slice(s.as_bytes());
+                            }
                             write_frame(
                                 &mut server_stream,
                                 PacketKind::Response,
@@ -1437,6 +1425,30 @@ mod tests {
         let acct = TradingBackend::account_info(&client).unwrap();
         assert!((acct.balance - 10_000.5).abs() < 1e-6);
         assert_eq!(acct.currency, "USD");
+        assert_eq!(acct.login, 12345);
+        assert_eq!(acct.trade_mode, 2);
+        assert_eq!(acct.leverage, 100.0);
+        assert_eq!(acct.limit_orders, 50);
+        assert_eq!(acct.margin_so_mode, 1);
+        assert!(acct.trade_allowed);
+        assert!(acct.trade_expert);
+        assert_eq!(acct.margin_mode, 2);
+        assert_eq!(acct.currency_digits, 2);
+        assert!(acct.fifo_close);
+        assert_eq!(acct.credit, 100.0);
+        assert_eq!(acct.profit, 250.25);
+        assert_eq!(acct.margin_free, 9_750.25);
+        assert_eq!(acct.margin_level, 2050.05);
+        assert_eq!(acct.margin_so_call, 50.0);
+        assert_eq!(acct.margin_so_so, 30.0);
+        assert_eq!(acct.margin_initial, 100.0);
+        assert_eq!(acct.margin_maintenance, 50.0);
+        assert_eq!(acct.assets, 10_350.5);
+        assert_eq!(acct.liabilities, 100.0);
+        assert_eq!(acct.commission_blocked, 5.0);
+        assert_eq!(acct.name, "Test Account");
+        assert_eq!(acct.server, "Demo-Server");
+        assert_eq!(acct.company, "Test Broker");
 
         let ping = client.ping().unwrap();
         assert_eq!(ping.server_time_secs, 1_700_000_000);

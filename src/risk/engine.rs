@@ -313,9 +313,10 @@ mod tests {
             balance: 10_000.0,
             equity: 10_000.0,
             margin: 1_000.0,
-            free_margin: 9_000.0,
+            margin_free: 9_000.0,
             leverage: 100.0,
             currency: "USD".into(),
+            ..AccountInfo::default()
         }
     }
 

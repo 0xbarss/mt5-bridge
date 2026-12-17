@@ -120,23 +120,67 @@ def last_error() -> tuple[int, str]: ...
 # ---------------------------------------------------------------------------
 
 class PyAccountInfo:
+    login: int
+    trade_mode: int
+    leverage: float
+    limit_orders: int
+    margin_so_mode: int
+    trade_allowed: bool
+    trade_expert: bool
+    margin_mode: int
+    currency_digits: int
+    fifo_close: bool
     balance: float
+    credit: float
+    profit: float
     equity: float
     margin: float
+    margin_free: float
     free_margin: float
-    leverage: float
+    margin_level: float
+    margin_so_call: float
+    margin_so_so: float
+    margin_initial: float
+    margin_maintenance: float
+    assets: float
+    liabilities: float
+    commission_blocked: float
+    name: str
+    server: str
     currency: str
+    company: str
     def __init__(
         self,
-        balance: float,
-        equity: float,
-        margin: float,
-        free_margin: float,
-        leverage: float,
-        currency: str,
+        balance: float = 0.0,
+        equity: float = 0.0,
+        margin: float = 0.0,
+        margin_free: float = 0.0,
+        leverage: float = 0.0,
+        currency: str = "",
+        *,
+        login: int = 0,
+        trade_mode: int = 0,
+        limit_orders: int = 0,
+        margin_so_mode: int = 0,
+        trade_allowed: bool = False,
+        trade_expert: bool = False,
+        margin_mode: int = 0,
+        currency_digits: int = 0,
+        fifo_close: bool = False,
+        credit: float = 0.0,
+        profit: float = 0.0,
+        margin_level: float = 0.0,
+        margin_so_call: float = 0.0,
+        margin_so_so: float = 0.0,
+        margin_initial: float = 0.0,
+        margin_maintenance: float = 0.0,
+        assets: float = 0.0,
+        liabilities: float = 0.0,
+        commission_blocked: float = 0.0,
+        name: str = "",
+        server: str = "",
+        company: str = "",
     ) -> None: ...
-    def profit(self) -> float: ...
-    def margin_level(self) -> float | None: ...
 
 class PySymbolInfo:
     symbol: str

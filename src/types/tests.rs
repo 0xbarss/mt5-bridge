@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::constants::{EA_DEFAULT_MAGIC, EA_DEFAULT_MAGIC_TYPED};
+use crate::ffi::PROTOCOL_VERSION;
 use crate::types::order_enums::OrderType;
 
 #[test]
@@ -121,17 +122,107 @@ fn test_bar_calculations() {
 }
 
 #[test]
-fn test_account_info_helpers() {
+fn test_account_info_fields() {
     let acct = AccountInfo {
         balance: 10000.0,
         equity: 10500.0,
         margin: 2000.0,
-        free_margin: 8500.0,
+        margin_free: 8500.0,
+        profit: 500.0,
+        margin_level: 525.0,
         leverage: 100.0,
-        currency: "USD".to_string(),
+        ..Default::default()
     };
-    assert_eq!(acct.profit(), 500.0);
-    assert_eq!(acct.margin_level(), Some(525.0));
+    assert_eq!(acct.profit, 500.0);
+    assert_eq!(acct.margin_level, 525.0);
+    assert_eq!(acct.equity - acct.balance, acct.profit);
+}
+
+#[test]
+fn test_account_info_decodes_wire_payload() {
+    let mut writer = crate::protocol::PayloadWriter::new();
+    writer.push_i64(123456);
+    writer.push_i32(2);
+    writer.push_f64(100.0);
+    writer.push_i32(50);
+    writer.push_i32(1);
+    writer.push_u8(1);
+    writer.push_u8(0);
+    writer.push_i32(2);
+    writer.push_i32(2);
+    writer.push_u8(1);
+    writer.push_f64(10_000.5);
+    writer.push_f64(250.0);
+    writer.push_f64(75.25);
+    writer.push_f64(10_325.75);
+    writer.push_f64(500.0);
+    writer.push_f64(9_825.75);
+    writer.push_f64(2065.15);
+    writer.push_f64(50.0);
+    writer.push_f64(30.0);
+    writer.push_f64(100.0);
+    writer.push_f64(50.0);
+    writer.push_f64(11_000.0);
+    writer.push_f64(1_000.0);
+    writer.push_f64(12.5);
+    writer.push_str("Jane Doe");
+    writer.push_str("Broker-Demo");
+    writer.push_str("USD");
+    writer.push_str("Example Broker Ltd.");
+
+    let payload = writer.into_bytes();
+    assert_eq!(
+        payload.len(),
+        151 + 4 * 4
+            + "Jane Doe".len()
+            + "Broker-Demo".len()
+            + "USD".len()
+            + "Example Broker Ltd.".len()
+    );
+    let acct = AccountInfo::from_wire_payload(&payload).unwrap();
+    assert_eq!(acct.login, 123456);
+    assert_eq!(acct.trade_mode, 2);
+    assert_eq!(acct.leverage, 100.0);
+    assert_eq!(acct.limit_orders, 50);
+    assert_eq!(acct.margin_so_mode, 1);
+    assert!(acct.trade_allowed);
+    assert!(!acct.trade_expert);
+    assert_eq!(acct.margin_mode, 2);
+    assert_eq!(acct.currency_digits, 2);
+    assert!(acct.fifo_close);
+    assert_eq!(acct.balance, 10_000.5);
+    assert_eq!(acct.credit, 250.0);
+    assert_eq!(acct.profit, 75.25);
+    assert_eq!(acct.equity, 10_325.75);
+    assert_eq!(acct.margin, 500.0);
+    assert_eq!(acct.margin_free, 9_825.75);
+    assert_eq!(acct.margin_level, 2065.15);
+    assert_eq!(acct.margin_so_call, 50.0);
+    assert_eq!(acct.margin_so_so, 30.0);
+    assert_eq!(acct.margin_initial, 100.0);
+    assert_eq!(acct.margin_maintenance, 50.0);
+    assert_eq!(acct.assets, 11_000.0);
+    assert_eq!(acct.liabilities, 1_000.0);
+    assert_eq!(acct.commission_blocked, 12.5);
+    assert_eq!(acct.name, "Jane Doe");
+    assert_eq!(acct.server, "Broker-Demo");
+    assert_eq!(acct.currency, "USD");
+    assert_eq!(acct.company, "Example Broker Ltd.");
+
+    for cut in 0..payload.len() {
+        assert!(
+            AccountInfo::from_wire_payload(&payload[..cut]).is_err(),
+            "truncation at byte {cut} must fail"
+        );
+    }
+    let mut with_trailing = payload.clone();
+    with_trailing.push(0);
+    assert!(AccountInfo::from_wire_payload(&with_trailing).is_err());
+}
+
+#[test]
+fn test_protocol_version() {
+    assert_eq!(PROTOCOL_VERSION, 9);
 }
 
 #[test]

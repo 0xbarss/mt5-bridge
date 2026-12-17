@@ -69,9 +69,19 @@ def test_data_classes():
     check("PyBar.__repr__", "Bar(" in repr(b))
 
     a = mb.PyAccountInfo(1000.0, 1050.0, 500.0, 400.0, 100.0, "USD")
-    check("PyAccountInfo.profit()", abs(a.profit() - 50.0) < 1e-9)
-    check("PyAccountInfo.margin_level()", abs(a.margin_level() - 210.0) < 1e-9)
+    a.profit = 50.0
+    a.margin_level = 210.0
+    a.login = 12345
+    a.company = "Example Broker"
+    check("PyAccountInfo.profit field", abs(a.profit - 50.0) < 1e-9)
+    check("PyAccountInfo.margin_level field", abs(a.margin_level - 210.0) < 1e-9)
+    check("PyAccountInfo.free_margin alias", a.free_margin == 400.0)
+    check("PyAccountInfo.login", a.login == 12345)
+    check("PyAccountInfo.company", a.company == "Example Broker")
     check("PyAccountInfo.__repr__", "AccountInfo(" in repr(a))
+
+    a_kw = mb.PyAccountInfo(login=12345, name="Jane", company="Example Broker")
+    check("PyAccountInfo keyword fields", a_kw.login == 12345 and a_kw.name == "Jane" and a_kw.company == "Example Broker")
 
     p = mb.PyPingResult(1700000000, 7, 123456, 500)
     check("PyPingResult.__repr__", "PingResult(" in repr(p))
@@ -167,8 +177,11 @@ def test_async_market_data():
                 check("account balance is float", isinstance(acct.balance, float))
                 check("account equity is float", isinstance(acct.equity, float))
                 check("account currency is str", isinstance(acct.currency, str))
-                check("account.profit() works", isinstance(acct.profit(), float))
-                check("account.margin_level() works", acct.margin_level() is None or isinstance(acct.margin_level(), float))
+                check("account login is int", isinstance(acct.login, int))
+                check("account company is str", isinstance(acct.company, str))
+                check("account.profit works", isinstance(acct.profit, float))
+                check("account.margin_level works", isinstance(acct.margin_level, float))
+                check("account.trade_allowed is bool", isinstance(acct.trade_allowed, bool))
                 print(f"    account: balance={acct.balance} equity={acct.equity} currency={acct.currency}")
         except Exception as e:
             check("async account_info() works", False, f"raised {e}")

@@ -174,9 +174,11 @@ client = mb.Client.connect_with_secret("test")
 
 # Account overview
 acct = client.account_info()
+print(f"Account: {acct.login} ({acct.name}) on {acct.server} — {acct.company}")
 print(f"Balance: {acct.balance:.2f} {acct.currency}")
 print(f"Equity:  {acct.equity:.2f}")
-print(f"Free margin: {acct.free_margin:.2f}")
+print(f"Free margin: {acct.margin_free:.2f}")
+print(f"Profit: {acct.profit:.2f}, Margin level: {acct.margin_level:.2f}%")
 
 # Latest tick
 tick = client.symbol_tick("EURUSD")
@@ -414,7 +416,7 @@ All data classes are constructible directly and also returned by the client.
 
 | Class | Constructor | Key Fields |
 |-------|-------------|------------|
-| `PyAccountInfo` | `PyAccountInfo(balance, equity, margin, free_margin, leverage, currency)` | `balance`, `equity`, `margin`, `free_margin`, `leverage`, `currency` |
+| `PyAccountInfo` | `PyAccountInfo(balance=0.0, equity=0.0, margin=0.0, margin_free=0.0, leverage=0.0, currency="", *, ...)` | `login`, `trade_mode`, `leverage`, `limit_orders`, `margin_so_mode`, `trade_allowed`, `trade_expert`, `margin_mode`, `currency_digits`, `fifo_close`, `balance`, `credit`, `profit`, `equity`, `margin`, `margin_free` (alias `free_margin`), `margin_level`, `margin_so_call`, `margin_so_so`, `margin_initial`, `margin_maintenance`, `assets`, `liabilities`, `commission_blocked`, `name`, `server`, `currency`, `company` |
 | `PySymbolInfo` | `PySymbolInfo()` | `symbol`, `point`, `tick_value`, `tick_size`, `lot_step`, `min_lot`, `max_lot`, `spread`, `digits`, `bid`, `ask` |
 | `PyTick` | `PyTick()` | `symbol`, `time_msc`, `time`, `bid`, `ask`, `last`, `volume`, `flags`, `event_seq` |
 | `PyBar` | `PyBar(time, open, high, low, close, volume)` | `time`, `open`, `high`, `low`, `close`, `volume` |
@@ -429,8 +431,7 @@ All data classes are constructible directly and also returned by the client.
 
 **Data class methods**
 
-- `PyAccountInfo.profit()` → float (`equity - balance`)
-- `PyAccountInfo.margin_level()` → Optional[float] (`(equity / margin) * 100` or `None` if no margin)
+- `PyAccountInfo` fields follow the official MT5 account fields. `profit` and `margin_level` are broker-reported float attributes (replacing the earlier derived `profit()` and `margin_level()` methods). `free_margin` remains a read/write property alias for `margin_free`.
 - `PyTick.spread()` → float (`ask - bid`)
 - `PyTick.mid()` → float (`(ask + bid) / 2`)
 - `PyBar.mid()` → float (`(high + low) / 2`)
@@ -456,7 +457,7 @@ All data classes are constructible directly and also returned by the client.
 | `client.shutdown()` | None | Gracefully disconnect |
 | `client.ping()` | `PyPingResult` | Server time, protocol, RTT |
 | `client.stats()` | `PyBridgeStats` | Bridge uptime, requests, drops, latency |
-| `client.account_info()` | `PyAccountInfo` | Balance, equity, margin |
+| `client.account_info()` | `PyAccountInfo` | Full account info (settings, balances, margin, broker details) |
 | `client.symbol_info(symbol)` | `PySymbolInfo` | Contract specs |
 | `client.symbol_tick(symbol)` | `PyTick` | Latest quote |
 | `client.symbols_total()` | int | Total symbols |

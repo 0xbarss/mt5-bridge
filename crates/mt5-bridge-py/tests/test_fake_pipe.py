@@ -14,6 +14,29 @@ def test_fake_pipe_account_market_and_ping():
     assert acct.balance == 25_000.0
     assert acct.equity == 24_500.0
     assert acct.currency == "EUR"
+    assert acct.login == 101
+    assert acct.trade_mode == 2
+    assert acct.leverage == 100.0
+    assert acct.limit_orders == 50
+    assert acct.margin_so_mode == 1
+    assert acct.trade_allowed is True
+    assert acct.trade_expert is True
+    assert acct.margin_mode == 2
+    assert acct.currency_digits == 2
+    assert acct.fifo_close is True
+    assert acct.profit == -500.0
+    assert acct.margin_free == 24_500.0
+    assert acct.margin_so_call == 50.0
+    assert acct.margin_so_so == 30.0
+    assert acct.margin_initial == 100.0
+    assert acct.margin_maintenance == 50.0
+    assert acct.assets == 25_200.0
+    assert acct.liabilities == 200.0
+    assert acct.commission_blocked == 0.0
+    assert acct.name == "Fake Account"
+    assert acct.server == "Demo-Server"
+    assert acct.company == "Fake Broker"
+    assert acct.free_margin == 24_500.0
 
     ping = client.ping()
     assert ping.protocol >= 1

@@ -123,9 +123,7 @@ pub fn check_account(result: &Result<AccountInfo>) -> HealthCheck {
             "account",
             format!(
                 "balance={:.2} equity={:.2} margin_level={:.1}",
-                account.balance,
-                account.equity,
-                account.margin_level().unwrap_or(0.0)
+                account.balance, account.equity, account.margin_level
             ),
         ),
         Err(err) => HealthCheck::fail("account", err.to_string()),
@@ -255,9 +253,11 @@ mod tests {
             balance: 10_000.0,
             equity: 10_250.50,
             margin: 1_000.0,
-            free_margin: 9_000.0,
+            margin_free: 9_000.0,
+            margin_level: 1025.05,
             leverage: 100.0,
             currency: "USD".into(),
+            ..AccountInfo::default()
         }
     }
 

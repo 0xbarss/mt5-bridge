@@ -44,17 +44,18 @@ Instead of hardcoding credentials, the client can automatically read:
 # let client = Mt5Client::connect_with_secret("")?;
 let account = client.account_info()?;
 
+println!("Account:      {} ({}) on {}", account.login, account.name, account.server);
+println!("Company:      {}", account.company);
+println!("Currency:     {} ({} digits)", account.currency, account.currency_digits);
 println!("Balance:      ${:.2}", account.balance);
 println!("Equity:       ${:.2}", account.equity);
 println!("Margin:       ${:.2}", account.margin);
-println!("Free Margin:  ${:.2}", account.free_margin);
-println!("Floating PnL: ${:.2}", account.profit());
-
-if let Some(margin_level) = account.margin_level() {
-    println!("Margin Level: {:.2}%", margin_level);
-} else {
-    println!("Margin Level: N/A (no margin currently in use)");
-}
+println!("Free Margin:  ${:.2}", account.margin_free);
+println!("Floating PnL: ${:.2}", account.profit);
+println!("Margin Level: {:.2}%", account.margin_level);
+println!("Leverage:     1:{:.0}", account.leverage);
+println!("Trade Mode:   {}", account.trade_mode);
+println!("Trade Allowed: {} (expert: {})", account.trade_allowed, account.trade_expert);
 # Ok(())
 # }
 ```

@@ -1,6 +1,6 @@
 # MetaTrader 5 Binary IPC Protocol Specification
 
-**Current Protocol Version:** `8` (`MT5_BRIDGE_PROTOCOL_VERSION`)
+**Current Protocol Version:** `9` (`PROTOCOL_VERSION`)
 
 This document defines the authoritative binary wire protocol, packet framing, command table, and packed struct memory layouts for `mt5-bridge`.
 
@@ -78,10 +78,10 @@ Error codes (`status < 0`):
 
 | ID | Constant | Direction | Payload Description |
 | :---: | :--- | :---: | :--- |
-| `1` | `CMD_INIT` | Req → Resp | Handshake: login (`int64`), secret (`string`), server (`string`), protocol version (`int32 = 8`). |
+| `1` | `CMD_INIT` | Req → Resp | Handshake: login (`int64`), secret (`string`), server (`string`), protocol version (`int32 = 9`). |
 | `2` | `CMD_SHUTDOWN` | Req → Resp | Clean disconnect and pipe teardown. |
 | `3` | `CMD_RATES` | Req → Resp | Historical OHLCV query: symbol, timeframe, from UTC, to UTC, max bars. |
-| `4` | `CMD_ACCOUNT` | Req → Resp | Query account balance, equity, margin, free margin. |
+| `4` | `CMD_ACCOUNT` | Req → Resp | Query full account info: settings, balances, margin, and broker details (151-byte fixed prefix + 4 length-prefixed strings). |
 | `5` | `CMD_ORDER_SEND` | Req → Resp | Send market or pending trade order with idempotency cache. |
 | `6` | `CMD_ORDER_CLOSE` | Req → Resp | Close position or delete pending order by ticket ID. |
 | `7` | `CMD_ORDER_MODIFY` | Req → Resp | Modify SL and TP levels on an open ticket. |
@@ -146,6 +146,51 @@ typedef struct {
     uint32_t request_id;  // [12..15] Request correlation ID
 } PacketHdr;
 ```
+
+### `CMD_ACCOUNT` response payload (protocol v9+, minimum 167 bytes)
+
+The account response starts with a packed 151-byte numeric prefix, followed by
+four length-prefixed UTF-8 strings (`[u32 len][bytes]`, no NUL terminator):
+`name`, `server`, `currency`, `company`. Booleans are one byte (`0` or `1`).
+All offsets are byte offsets from the start of the payload; multi-byte values
+are little-endian and unaligned.
+
+```text
+offset  size  field                type
+  0      8    login                int64
+  8      4    trade_mode           int32   ENUM_ACCOUNT_TRADE_MODE
+ 12      8    leverage             double  ACCOUNT_LEVERAGE
+ 20      4    limit_orders         int32
+ 24      4    margin_so_mode       int32   ENUM_ACCOUNT_STOPOUT_MODE
+ 28      1    trade_allowed        uint8
+ 29      1    trade_expert         uint8
+ 30      4    margin_mode          int32   ENUM_ACCOUNT_MARGIN_MODE
+ 34      4    currency_digits      int32
+ 38      1    fifo_close           uint8
+ 39      8    balance              double
+ 47      8    credit               double
+ 55      8    profit               double  broker-reported floating P/L
+ 63      8    equity               double
+ 71      8    margin               double
+ 79      8    margin_free          double
+ 87      8    margin_level         double  broker-reported margin level %
+ 95      8    margin_so_call       double
+103      8    margin_so_so          double
+111      8    margin_initial        double
+119      8    margin_maintenance    double
+127      8    assets               double
+135      8    liabilities          double
+143      8    commission_blocked   double
+151     ...  name                 string  [u32 len][UTF-8 bytes]
+ ...    ...  server               string  [u32 len][UTF-8 bytes]
+ ...    ...  currency             string  [u32 len][UTF-8 bytes]
+ ...    ...  company              string  [u32 len][UTF-8 bytes]
+```
+
+The minimum payload size is 167 bytes (151-byte prefix + four 4-byte string
+lengths); clients must reject truncated payloads and payloads with trailing
+bytes. `profit` and `margin_level` are the direct broker/terminal values and
+may be zero when the broker does not report a value.
 
 ### `Mt5TickEvent` (88 bytes)
 ```c

@@ -164,14 +164,40 @@ impl FakeEaServer {
                             false
                         }
                         x if x == ProtocolCmd::Account as u16 => {
-                            let mut p = Vec::with_capacity(48);
+                            let mut p = Vec::new();
+                            p.extend_from_slice(&101i64.to_le_bytes());
+                            p.extend_from_slice(&2i32.to_le_bytes());
+                            p.extend_from_slice(&100.0f64.to_le_bytes());
+                            p.extend_from_slice(&50i32.to_le_bytes());
+                            p.extend_from_slice(&1i32.to_le_bytes());
+                            p.push(1);
+                            p.push(1);
+                            p.extend_from_slice(&2i32.to_le_bytes());
+                            p.extend_from_slice(&2i32.to_le_bytes());
+                            p.push(1);
                             p.extend_from_slice(&config.balance.to_le_bytes());
+                            p.extend_from_slice(&0.0f64.to_le_bytes());
+                            p.extend_from_slice(&(config.equity - config.balance).to_le_bytes());
                             p.extend_from_slice(&config.equity.to_le_bytes());
                             p.extend_from_slice(&0.0f64.to_le_bytes());
                             p.extend_from_slice(&config.equity.to_le_bytes());
+                            p.extend_from_slice(&0.0f64.to_le_bytes());
+                            p.extend_from_slice(&50.0f64.to_le_bytes());
+                            p.extend_from_slice(&30.0f64.to_le_bytes());
                             p.extend_from_slice(&100.0f64.to_le_bytes());
-                            p.extend_from_slice(config.currency.as_bytes());
-                            p.push(0);
+                            p.extend_from_slice(&50.0f64.to_le_bytes());
+                            p.extend_from_slice(&(config.balance + 200.0).to_le_bytes());
+                            p.extend_from_slice(&200.0f64.to_le_bytes());
+                            p.extend_from_slice(&0.0f64.to_le_bytes());
+                            for s in [
+                                "Fake Account",
+                                "Demo-Server",
+                                config.currency.as_str(),
+                                "Fake Broker",
+                            ] {
+                                p.extend_from_slice(&(s.len() as u32).to_le_bytes());
+                                p.extend_from_slice(s.as_bytes());
+                            }
                             let _ = write_frame(
                                 &mut server_stream,
                                 PacketKind::Response,
@@ -850,6 +876,14 @@ mod tests {
         let acct = client.account_info().unwrap();
         assert_eq!(acct.balance, 10_000.0);
         assert_eq!(acct.currency, "USD");
+        assert_eq!(acct.login, 101);
+        assert_eq!(acct.name, "Fake Account");
+        assert_eq!(acct.server, "Demo-Server");
+        assert_eq!(acct.company, "Fake Broker");
+        assert_eq!(acct.profit, 0.0);
+        assert_eq!(acct.margin_free, 10_000.0);
+        assert!(acct.trade_allowed);
+        assert!(acct.fifo_close);
 
         let ping = client.ping().unwrap();
         assert_eq!(ping.protocol, PROTOCOL_VERSION);

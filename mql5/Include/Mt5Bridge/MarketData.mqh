@@ -68,24 +68,35 @@ void HandleCopyRates(long h, const uchar &payload[], uint len) {
 }
 
 void HandleAccount(long h) {
-    double balance    = AccountInfoDouble(ACCOUNT_BALANCE);
-    double equity     = AccountInfoDouble(ACCOUNT_EQUITY);
-    double margin     = AccountInfoDouble(ACCOUNT_MARGIN);
-    double free_margin= AccountInfoDouble(ACCOUNT_MARGIN_FREE);
-    // The account leverage: the bridge needs it to estimate the margin a
-    // position requires, and a configured value can be wrong (or stale).
-    double leverage   = (double)AccountInfoInteger(ACCOUNT_LEVERAGE);
-    // The deposit currency: the bridge books the P&L in it, and assuming
-    // "USD" is wrong for every other account.
-    string   currency = AccountInfoString(ACCOUNT_CURRENCY);
-
     uchar data[];
-    PackF64(data, balance);
-    PackF64(data, equity);
-    PackF64(data, margin);
-    PackF64(data, free_margin);
-    PackF64(data, leverage);
-    PackFixedString32(data, currency);
+    PackI64(data, AccountInfoInteger(ACCOUNT_LOGIN));
+    PackI32(data, (int)AccountInfoInteger(ACCOUNT_TRADE_MODE));
+    PackF64(data, (double)AccountInfoInteger(ACCOUNT_LEVERAGE));
+    PackI32(data, (int)AccountInfoInteger(ACCOUNT_LIMIT_ORDERS));
+    PackI32(data, (int)AccountInfoInteger(ACCOUNT_MARGIN_SO_MODE));
+    PackU8(data, AccountInfoInteger(ACCOUNT_TRADE_ALLOWED) != 0 ? 1 : 0);
+    PackU8(data, AccountInfoInteger(ACCOUNT_TRADE_EXPERT) != 0 ? 1 : 0);
+    PackI32(data, (int)AccountInfoInteger(ACCOUNT_MARGIN_MODE));
+    PackI32(data, (int)AccountInfoInteger(ACCOUNT_CURRENCY_DIGITS));
+    PackU8(data, AccountInfoInteger(ACCOUNT_FIFO_CLOSE) != 0 ? 1 : 0);
+    PackF64(data, AccountInfoDouble(ACCOUNT_BALANCE));
+    PackF64(data, AccountInfoDouble(ACCOUNT_CREDIT));
+    PackF64(data, AccountInfoDouble(ACCOUNT_PROFIT));
+    PackF64(data, AccountInfoDouble(ACCOUNT_EQUITY));
+    PackF64(data, AccountInfoDouble(ACCOUNT_MARGIN));
+    PackF64(data, AccountInfoDouble(ACCOUNT_MARGIN_FREE));
+    PackF64(data, AccountInfoDouble(ACCOUNT_MARGIN_LEVEL));
+    PackF64(data, AccountInfoDouble(ACCOUNT_MARGIN_SO_CALL));
+    PackF64(data, AccountInfoDouble(ACCOUNT_MARGIN_SO_SO));
+    PackF64(data, AccountInfoDouble(ACCOUNT_MARGIN_INITIAL));
+    PackF64(data, AccountInfoDouble(ACCOUNT_MARGIN_MAINTENANCE));
+    PackF64(data, AccountInfoDouble(ACCOUNT_ASSETS));
+    PackF64(data, AccountInfoDouble(ACCOUNT_LIABILITIES));
+    PackF64(data, AccountInfoDouble(ACCOUNT_COMMISSION_BLOCKED));
+    PackStr(data, AccountInfoString(ACCOUNT_NAME));
+    PackStr(data, AccountInfoString(ACCOUNT_SERVER));
+    PackStr(data, AccountInfoString(ACCOUNT_CURRENCY));
+    PackStr(data, AccountInfoString(ACCOUNT_COMPANY));
     SendOkData(h, data, (uint)ArraySize(data));
 }
 void HandleSymbolInfoFull(long h, const uchar &payload[], uint len) {

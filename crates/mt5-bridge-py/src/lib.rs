@@ -54,56 +54,217 @@ use tokio::sync::broadcast;
 #[derive(Clone)]
 pub struct PyAccountInfo {
     #[pyo3(get, set)]
+    pub login: i64,
+    #[pyo3(get, set)]
+    pub trade_mode: i32,
+    #[pyo3(get, set)]
+    pub leverage: f64,
+    #[pyo3(get, set)]
+    pub limit_orders: i32,
+    #[pyo3(get, set)]
+    pub margin_so_mode: i32,
+    #[pyo3(get, set)]
+    pub trade_allowed: bool,
+    #[pyo3(get, set)]
+    pub trade_expert: bool,
+    #[pyo3(get, set)]
+    pub margin_mode: i32,
+    #[pyo3(get, set)]
+    pub currency_digits: i32,
+    #[pyo3(get, set)]
+    pub fifo_close: bool,
+    #[pyo3(get, set)]
     pub balance: f64,
+    #[pyo3(get, set)]
+    pub credit: f64,
+    #[pyo3(get, set)]
+    pub profit: f64,
     #[pyo3(get, set)]
     pub equity: f64,
     #[pyo3(get, set)]
     pub margin: f64,
     #[pyo3(get, set)]
-    pub free_margin: f64,
+    pub margin_free: f64,
     #[pyo3(get, set)]
-    pub leverage: f64,
+    pub margin_level: f64,
+    #[pyo3(get, set)]
+    pub margin_so_call: f64,
+    #[pyo3(get, set)]
+    pub margin_so_so: f64,
+    #[pyo3(get, set)]
+    pub margin_initial: f64,
+    #[pyo3(get, set)]
+    pub margin_maintenance: f64,
+    #[pyo3(get, set)]
+    pub assets: f64,
+    #[pyo3(get, set)]
+    pub liabilities: f64,
+    #[pyo3(get, set)]
+    pub commission_blocked: f64,
+    #[pyo3(get, set)]
+    pub name: String,
+    #[pyo3(get, set)]
+    pub server: String,
     #[pyo3(get, set)]
     pub currency: String,
+    #[pyo3(get, set)]
+    pub company: String,
+}
+
+impl Default for PyAccountInfo {
+    fn default() -> Self {
+        Self {
+            login: 0,
+            trade_mode: 0,
+            leverage: 0.0,
+            limit_orders: 0,
+            margin_so_mode: 0,
+            trade_allowed: false,
+            trade_expert: false,
+            margin_mode: 0,
+            currency_digits: 0,
+            fifo_close: false,
+            balance: 0.0,
+            credit: 0.0,
+            profit: 0.0,
+            equity: 0.0,
+            margin: 0.0,
+            margin_free: 0.0,
+            margin_level: 0.0,
+            margin_so_call: 0.0,
+            margin_so_so: 0.0,
+            margin_initial: 0.0,
+            margin_maintenance: 0.0,
+            assets: 0.0,
+            liabilities: 0.0,
+            commission_blocked: 0.0,
+            name: String::new(),
+            server: String::new(),
+            currency: String::new(),
+            company: String::new(),
+        }
+    }
 }
 
 #[pymethods]
 impl PyAccountInfo {
     #[new]
+    #[pyo3(signature = (
+        balance=0.0,
+        equity=0.0,
+        margin=0.0,
+        margin_free=0.0,
+        leverage=0.0,
+        currency="",
+        *,
+        login=0,
+        trade_mode=0,
+        limit_orders=0,
+        margin_so_mode=0,
+        trade_allowed=false,
+        trade_expert=false,
+        margin_mode=0,
+        currency_digits=0,
+        fifo_close=false,
+        credit=0.0,
+        profit=0.0,
+        margin_level=0.0,
+        margin_so_call=0.0,
+        margin_so_so=0.0,
+        margin_initial=0.0,
+        margin_maintenance=0.0,
+        assets=0.0,
+        liabilities=0.0,
+        commission_blocked=0.0,
+        name="",
+        server="",
+        company="",
+    ))]
+    #[allow(clippy::too_many_arguments)]
     fn new(
         balance: f64,
         equity: f64,
         margin: f64,
-        free_margin: f64,
+        margin_free: f64,
         leverage: f64,
         currency: &str,
+        login: i64,
+        trade_mode: i32,
+        limit_orders: i32,
+        margin_so_mode: i32,
+        trade_allowed: bool,
+        trade_expert: bool,
+        margin_mode: i32,
+        currency_digits: i32,
+        fifo_close: bool,
+        credit: f64,
+        profit: f64,
+        margin_level: f64,
+        margin_so_call: f64,
+        margin_so_so: f64,
+        margin_initial: f64,
+        margin_maintenance: f64,
+        assets: f64,
+        liabilities: f64,
+        commission_blocked: f64,
+        name: &str,
+        server: &str,
+        company: &str,
     ) -> Self {
         Self {
+            login,
+            trade_mode,
+            leverage,
+            limit_orders,
+            margin_so_mode,
+            trade_allowed,
+            trade_expert,
+            margin_mode,
+            currency_digits,
+            fifo_close,
             balance,
+            credit,
+            profit,
             equity,
             margin,
-            free_margin,
-            leverage,
+            margin_free,
+            margin_level,
+            margin_so_call,
+            margin_so_so,
+            margin_initial,
+            margin_maintenance,
+            assets,
+            liabilities,
+            commission_blocked,
+            name: name.to_string(),
+            server: server.to_string(),
             currency: currency.to_string(),
+            company: company.to_string(),
         }
     }
 
-    fn profit(&self) -> f64 {
-        self.equity - self.balance
+    #[getter]
+    fn free_margin(&self) -> f64 {
+        self.margin_free
     }
 
-    fn margin_level(&self) -> Option<f64> {
-        if self.margin > 0.0 {
-            Some((self.equity / self.margin) * 100.0)
-        } else {
-            None
-        }
+    #[setter]
+    fn set_free_margin(&mut self, value: f64) {
+        self.margin_free = value;
     }
 
     fn __repr__(&self) -> String {
         format!(
-            "AccountInfo(balance={}, equity={}, margin={}, free_margin={}, leverage={}, currency={})",
-            self.balance, self.equity, self.margin, self.free_margin, self.leverage, self.currency
+            "AccountInfo(login={}, name={}, server={}, balance={}, equity={}, margin={}, margin_free={}, leverage={}, currency={})",
+            self.login,
+            self.name,
+            self.server,
+            self.balance,
+            self.equity,
+            self.margin,
+            self.margin_free,
+            self.leverage,
+            self.currency
         )
     }
 }
@@ -111,12 +272,34 @@ impl PyAccountInfo {
 impl From<AccountInfo> for PyAccountInfo {
     fn from(a: AccountInfo) -> Self {
         Self {
+            login: a.login,
+            trade_mode: a.trade_mode,
+            leverage: a.leverage,
+            limit_orders: a.limit_orders,
+            margin_so_mode: a.margin_so_mode,
+            trade_allowed: a.trade_allowed,
+            trade_expert: a.trade_expert,
+            margin_mode: a.margin_mode,
+            currency_digits: a.currency_digits,
+            fifo_close: a.fifo_close,
             balance: a.balance,
+            credit: a.credit,
+            profit: a.profit,
             equity: a.equity,
             margin: a.margin,
-            free_margin: a.free_margin,
-            leverage: a.leverage,
+            margin_free: a.margin_free,
+            margin_level: a.margin_level,
+            margin_so_call: a.margin_so_call,
+            margin_so_so: a.margin_so_so,
+            margin_initial: a.margin_initial,
+            margin_maintenance: a.margin_maintenance,
+            assets: a.assets,
+            liabilities: a.liabilities,
+            commission_blocked: a.commission_blocked,
+            name: a.name,
+            server: a.server,
             currency: a.currency,
+            company: a.company,
         }
     }
 }

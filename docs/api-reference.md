@@ -30,7 +30,7 @@ Comprehensive reference for public structs, enums, methods, and functions in `mt
 
 | Method | Signature | Description |
 | :--- | :--- | :--- |
-| `account_info` | `pub fn account_info(&self) -> Result<AccountInfo>` | Real-time balance, equity, margin, free margin in deposit currency. |
+| `account_info` | `pub fn account_info(&self) -> Result<AccountInfo>` | Full real-time account info: login, trade/margin modes, leverage, limits, balances, credit, profit, equity, margin fields, assets/liabilities, blocked commission, plus name, server, currency, and company. |
 | `symbol_info` | `pub fn symbol_info(&self, symbol: &str) -> Result<SymbolInfo>` | Contract specifications (point size, tick size, tick value, lot step, min/max lots, spread, digits) with thread-safe caching. |
 | `symbol_tick` | `pub fn symbol_tick(&self, symbol: &str) -> Result<Tick>` | Latest quote tick (bid, ask, last, volume, flags). |
 | `symbols_total` | `pub fn symbols_total(&self) -> Result<u32>` | Total number of symbols available in the terminal (`CMD_SYMBOLS_TOTAL`). |
@@ -113,17 +113,40 @@ Event-driven streaming directly fed from MT5's `OnTick()`, `OnBookEvent()`, `OnT
 
 ```rust
 pub struct AccountInfo {
-    pub balance: f64,      // Balance in deposit currency
-    pub equity: f64,       // Current equity (balance + floating PnL)
-    pub margin: f64,       // Reserved margin
-    pub free_margin: f64,  // Available free margin for trading
-    pub leverage: f64,     // Account leverage
-    pub currency: String,  // Deposit currency (e.g. "USD")
+    pub login: i64,                 // Account login number
+    pub trade_mode: i32,            // ENUM_ACCOUNT_TRADE_MODE
+    pub leverage: f64,              // Account leverage
+    pub limit_orders: i32,          // Max active pending orders (0 = unlimited)
+    pub margin_so_mode: i32,        // ENUM_ACCOUNT_STOPOUT_MODE
+    pub trade_allowed: bool,        // Trading allowed on the account
+    pub trade_expert: bool,         // Expert advisors allowed to trade
+    pub margin_mode: i32,           // ENUM_ACCOUNT_MARGIN_MODE
+    pub currency_digits: i32,       // Deposit currency decimal digits
+    pub fifo_close: bool,           // FIFO close enforced
+    pub balance: f64,               // Balance in deposit currency
+    pub credit: f64,                // Credit in deposit currency
+    pub profit: f64,                // Broker-reported floating P/L
+    pub equity: f64,                // Current equity
+    pub margin: f64,                // Reserved margin
+    pub margin_free: f64,           // Available free margin for trading
+    pub margin_level: f64,          // Broker-reported margin level %
+    pub margin_so_call: f64,        // Margin call level %
+    pub margin_so_so: f64,          // Stop-out level %
+    pub margin_initial: f64,        // Initial margin requirement
+    pub margin_maintenance: f64,    // Maintenance margin requirement
+    pub assets: f64,                // Current account assets
+    pub liabilities: f64,           // Current account liabilities
+    pub commission_blocked: f64,    // Blocked commission
+    pub name: String,               // Account holder name
+    pub server: String,             // Trade server name
+    pub currency: String,           // Deposit currency (e.g. "USD")
+    pub company: String,            // Broker company name
 }
 ```
 
-- `profit(&self) -> f64`: Floating profit/loss (`equity - balance`).
-- `margin_level(&self) -> Option<f64>`: Margin percentage (`equity / margin * 100.0`), or `None` if margin is zero.
+- `profit` and `margin_level` are the direct broker/terminal values (not derived from other fields).
+- `AccountInfo` implements `Default`, `Serialize`, and `Deserialize`.
+- The previous `free_margin` field was renamed to `margin_free` for official MT5 parity.
 
 ### `SymbolRegistry`
 

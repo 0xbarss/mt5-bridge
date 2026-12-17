@@ -45,7 +45,7 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 
 | Class | Constructor | Key Fields |
 | :--- | :--- | :--- |
-| `PyAccountInfo` | `PyAccountInfo(balance, equity, margin, free_margin, leverage, currency)` | `balance`, `equity`, `margin`, `free_margin`, `leverage`, `currency` |
+| `PyAccountInfo` | `PyAccountInfo(balance=0.0, equity=0.0, margin=0.0, margin_free=0.0, leverage=0.0, currency="", *, ...)` | `login`, `trade_mode`, `leverage`, `limit_orders`, `margin_so_mode`, `trade_allowed`, `trade_expert`, `margin_mode`, `currency_digits`, `fifo_close`, `balance`, `credit`, `profit`, `equity`, `margin`, `margin_free` (alias `free_margin`), `margin_level`, `margin_so_call`, `margin_so_so`, `margin_initial`, `margin_maintenance`, `assets`, `liabilities`, `commission_blocked`, `name`, `server`, `currency`, `company` |
 | `PySymbolInfo` | `PySymbolInfo()` | `symbol`, `point`, `tick_value`, `tick_size`, `lot_step`, `min_lot`, `max_lot`, `spread`, `digits`, `bid`, `ask` |
 | `PyTick` | `PyTick()` | `symbol`, `time_msc`, `time`, `bid`, `ask`, `last`, `volume`, `flags`, `event_seq` |
 | `PyBar` | `PyBar(time, open, high, low, close, volume)` | `time`, `open`, `high`, `low`, `close`, `volume` |
@@ -60,8 +60,7 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 
 ### Data Class Methods
 
-- `PyAccountInfo.profit()` -> float (equity - balance)
-- `PyAccountInfo.margin_level()` -> Optional[float]
+- `PyAccountInfo` fields follow the official MT5 account fields. `profit` and `margin_level` are direct broker-reported float attributes (the old `profit()` and `margin_level()` methods were replaced by these fields). `free_margin` is a read/write property alias for `margin_free`.
 - `PyTick.spread()` -> float (ask - bid)
 - `PyTick.mid()` -> float ((ask + bid) / 2)
 - `PyBar.mid()` -> float
@@ -102,7 +101,7 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 | :--- | :--- | :--- |
 | `client.ping()` | `PyPingResult` | Server time, protocol, RTT |
 | `client.stats()` | `PyBridgeStats` | Bridge uptime, requests, drops, latency (percentiles populated by the `metrics` feature) |
-| `client.account_info()` | `PyAccountInfo` | Balance, equity, margin |
+| `client.account_info()` | `PyAccountInfo` | Full account info (settings, balances, margin, broker details) |
 | `client.symbol_info(symbol)` | `PySymbolInfo` | Contract specs |
 | `client.symbol_tick(symbol)` | `PyTick` | Latest quote |
 | `client.symbols_total()` | `int` | Total symbols |

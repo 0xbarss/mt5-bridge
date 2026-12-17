@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Wide account info (protocol v9):** `account_info()` / `AccountInfo` / `PyAccountInfo` now expose the full official MT5 account data set (login, trade mode, leverage, limit orders, margin modes, trade permissions, FIFO/currency digits, balances, credit, broker-reported `profit` and `margin_level`, margin levels, assets/liabilities, blocked commission, and `name`/`server`/`currency`/`company`). The `CMD_ACCOUNT` response is now a 151-byte packed numeric prefix followed by four length-prefixed UTF-8 strings; the minimum payload is 167 bytes.
+- **Protocol consistency coverage:** Added tests verifying the EA account response pack order matches the Rust field layout, plus full account payload decode, truncation, and trailing-byte tests.
+
+### Changed
+
+- **Breaking:** `PROTOCOL_VERSION` bumped from `8` to `9` across Rust and MQL5 for the widened `CMD_ACCOUNT` payload.
+- **Breaking (Rust):** `AccountInfo.free_margin` renamed to `margin_free`; the derived `profit()` and `margin_level()` helper methods were replaced by broker-reported `profit` and `margin_level` fields. `AccountInfo` now implements `Default`.
+- **Breaking (Python):** `PyAccountInfo.profit()` and `PyAccountInfo.margin_level()` methods were replaced by broker-reported `profit` and `margin_level` fields. `free_margin` remains a read/write alias for `margin_free`. The first six constructor arguments keep their positional order, with the remaining account fields accepted as keyword-only arguments.
+
 ## [0.7.0] - 2026-12-16
 
 ### Added

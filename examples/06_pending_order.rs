@@ -11,7 +11,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let server = env::var("MT5_SERVER").unwrap_or_default();
 
     println!(
-        "Connecting to MT5 bridge (login: {}, server: {}, Protocol v7)...",
+        "Connecting to MT5 bridge (login: {}, server: {}, Protocol v9)...",
         login, server
     );
     let client = Mt5Client::connect(login, &password, &server)?;

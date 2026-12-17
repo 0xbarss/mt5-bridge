@@ -67,7 +67,7 @@ uint  WaitForSingleObject(long hHandle, uint dwMilliseconds);
 #define TIMER_INTERVAL_MS       50
 #define MAX_PAYLOAD_SIZE        16777216 // 16 MB payload upper bound
 // Wire protocol handshake version.
-#define PROTOCOL_VERSION        8
+#define PROTOCOL_VERSION        9
 #define WIRE_ID_LEN             13       // length of the hashed client-order-id token in comments
 
 //---- Packet kinds (protocol v5+)
@@ -354,10 +354,6 @@ void PackI64(uchar &b[], long v) {
 }
 
 void PackU64(uchar &b[], ulong v) { PackI64(b, (long)v); }
-
-// The number of bytes reserved for the account currency in the account
-// response.
-#define ACCOUNT_CURRENCY_FIELD 32
 
 // Pack a NUL-padded, fixed-size (32 byte) string field.
 void PackFixedString32(uchar &data[], const string s) {

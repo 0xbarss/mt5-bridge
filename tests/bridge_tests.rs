@@ -498,37 +498,17 @@ fn test_account_info_helpers() {
         balance: 10000.0,
         equity: 10500.0,
         margin: 500.0,
-        free_margin: 10000.0,
+        margin_free: 10000.0,
         leverage: 100.0,
-        currency: "USD".to_string(),
+        ..Default::default()
     };
-    assert_eq!(acct.profit(), 500.0);
-    assert_eq!(acct.margin_level(), Some(2100.0));
-
-    let no_margin = AccountInfo {
-        balance: 10000.0,
-        equity: 10000.0,
-        margin: 0.0,
-        free_margin: 10000.0,
-        leverage: 100.0,
-        currency: "USD".to_string(),
-    };
-    assert_eq!(no_margin.margin_level(), None);
-
-    let neg_margin = AccountInfo {
-        balance: 10000.0,
-        equity: 10000.0,
-        margin: -5.0,
-        free_margin: 10000.0,
-        leverage: 100.0,
-        currency: "USD".to_string(),
-    };
-    assert_eq!(neg_margin.margin_level(), None);
+    assert_eq!(acct.equity - acct.balance, 500.0);
+    assert_eq!(acct.margin_free, 10000.0);
 }
 
 #[test]
 fn test_protocol_version() {
-    assert_eq!(PROTOCOL_VERSION, 8);
+    assert_eq!(PROTOCOL_VERSION, 9);
 }
 
 #[test]

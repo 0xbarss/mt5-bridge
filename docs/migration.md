@@ -12,11 +12,21 @@ This document details protocol evolution across versions and provides migration 
 | **v5** | `5` | Added push event streaming (`OnTick`, `OnTradeTransaction`, `OnBookEvent`). Added wire ID tokenization in order comments (`w:<token>`). |
 | **v6** | `6` | Expanded `PacketHdr` from 12 bytes to 16 bytes with `request_id`. Added `event_seq` to `Mt5TickEvent` (88 B), `Mt5TradeEvent` (176 B), `Mt5BookEvent` (72 B). |
 | **v7** | `7` | Expanded `Mt5SymInfo` from 60 bytes to 76 bytes (added `bid` and `ask`). Added closed bar streaming (`CMD_SUBSCRIBE_BARS`, `CMD_UNSUBSCRIBE_BARS`, `Mt5BarEvent` 96 bytes). |
-| **v8** | `8` *(Current)* | Python event streaming exports (`RegisterEventCallback`, `PollEvent`, `EventsDroppedTotal`, `GetOrphanCount`). |
+| **v8** | `8` | Python event streaming exports (`RegisterEventCallback`, `PollEvent`, `EventsDroppedTotal`, `GetOrphanCount`). |
+| **v9** | `9` *(Current)* | Widened `CMD_ACCOUNT` response to all 28 official account fields (151-byte fixed prefix + four length-prefixed strings). |
 
 ---
 
-## 2. Migrating to Protocol v8 (Crate 0.5.0+)
+## 2. Migrating to Protocol v9
+
+### Wire Protocol Updates
+- **`CMD_ACCOUNT` response widened:** starts with a 151-byte fixed numeric prefix covering account login, trade mode, leverage, limits, margin settings, balances, equity, credit, profit, margin values, assets, liabilities, and blocked commission. Four length-prefixed UTF-8 strings (`name`, `server`, `currency`, `company`) follow. Minimum payload size is 167 bytes; the previous v8 payload was 72 bytes.
+- **Rust `AccountInfo`:** exposes the corresponding official fields. The previous `free_margin` field is now `margin_free` (matching MT5 `ACCOUNT_MARGIN_FREE`); the derived `profit()` and `margin_level()` helper methods are replaced by broker-reported `profit` and `margin_level` fields.
+- **Python `PyAccountInfo`:** exposes all account fields as attributes. `profit()` and `margin_level()` methods are replaced by broker-reported `profit` and `margin_level` float fields. `free_margin` remains available as a property alias for `margin_free`. The first six constructor arguments keep their positional order; the remaining fields are keyword-only optional arguments.
+
+---
+
+## 3. Migrating to Protocol v8 (Crate 0.5.0+)
 
 ### Wire Protocol Updates
 1. **`PacketHdr` is 16 bytes:**

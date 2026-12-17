@@ -190,9 +190,10 @@ impl TradingBackend for TestBroker {
             balance: 10000.0,
             equity: 10000.0,
             margin: 0.0,
-            free_margin: 10000.0,
+            margin_free: 10000.0,
             leverage: 100.0,
             currency: "USD".to_string(),
+            ..Default::default()
         })
     }
 
@@ -754,9 +755,10 @@ impl TradingBackend for SlowBackend {
             balance: 10000.0,
             equity: 10000.0,
             margin: 0.0,
-            free_margin: 10000.0,
+            margin_free: 10000.0,
             leverage: 100.0,
             currency: "USD".to_string(),
+            ..Default::default()
         })
     }
 
@@ -1168,9 +1170,10 @@ impl TradingBackend for DisconnectingBroker {
             balance: 10000.0,
             equity: 10000.0,
             margin: 0.0,
-            free_margin: 10000.0,
+            margin_free: 10000.0,
             leverage: 100.0,
             currency: "USD".to_string(),
+            ..Default::default()
         })
     }
 

@@ -709,9 +709,8 @@ impl DryRunBackend {
             balance: g.balance,
             equity: g.equity,
             margin: 0.0,
-            free_margin: g.balance,
-            leverage: 0.0,
-            currency: String::new(),
+            margin_free: g.balance,
+            ..Default::default()
         }
     }
 
@@ -1337,9 +1336,8 @@ impl TradingBackend for ReplayBackend {
             balance: g.balance,
             equity: g.equity,
             margin: 0.0,
-            free_margin: g.balance,
-            leverage: 0.0,
-            currency: String::new(),
+            margin_free: g.balance,
+            ..Default::default()
         })
     }
 }

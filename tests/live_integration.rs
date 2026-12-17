@@ -86,7 +86,7 @@ fn test_live_account_info() {
     assert!(acct.balance > 0.0, "Balance should be positive");
     assert!(acct.equity > 0.0, "Equity should be positive");
     assert!(
-        acct.free_margin >= 0.0,
+        acct.margin_free >= 0.0,
         "Free margin should be non-negative"
     );
 }

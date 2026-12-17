@@ -57,6 +57,18 @@ impl AsyncMt5Client {
         })
     }
 
+    /// Query the number of historical orders in `[from, to]` (UTC seconds).
+    ///
+    /// Wraps [`Mt5Client::history_orders_total`] in a blocking task.
+    pub async fn history_orders_total(&self, from: i64, to: i64) -> Result<u32> {
+        let inner = Arc::clone(&self.inner);
+        self.pool
+            .run(Duration::from_secs(10), "history_orders_total", move || {
+                inner.history_orders_total(from, to)
+            })
+            .await
+    }
+
     /// Query current account balance, equity, and margin information.
     ///
     /// Wraps [`Mt5Client::account_info`] in a blocking task.

@@ -56,9 +56,9 @@ The `status` field is command-specific:
 | `< 0` | Error; see the error-code table below. |
 | `0` | Success with an empty payload (for example, no rates or no data). |
 | `1` | Success with a payload (`SendOk` / `SendOkData`). |
-| `> 1` | `CMD_RATES` only: number of `Mt5Rate` records in the payload (bar count). |
+| `> 1` | `CMD_RATES` bar count, or count for count-response commands (`CMD_SYMBOLS_TOTAL`, `CMD_HISTORY_ORDERS_TOTAL`). |
 
-> **Note:** For `CMD_RATES`, any non-negative `status` is the number of returned bars, so `0` means “no bars” and `1` means “one bar”. For every other command, `1` is the generic success value and `0` means success with no data.
+> **Note:** For `CMD_RATES`, any non-negative `status` is the number of returned bars, so `0` means “no bars” and `1` means “one bar”. For count-response commands (`CMD_SYMBOLS_TOTAL`, `CMD_HISTORY_ORDERS_TOTAL`), any non-negative `status` is the returned count, so `0` means no matching items. For every other command, `1` is the generic success value and `0` means success with no data.
 
 Error codes (`status < 0`):
 
@@ -110,6 +110,7 @@ Error codes (`status < 0`):
 | `30` | `CMD_RATES_FROM_POS` | Req → Resp | Index-based historical OHLCV query: symbol, timeframe, `start_pos` bar index (`0` = current), `count` bars. |
 | `31` | `CMD_TICKS_FROM` | Req → Resp | Historical tick query: symbol, `date_from` (UTC seconds), `count` ticks, `flags` (`COPY_TICKS_INFO=1`, `COPY_TICKS_TRADE=2`, `COPY_TICKS_ALL=3`). |
 | `32` | `CMD_TICKS_RANGE` | Req → Resp | Historical tick range query: symbol, `date_from` (UTC seconds), `date_to` (UTC seconds), `flags`; returns status `-2` when over single-frame cap (client bisects). |
+| `33` | `CMD_HISTORY_ORDERS_TOTAL` | Req → Resp | Historical order count in a UTC range: `from` (`int64`), `to` (`int64`); response status is the number of historical orders and has no payload. |
 
 ---
 

@@ -739,6 +739,34 @@ void HandleDealsGet(long h, const uchar &payload[], uint len) {
     SendResponse(h, total_matching, data, (uint)ArraySize(data));
 }
 
+// Historical orders count in [from, to] (UTC seconds).
+// Request layout (must match Rust client in src/client/client_impl/direct.rs):
+//     i64 from_utc, i64 to_utc
+// Response: status = HistoryOrdersTotal() count, no payload.
+void HandleHistoryOrdersTotal(long h, const uchar &payload[], uint len) {
+    int off = 0;
+    long from_utc = 0, to_utc = 0;
+    if (!SafeUnpackI64(payload, off, len, from_utc) ||
+        !SafeUnpackI64(payload, off, len, to_utc) ||
+        to_utc < from_utc) {
+        SendError(h);
+        return;
+    }
+
+    long from_offset = GetServerUtcOffset((datetime)from_utc);
+    long to_offset   = GetServerUtcOffset((datetime)to_utc);
+
+    if (!HistorySelect((datetime)(from_utc + from_offset), (datetime)(to_utc + to_offset))) {
+        Print("MT5Bridge: HistorySelect failed for orders total query, error=", GetLastError());
+        SendError(h);
+        return;
+    }
+
+    int total = HistoryOrdersTotal();
+    uchar empty[1];
+    SendResponse(h, total, empty, 0);
+}
+
 // ── Subscription management (protocol v5+) ──────────────────────────────────
 
 void HandlePing(long h) {
@@ -1005,6 +1033,7 @@ bool DispatchRequest(long h) {
         case CMD_POSITIONS_GET:     HandlePositionsGet(h, payload, pay_len);     break;
         case CMD_ORDERS_GET:        HandleOrdersGet(h, payload, pay_len);        break;
         case CMD_DEALS_GET:         HandleDealsGet(h, payload, pay_len);         break;
+        case CMD_HISTORY_ORDERS_TOTAL: HandleHistoryOrdersTotal(h, payload, pay_len); break;
         case CMD_SUBSCRIBE_TICKS:   HandleSubscribeTicks(h, payload, pay_len);   break;
         case CMD_UNSUBSCRIBE_TICKS: HandleUnsubscribeTicks(h, payload, pay_len); break;
         case CMD_SUBSCRIBE_TRADE:   HandleSubscribeTrade(h);                     break;

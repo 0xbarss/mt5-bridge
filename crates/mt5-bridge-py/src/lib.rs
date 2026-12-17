@@ -2483,6 +2483,12 @@ impl Client {
         Ok(list.len())
     }
 
+    /// Return the number of historical orders in `[from, to]` (UTC seconds).
+    fn history_orders_total(&self, py: Python<'_>, from: i64, to: i64) -> PyResult<u32> {
+        py.detach(|| self.inner.history_orders_total(from, to))
+            .map_err(to_py_err)
+    }
+
     fn symbols_total(&self, py: Python<'_>) -> PyResult<u32> {
         py.detach(|| self.inner.symbols_total()).map_err(to_py_err)
     }
@@ -3305,6 +3311,13 @@ impl AsyncClient {
         let inner = Arc::clone(&self.inner);
         let list = self.run_blocking(move || inner.deals(from, to)).await?;
         Ok(list.len())
+    }
+
+    /// Return the number of historical orders in `[from, to]` (UTC seconds).
+    async fn history_orders_total(&self, from: i64, to: i64) -> PyResult<u32> {
+        let inner = Arc::clone(&self.inner);
+        self.run_blocking(move || inner.history_orders_total(from, to))
+            .await
     }
 
     /// Query the total number of symbols in MT5 Market Watch.

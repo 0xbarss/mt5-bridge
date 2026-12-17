@@ -823,6 +823,25 @@ impl DirectClient {
         )
     }
 
+    pub(crate) fn history_orders_total(&self, from: i64, to: i64) -> Result<u32> {
+        let mut writer = PayloadWriter::new();
+        writer.push_i64(from);
+        writer.push_i64(to);
+
+        let timeout = self.conn.config().query_timeout;
+        match self.request(
+            ProtocolCmd::HistoryOrdersTotal,
+            writer.into_bytes(),
+            timeout,
+        ) {
+            RequestOutcome::Responded { status, .. } if status >= 0 => Ok(status as u32),
+            RequestOutcome::Responded { status, .. } => {
+                Err(Mt5Error::HistoryOrdersTotalFailed(status))
+            }
+            _ => Err(Mt5Error::HistoryOrdersTotalFailed(-1)),
+        }
+    }
+
     pub(crate) fn symbols_total(&self) -> Result<u32> {
         let timeout = self.conn.config().query_timeout;
         match self.request(ProtocolCmd::SymbolsTotal, Vec::new(), timeout) {
@@ -1417,6 +1436,26 @@ mod tests {
                             .await
                             .unwrap();
                         }
+                        x if x == ProtocolCmd::HistoryOrdersTotal as u16 => {
+                            let from = reader.read_i64().unwrap();
+                            let to = reader.read_i64().unwrap();
+                            let status = if from < 0 {
+                                -5
+                            } else {
+                                assert_eq!((from, to), (1_699_999_000, 1_700_001_000));
+                                3
+                            };
+                            write_frame(
+                                &mut server_stream,
+                                PacketKind::Response,
+                                cmd_id,
+                                status,
+                                req_id,
+                                &[],
+                            )
+                            .await
+                            .unwrap();
+                        }
                         x if x == ProtocolCmd::SymbolsTotal as u16 => {
                             write_frame(
                                 &mut server_stream,
@@ -1638,6 +1677,16 @@ mod tests {
         assert_eq!(pending[0].price_stoplimit, 1.2495);
         assert_eq!(pending[0].external_id, "EXT-999");
         assert_eq!(client.deals(1_699_999_000, 1_700_001_000).unwrap().len(), 1);
+        assert_eq!(
+            client
+                .history_orders_total(1_699_999_000, 1_700_001_000)
+                .unwrap(),
+            3
+        );
+        assert!(matches!(
+            client.history_orders_total(-5, -1),
+            Err(Mt5Error::HistoryOrdersTotalFailed(-5))
+        ));
         assert_eq!(client.symbols_total().unwrap(), 2);
         assert_eq!(client.symbols_page(0, 10).unwrap()[0].name, "EURUSD");
         client.symbol_select("EURUSD", true).unwrap();

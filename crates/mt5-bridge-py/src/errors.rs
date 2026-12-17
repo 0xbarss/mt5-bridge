@@ -154,7 +154,8 @@ fn error_code(err: &RustMt5Error) -> i32 {
         | RustMt5Error::TerminalInfoFailed(status)
         | RustMt5Error::PositionsFailed(status)
         | RustMt5Error::OrdersFailed(status)
-        | RustMt5Error::DealsFailed(status) => *status,
+        | RustMt5Error::DealsFailed(status)
+        | RustMt5Error::HistoryOrdersTotalFailed(status) => *status,
         _ => -1,
     }
 }
@@ -264,7 +265,8 @@ pub(crate) fn to_py_err(err: RustMt5Error) -> PyErr {
         | RustMt5Error::TerminalInfoFailed(status)
         | RustMt5Error::PositionsFailed(status)
         | RustMt5Error::OrdersFailed(status)
-        | RustMt5Error::DealsFailed(status) => make_err::<Mt5Error>(msg, |py, e| {
+        | RustMt5Error::DealsFailed(status)
+        | RustMt5Error::HistoryOrdersTotalFailed(status) => make_err::<Mt5Error>(msg, |py, e| {
             set_attr(py, e, "status", status);
         }),
         RustMt5Error::SymbolInfoFailed(symbol)

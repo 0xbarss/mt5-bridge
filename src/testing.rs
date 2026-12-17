@@ -48,6 +48,7 @@ struct ServerState {
     positions: Vec<Mt5Position>,
     pending_orders: Vec<Mt5Order>,
     deals: Vec<Mt5Deal>,
+    history_order_times: Vec<i64>,
     ea_cache: HashMap<String, Mt5TradeResult>,
     disconnected_once: bool,
 }
@@ -59,6 +60,7 @@ impl ServerState {
             positions: Vec::new(),
             pending_orders: Vec::new(),
             deals: Vec::new(),
+            history_order_times: Vec::new(),
             ea_cache: HashMap::new(),
             disconnected_once: false,
         }
@@ -892,6 +894,29 @@ impl FakeEaServer {
                             .await;
                             false
                         }
+                        x if x == ProtocolCmd::HistoryOrdersTotal as u16 => {
+                            let from = reader.read_i64().unwrap_or(i64::MIN);
+                            let to = reader.read_i64().unwrap_or(i64::MAX);
+                            let status = if from > to {
+                                -1
+                            } else {
+                                state
+                                    .history_order_times
+                                    .iter()
+                                    .filter(|&&t| t >= from && t <= to)
+                                    .count() as i32
+                            };
+                            let _ = write_frame(
+                                &mut server_stream,
+                                PacketKind::Response,
+                                cmd_id,
+                                status,
+                                req_id,
+                                &[],
+                            )
+                            .await;
+                            false
+                        }
                         x if x == ProtocolCmd::SymbolsTotal as u16 => {
                             let _ = write_frame(
                                 &mut server_stream,
@@ -1188,6 +1213,7 @@ fn record_pending_order(
     write_fixed_cstr(&mut ord.symbol, sym);
     write_fixed_cstr(&mut ord.comment, comment);
     state.pending_orders.push(ord);
+    state.history_order_times.push(time_setup);
     Mt5TradeResult {
         retcode: 10008,
         order: order_ticket,
@@ -1244,6 +1270,7 @@ fn record_execution(
     write_fixed_cstr(&mut deal.symbol, sym);
     write_fixed_cstr(&mut deal.comment, comment);
     state.deals.push(deal);
+    state.history_order_times.push(1_700_000_200);
 
     Mt5TradeResult {
         retcode: 10009,
@@ -1379,6 +1406,42 @@ mod tests {
 
         assert!(matches!(
             client.copy_ticks_range("EURUSD", date_to, date_from, crate::CopyTicksFlags::All),
+            Err(crate::Mt5Error::InvalidTimeRange { .. })
+        ));
+    }
+
+    #[test]
+    fn fake_ea_server_history_orders_total_filters_range() {
+        let client = FakeEaServer::connect(FakeEaConfig::default()).unwrap();
+        assert_eq!(client.history_orders_total(0, 2_000_000_000).unwrap(), 0);
+
+        let res = client
+            .order_send(&OrderRequest::buy("EURUSD", 0.1).stop_loss(1.0800).magic(42))
+            .unwrap();
+        assert_eq!(res.retcode, 10009);
+        let pending = client
+            .order_send(
+                &OrderRequest::pending("EURUSD", crate::OrderType::BuyLimit, 0.1, 1.0800)
+                    .stop_loss(1.0700)
+                    .magic(42),
+            )
+            .unwrap();
+        assert_eq!(pending.retcode, 10008);
+        assert_eq!(client.history_orders_total(0, 2_000_000_000).unwrap(), 2);
+        assert_eq!(
+            client
+                .history_orders_total(1_700_000_200, 1_700_000_200)
+                .unwrap(),
+            2
+        );
+        assert_eq!(
+            client
+                .history_orders_total(1_700_000_201, 2_000_000_000)
+                .unwrap(),
+            0
+        );
+        assert!(matches!(
+            client.history_orders_total(2_000_000_000, 1_700_000_000),
             Err(crate::Mt5Error::InvalidTimeRange { .. })
         ));
     }

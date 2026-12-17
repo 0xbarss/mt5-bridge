@@ -128,6 +128,7 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 | `client.positions()` | `list[PyPosition]` | Open positions |
 | `client.pending_orders()` | `list[PyWorkingOrder]` | Working pending orders |
 | `client.deals(from, to)` | `list[PyDeal]` | Deal history in time range |
+| `client.history_orders_total(from_, to)` | `int` | Number of historical orders in a UTC time range |
 | `client.calendar_events(from, to)` | `list[PyCalendarEvent]` | Economic calendar events |
 | `client.calendar_countries()` | `list[str]` | Calendar countries |
 
@@ -200,6 +201,7 @@ MT5 order comments are limited to 31 bytes. Comments longer than the limit are t
 | `await client.copy_rates_np(symbol, timeframe, from, to)` | `Any` | Raw rates as a 60-byte NumPy structured array or dict of typed `array.array` columns |
 | `await client.copy_rates_chunked_np(symbol, timeframe, start, end, chunk_bars=2000)` | `Any` | Chunked raw rates in the same NumPy/columnar format |
 | `await client.copy_rates_chunked_detailed(symbol, timeframe, start, end, chunk_bars=2000)` | `HistoryResult` | Chunked raw rates with completeness state, `.to_numpy()`, and `.to_columns()` |
+| `await client.history_orders_total(from_, to)` | `int` | Number of historical orders in a UTC time range |
 | `await client.order_send(...)` | `PyTradeResult` | Place order (same params as sync) |
 | `await client.order_close(ticket)` | `PyTradeResult` | Close position |
 | `await client.order_modify(ticket, sl_mode, sl, tp_mode, tp)` | `PyTradeResult` | Modify SL/TP |
@@ -322,7 +324,7 @@ Live-terminal integration suites (run against a running MT5 terminal under Windo
 | Data classes | Constructors, methods (spread, mid, profit, margin_level, typical_price, range, is_bullish, is_success, description, as_namedtuple), __repr__ |
 | Sync Client — connection | connect_with_secret, shutdown, re-connect |
 | Sync Client — market data | ping, stats, account_info, symbols_total, symbols_page, symbol_info, symbol_tick, copy_bars, copy_bars_np, copy_rates_np, copy_rates_chunked_np (NumPy and columnar fallback) |
-| Sync Client — account & history | positions, pending_orders, deals, calendar_events, calendar_countries |
+| Sync Client — account & history | positions, pending_orders, deals, history_orders_total, calendar_events, calendar_countries |
 | Sync Client — subscriptions | symbol_select, subscribe/unsubscribe ticks/trade/book/bars |
 | Sync Client — trading | order_send with valid SL/TP (retcode 10009), order_send without SL (rejected), order_close, order_modify |
 | Async Client | ping, stats, account_info, symbol_info, symbol_tick, copy_bars, copy_bars_np, copy_rates_np, copy_rates_chunked_np, order_send without SL rejected, shutdown |

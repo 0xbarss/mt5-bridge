@@ -95,6 +95,9 @@ pub enum Mt5Error {
     #[error("Deal history query failed (status {0})")]
     DealsFailed(i32),
 
+    #[error("Historical orders total query failed (status {0})")]
+    HistoryOrdersTotalFailed(i32),
+
     #[error("client_order_id '{client_order_id}' conflicts with an existing order: {reason}")]
     ClientOrderIdConflict {
         client_order_id: String,

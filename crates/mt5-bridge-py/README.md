@@ -82,7 +82,7 @@ MetaQuotes provides an official Python integration (`MetaTrader5`), but:
 |--------|------------|
 | **Connection** | Sync `Client`, async `AsyncClient`, multi-terminal `Mt5Manager`; secret-token or login/password/server auth |
 | **Market Data** | `account_info`, `symbol_info`, `symbol_tick`, `copy_bars`, `copy_bars_np`, `copy_rates_np`, `ping`, `stats`, symbol page/total |
-| **History & Calendar** | `positions`, `pending_orders`, `deals`, `calendar_events`, `calendar_countries` |
+| **History & Calendar** | `positions`, `pending_orders`, `deals`, `history_orders_total`, `calendar_events`, `calendar_countries` |
 | **Trading** | `order_send` (market/pending), `order_close`, `order_close_with_magic`, `order_modify`, `order_modify_with_magic` |
 | **Subscriptions** | `subscribe_ticks`, `subscribe_trade`, `subscribe_book`, `subscribe_bars` and unsubscribe counterparts |
 | **Event Streaming** | `register_event_callback`, `poll_event`, `events_dropped_total`, `get_orphan_count`, `async for event in client.events()` |
@@ -232,6 +232,7 @@ NumPy structured arrays are optional: `copy_bars_np` returns packed 48-byte bar 
 positions = client.positions()          # list[PyPosition]
 orders = client.pending_orders()        # list[PyWorkingOrder]
 deals = client.deals(from_ts, to_ts)    # list[PyDeal]
+history_orders_total = client.history_orders_total(from_ts, to_ts)  # int
 events = client.calendar_events(from_ts, to_ts)  # list[PyCalendarEvent]
 countries = client.calendar_countries() # list[str]
 ```
@@ -478,6 +479,7 @@ All data classes are constructible directly and also returned by the client.
 | `client.positions()` | list[PyPosition] | Open positions |
 | `client.pending_orders()` | list[PyWorkingOrder] | Working pending orders |
 | `client.deals(from, to)` | list[PyDeal] | Deal history in time range |
+| `client.history_orders_total(from_, to)` | int | Number of historical orders in a UTC time range |
 | `client.calendar_events(from, to)` | list[PyCalendarEvent] | Economic calendar events |
 | `client.calendar_countries()` | list[str] | Calendar countries |
 | `client.symbol_select(symbol, enable)` | None | Select/deselect symbol in Market Watch |
@@ -519,6 +521,7 @@ All data classes are constructible directly and also returned by the client.
 | `await client.copy_rates_chunked_detailed(symbol, timeframe, start, end, chunk_bars=2000)` | HistoryResult | Chunked rates with `.to_numpy()` / `.to_columns()` |
 | `await client.ping()` | `PyPingResult` | Server time, RTT |
 | `await client.stats()` | `PyBridgeStats` | Bridge stats |
+| `await client.history_orders_total(from_, to)` | int | Number of historical orders in a UTC time range |
 | `await client.order_send(...)` | `PyTradeResult` | Place order (same params as sync) |
 | `await client.order_close(ticket)` | `PyTradeResult` | Close position |
 | `await client.shutdown()` | None | Disconnect |

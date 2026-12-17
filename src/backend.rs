@@ -83,6 +83,11 @@ pub trait TradingBackend {
         Err(Mt5Error::UnsupportedFeature("DealsGet"))
     }
 
+    /// Number of historical orders in `[from, to]` (UTC seconds).
+    fn history_orders_total(&self, _from: i64, _to: i64) -> Result<u32> {
+        Err(Mt5Error::UnsupportedFeature("HistoryOrdersTotal"))
+    }
+
     /// Account balance, equity, and margin information.
     fn account_info(&self) -> Result<AccountInfo> {
         Err(Mt5Error::UnsupportedFeature("AccountInfo"))
@@ -251,6 +256,10 @@ impl TradingBackend for Mt5Client {
         symbol: Option<&str>,
     ) -> Result<Vec<Deal>> {
         Mt5Client::deals_filtered(self, from, to, magic, symbol)
+    }
+
+    fn history_orders_total(&self, from: i64, to: i64) -> Result<u32> {
+        Mt5Client::history_orders_total(self, from, to)
     }
 
     fn account_info(&self) -> Result<AccountInfo> {
@@ -437,6 +446,9 @@ impl<T: TradingBackend + ?Sized> TradingBackend for Arc<T> {
     ) -> Result<Vec<Deal>> {
         (**self).deals_filtered(from, to, magic, symbol)
     }
+    fn history_orders_total(&self, from: i64, to: i64) -> Result<u32> {
+        (**self).history_orders_total(from, to)
+    }
     fn account_info(&self) -> Result<AccountInfo> {
         (**self).account_info()
     }
@@ -568,6 +580,9 @@ impl<T: TradingBackend + ?Sized> TradingBackend for &T {
         symbol: Option<&str>,
     ) -> Result<Vec<Deal>> {
         (**self).deals_filtered(from, to, magic, symbol)
+    }
+    fn history_orders_total(&self, from: i64, to: i64) -> Result<u32> {
+        (**self).history_orders_total(from, to)
     }
     fn account_info(&self) -> Result<AccountInfo> {
         (**self).account_info()

@@ -73,6 +73,7 @@ Comprehensive reference for public structs, enums, methods, and functions in `mt
 | `pending_orders_filtered` | `pub fn pending_orders_filtered(&self, magic: Option<u64>, symbol: Option<&str>) -> Result<Vec<WorkingOrder>>` | Queries working pending orders with optional filters. |
 | `deals` | `pub fn deals(&self, from: i64, to: i64) -> Result<Vec<Deal>>` | Queries completed trade execution history within UTC range `[from, to]`. |
 | `deals_filtered` | `pub fn deals_filtered(&self, from: i64, to: i64, magic: Option<u64>, symbol: Option<&str>) -> Result<Vec<Deal>>` | Deal history with optional magic and/or symbol filters. |
+| `history_orders_total` | `pub fn history_orders_total(&self, from: i64, to: i64) -> Result<u32>` | Number of historical orders within UTC range `[from, to]` (`CMD_HISTORY_ORDERS_TOTAL`). |
 | `events_dropped_total` | `pub fn events_dropped_total(&self) -> u64` | Total dropped push-streaming events across the bounded transport and client event queues. |
 
 ---

@@ -342,6 +342,15 @@ def test_fake_pipe_filters_counts_symbols_cache_and_partial_close():
     assert client.positions_total() == 2
     assert client.orders_total() == 0
     assert client.history_deals_total(0, 2_000_000_000) == 2
+    assert client.history_orders_total(0, 2_000_000_000) == 2
+    assert client.history_orders_total(1_700_000_200, 1_700_000_200) == 2
+    assert client.history_orders_total(1_700_000_201, 2_000_000_000) == 0
+    try:
+        client.history_orders_total(2_000_000_000, 1_700_000_000)
+        raise AssertionError("expected InvalidTimeRange error")
+    except mb.Mt5Error as err:
+        assert err.start == 2_000_000_000
+        assert err.end == 1_700_000_000
 
     assert len(client.positions(magic=101)) == 1
     assert len(client.positions(symbol="GBPUSD")) == 1
@@ -404,6 +413,8 @@ def test_fake_pipe_async_client_parity():
         assert await client.positions_total() == 1
         assert await client.orders_total() == 0
         assert await client.history_deals_total(0, 2_000_000_000) == 1
+        assert await client.history_orders_total(0, 2_000_000_000) == 1
+        assert await client.history_orders_total(1_700_000_201, 2_000_000_000) == 0
         assert len(await client.positions(magic=77, symbol="EURUSD")) == 1
         assert len(await client.pending_orders(magic=77)) == 0
         assert len(await client.deals(0, 2_000_000_000, magic=77)) == 1
@@ -510,6 +521,8 @@ def test_fake_pipe_pending_order_exposes_wide_fields():
         assert order.comment.startswith("cid:")
         assert order.external_id == ""
         assert len(client.pending_orders(symbol="GBPUSD")) == 0
+        assert client.history_orders_total(0, 2_000_000_000) == 1
+        assert client.history_orders_total(1_700_000_200, 1_700_000_200) == 1
     finally:
         client.shutdown()
 

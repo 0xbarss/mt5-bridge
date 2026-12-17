@@ -60,6 +60,7 @@ To automate terminal login and EA attachment on Windows or Wine, use the scripts
 | `mt5.orders_total()` | `client.orders_total()` | Returns `int`. |
 | `mt5.orders_get(symbol=..., group=..., ticket=...)` | `client.pending_orders(magic=None, symbol=None, group=None, ticket=None)` | Supports filtering by `magic`, `symbol`, `group`, or `ticket`. |
 | `mt5.history_deals_total(date_from, date_to)` | `client.history_deals_total(from_, to)` | Returns `int`. |
+| `mt5.history_orders_total(date_from, date_to)` | `client.history_orders_total(from_, to)` | Returns `int`. |
 | `mt5.history_deals_get(date_from, date_to, ...)` | `client.deals(from_, to, magic=None, symbol=None)` | Supports filtering by `magic` and `symbol`. |
 | *(close by opposite/partial)* | `client.close_position(ticket, volume=None, deviation=None, magic=None)` | `volume` enables partial close. |
 | *(modify SL/TP)* | `client.order_modify(ticket, sl_mode, sl, tp_mode, tp)` | Modes are `"keep"`, `"clear"`, or `"set"`. |

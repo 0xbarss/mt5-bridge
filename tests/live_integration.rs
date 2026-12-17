@@ -564,6 +564,40 @@ fn test_live_deal_history() {
 }
 
 #[test]
+fn test_live_history_orders_total() {
+    let (client, _guard) = require_client_or_skip!("test_live_history_orders_total");
+
+    let now = Utc::now().timestamp();
+    let from = now - (30 * 86400);
+    let total = client
+        .history_orders_total(from, now)
+        .expect("client.history_orders_total failed");
+    let deals = client.deals(from, now).expect("client.deals failed");
+    println!(
+        "Live history orders total: {}, deals: {}",
+        total,
+        deals.len()
+    );
+    if !deals.is_empty() {
+        assert!(
+            total > 0,
+            "History with deals should also contain at least one historical order"
+        );
+    }
+    let future = now + (86400);
+    assert_eq!(
+        client
+            .history_orders_total(future, future + 3600)
+            .expect("future history orders total failed"),
+        0
+    );
+    assert!(matches!(
+        client.history_orders_total(now, from),
+        Err(Mt5Error::InvalidTimeRange { .. })
+    ));
+}
+
+#[test]
 fn test_live_order_manager_reconciliation_with_deals() {
     use mt5_bridge::{LifecycleState, OrderManager};
 

@@ -68,6 +68,17 @@ impl Mt5Client {
         self.direct.deals_filtered(from, to, magic, symbol)
     }
 
+    /// Query the number of historical orders in `[from, to]` (UTC seconds).
+    pub fn history_orders_total(&self, from: i64, to: i64) -> Result<u32> {
+        if from > to {
+            return Err(Mt5Error::InvalidTimeRange {
+                start: from,
+                end: to,
+            });
+        }
+        self.direct.history_orders_total(from, to)
+    }
+
     /// Maximum number of symbols returned by a single [`symbols`](Self::symbols) call.
     pub const SYMBOLS_PAGE_SIZE: u32 = 1000;
 

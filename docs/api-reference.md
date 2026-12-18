@@ -72,7 +72,8 @@ Comprehensive reference for public structs, enums, methods, and functions in `mt
 | `pending_orders` | `pub fn pending_orders(&self) -> Result<Vec<WorkingOrder>>` | Queries all active working pending orders. |
 | `pending_orders_filtered` | `pub fn pending_orders_filtered(&self, magic: Option<u64>, symbol: Option<&str>) -> Result<Vec<WorkingOrder>>` | Queries working pending orders with optional filters. |
 | `deals` | `pub fn deals(&self, from: i64, to: i64) -> Result<Vec<Deal>>` | Queries completed trade execution history within UTC range `[from, to]`. |
-| `deals_filtered` | `pub fn deals_filtered(&self, from: i64, to: i64, magic: Option<u64>, symbol: Option<&str>) -> Result<Vec<Deal>>` | Deal history with optional magic and/or symbol filters. |
+| `deals_filtered` | `pub fn deals_filtered(&self, from: i64, to: i64, magic: Option<u64>, symbol: Option<&str>) -> Result<Vec<Deal>>` | Deal history with optional magic and/or symbol filters. Results above `DEALS_CAPACITY` (4096) are fetched automatically in pages. |
+| `history_deals_filtered` | `pub fn history_deals_filtered(&self, from: i64, to: i64, magic: Option<u64>, symbol: Option<&str>, ticket: Option<u64>, position: Option<u64>) -> Result<Vec<Deal>>` | Deal history filtered by magic, symbol, deal ticket, and/or position id (`CMD_DEALS_GET`). A ticket or position filter searches the complete available deal history and ignores the date range; results above `DEALS_CAPACITY` are paged automatically. |
 | `history_orders_total` | `pub fn history_orders_total(&self, from: i64, to: i64) -> Result<u32>` | Number of historical orders within UTC range `[from, to]` (`CMD_HISTORY_ORDERS_TOTAL`). |
 | `history_orders` | `pub fn history_orders(&self, from: i64, to: i64) -> Result<Vec<HistoryOrder>>` | Historical orders (filled, canceled, expired, or rejected) within UTC range `[from, to]`. |
 | `history_orders_filtered` | `pub fn history_orders_filtered(&self, from: i64, to: i64, ticket: Option<u64>, position: Option<u64>) -> Result<Vec<HistoryOrder>>` | Historical orders filtered by ticket and/or position id (`CMD_HISTORY_ORDERS_GET`). A ticket or position filter searches the complete available order history and ignores the date range. |
@@ -593,7 +594,7 @@ All client methods return `Result<T, Mt5Error>`.
 | `ServerAuthFailed` | Server authentication or pipe peer verification failed. |
 | `PositionsTruncated { returned, total }` | Positions snapshot truncated. |
 | `OrdersTruncated { returned, total }` | Working orders snapshot truncated. |
-| `DealHistoryTruncated { returned, capacity }` | Deal history snapshot truncated. |
+| `DealHistoryTruncated { returned, capacity }` | Retained for compatibility; deal history is paged automatically instead of returning this error. |
 | `HistoryOrdersFailed(status)` | Historical orders query failed. |
 | `HistoryOrdersTruncated { returned, capacity }` | Historical orders snapshot truncated. |
 | `InvalidRequest(message)` | Invalid request parameters. |

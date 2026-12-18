@@ -261,6 +261,13 @@ pub struct FakeEaServer;
 impl FakeEaServer {
     /// Spawn a fake EA server on a background thread and return a connected [`Mt5Client`].
     pub fn connect(config: FakeEaConfig) -> Result<Mt5Client> {
+        Self::connect_seeded(config, |_| {})
+    }
+
+    fn connect_seeded<F>(config: FakeEaConfig, seed: F) -> Result<Mt5Client>
+    where
+        F: FnOnce(&mut ServerState) + Send + 'static,
+    {
         let (client_stream, mut server_stream) = tokio::io::duplex(64 * 1024);
 
         std::thread::spawn(move || {
@@ -274,6 +281,7 @@ impl FakeEaServer {
 
             rt.block_on(async move {
                 let mut state = ServerState::new();
+                seed(&mut state);
                 while let Ok(frame) = read_frame(&mut server_stream).await {
                     let cmd_id = frame.header.id;
                     let req_id = frame.header.request_id;
@@ -871,23 +879,44 @@ impl FakeEaServer {
                             let to = reader.read_i64().unwrap_or(i64::MAX);
                             let magic = reader.read_u64().unwrap_or(0);
                             let sym = read_wire_str(&mut reader).unwrap_or_default();
-                            let filtered: Vec<Mt5Deal> = state
-                                .deals
-                                .iter()
-                                .copied()
-                                .filter(|d| {
-                                    d.time >= from
-                                        && d.time <= to
-                                        && (magic == 0 || d.magic == magic)
-                                        && matches_cstr_filter(&d.symbol, &sym)
-                                })
-                                .collect();
-                            let payload = push_list_bytes(&filtered);
+                            let ticket = reader.read_u64().unwrap_or(0);
+                            let position = reader.read_u64().unwrap_or(0);
+                            let offset = reader.read_i32().unwrap_or(0);
+                            let max_items = reader.read_i32().unwrap_or(0);
+                            let (status, payload) = if from > to || offset < 0 {
+                                (-1, Vec::new())
+                            } else {
+                                let by_filter = ticket > 0 || position > 0;
+                                let filtered: Vec<Mt5Deal> = state
+                                    .deals
+                                    .iter()
+                                    .copied()
+                                    .filter(|d| {
+                                        let deal_time = d.time;
+                                        let deal_ticket = d.ticket;
+                                        let position_id = d.position_id;
+                                        (by_filter || (deal_time >= from && deal_time <= to))
+                                            && (magic == 0 || d.magic == magic)
+                                            && matches_cstr_filter(&d.symbol, &sym)
+                                            && (ticket == 0 || deal_ticket == ticket)
+                                            && (position == 0 || position_id == position)
+                                    })
+                                    .collect();
+                                let total = i32::try_from(filtered.len()).unwrap_or(i32::MAX);
+                                let limit = if max_items <= 0 {
+                                    1000usize
+                                } else {
+                                    max_items as usize
+                                };
+                                let start = (offset as usize).min(filtered.len());
+                                let end = start.saturating_add(limit).min(filtered.len());
+                                (total, push_list_bytes(&filtered[start..end]))
+                            };
                             let _ = write_frame(
                                 &mut server_stream,
                                 PacketKind::Response,
                                 cmd_id,
-                                1,
+                                status,
                                 req_id,
                                 &payload,
                             )
@@ -1592,6 +1621,135 @@ mod tests {
             client.history_orders(2_000_000_000, 1_700_000_000),
             Err(crate::Mt5Error::InvalidTimeRange { .. })
         ));
+    }
+
+    #[test]
+    fn fake_ea_server_deals_get_filters_and_ignores_range_for_identity_filters() {
+        let client = FakeEaServer::connect(FakeEaConfig::default()).unwrap();
+        assert!(client.deals(0, 2_000_000_000).unwrap().is_empty());
+
+        let first = client
+            .order_send(
+                &OrderRequest::buy("EURUSD", 0.1)
+                    .stop_loss(1.0800)
+                    .magic(101),
+            )
+            .unwrap();
+        let second = client
+            .order_send(
+                &OrderRequest::buy("GBPUSD", 0.2)
+                    .stop_loss(1.2500)
+                    .magic(202),
+            )
+            .unwrap();
+        assert_eq!(first.retcode, 10009);
+        assert_eq!(second.retcode, 10009);
+
+        let all = client.deals(0, 2_000_000_000).unwrap();
+        assert_eq!(all.len(), 2);
+        assert_eq!(
+            client
+                .deals_filtered(0, 2_000_000_000, Some(202), None)
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            client
+                .deals_filtered(0, 2_000_000_000, None, Some("EURUSD"))
+                .unwrap()
+                .len(),
+            1
+        );
+        assert!(client
+            .deals_filtered(0, 1_700_000_199, None, None)
+            .unwrap()
+            .is_empty());
+
+        let by_ticket = client
+            .history_deals_filtered(0, 0, None, None, Some(first.deal), None)
+            .unwrap();
+        assert_eq!(by_ticket.len(), 1);
+        assert_eq!(by_ticket[0].ticket, first.deal);
+        assert_eq!(by_ticket[0].symbol, "EURUSD");
+        assert_eq!(by_ticket[0].magic, 101);
+
+        let by_position = client
+            .history_deals_filtered(0, 0, None, None, None, Some(second.order))
+            .unwrap();
+        assert_eq!(by_position.len(), 1);
+        assert_eq!(by_position[0].ticket, second.deal);
+        assert_eq!(by_position[0].position_id, second.order);
+        assert_eq!(by_position[0].symbol, "GBPUSD");
+
+        assert!(client
+            .history_deals_filtered(0, 0, None, None, Some(first.order), None)
+            .unwrap()
+            .is_empty());
+        assert_eq!(
+            client
+                .history_deals_filtered(0, 0, Some(101), Some("EURUSD"), None, Some(first.order))
+                .unwrap()
+                .len(),
+            1
+        );
+        assert!(matches!(
+            client.history_deals_filtered(2_000_000_000, 0, None, None, None, None),
+            Err(crate::Mt5Error::InvalidTimeRange { .. })
+        ));
+    }
+
+    #[test]
+    fn fake_ea_server_deals_get_pages_histories_above_capacity() {
+        let client = FakeEaServer::connect_seeded(FakeEaConfig::default(), |state| {
+            for i in 1..=4100u64 {
+                let mut deal = Mt5Deal {
+                    ticket: i,
+                    order: i + 10_000,
+                    position_id: i + 20_000,
+                    time: 1_700_000_000 + i as i64,
+                    deal_type: if i % 2 == 0 { 1 } else { 0 },
+                    entry: 0,
+                    magic: if i % 2 == 0 { 777 } else { 888 },
+                    volume: 0.1,
+                    price: 1.0850,
+                    ..Default::default()
+                };
+                write_fixed_cstr(
+                    &mut deal.symbol,
+                    if i % 2 == 0 { "EURUSD" } else { "GBPUSD" },
+                );
+                state.deals.push(deal);
+            }
+        })
+        .unwrap();
+
+        let all = client.deals(0, 2_000_000_000).unwrap();
+        assert_eq!(all.len(), 4100);
+        assert_eq!(all.first().unwrap().ticket, 1);
+        assert_eq!(all[4095].ticket, 4096);
+        assert_eq!(all[4096].ticket, 4097);
+        assert_eq!(all.last().unwrap().ticket, 4100);
+
+        let filtered = client
+            .deals_filtered(0, 2_000_000_000, Some(777), Some("EURUSD"))
+            .unwrap();
+        assert_eq!(filtered.len(), 2050);
+        assert!(filtered
+            .iter()
+            .all(|d| d.ticket % 2 == 0 && d.symbol == "EURUSD"));
+        assert_eq!(filtered.last().unwrap().ticket, 4100);
+
+        let by_ticket = client
+            .history_deals_filtered(0, 0, None, None, Some(4100), None)
+            .unwrap();
+        assert_eq!(by_ticket.len(), 1);
+        assert_eq!(by_ticket[0].ticket, 4100);
+        let by_position = client
+            .history_deals_filtered(0, 0, None, None, None, Some(20_001))
+            .unwrap();
+        assert_eq!(by_position.len(), 1);
+        assert_eq!(by_position[0].ticket, 1);
     }
 
     #[test]

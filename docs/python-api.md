@@ -129,7 +129,8 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 | :--- | :--- | :--- |
 | `client.positions()` | `list[PyPosition]` | Open positions |
 | `client.pending_orders()` | `list[PyWorkingOrder]` | Working pending orders |
-| `client.deals(from, to)` | `list[PyDeal]` | Deal history in time range |
+| `client.deals(from_, to, magic=None, symbol=None, group=None, ticket=None, position=None)` | `list[PyDeal]` | Completed trade deals in a time range, optionally filtered by magic, symbol, symbol group mask, deal ticket, or position id; a ticket or position filter searches all available history, and results are paged automatically |
+| `client.history_deals_total(from_, to)` | `int` | Number of completed trade deals in a UTC time range |
 | `client.history_orders(from_, to, group=None, ticket=None, position=None)` | `list[PyHistoryOrder]` | Historical orders (filled, canceled, expired, rejected), optionally filtered by group mask, ticket, or position id |
 | `client.history_orders_total(from_, to)` | `int` | Number of historical orders in a UTC time range |
 | `client.calendar_events(from, to)` | `list[PyCalendarEvent]` | Economic calendar events |
@@ -204,6 +205,8 @@ MT5 order comments are limited to 31 bytes. Comments longer than the limit are t
 | `await client.copy_rates_np(symbol, timeframe, from, to)` | `Any` | Raw rates as a 60-byte NumPy structured array or dict of typed `array.array` columns |
 | `await client.copy_rates_chunked_np(symbol, timeframe, start, end, chunk_bars=2000)` | `Any` | Chunked raw rates in the same NumPy/columnar format |
 | `await client.copy_rates_chunked_detailed(symbol, timeframe, start, end, chunk_bars=2000)` | `HistoryResult` | Chunked raw rates with completeness state, `.to_numpy()`, and `.to_columns()` |
+| `await client.deals(from_, to, magic=None, symbol=None, group=None, ticket=None, position=None)` | `list[PyDeal]` | Completed trade deals with optional magic, symbol, group, ticket, or position filters |
+| `await client.history_deals_total(from_, to)` | `int` | Number of completed trade deals in a UTC time range |
 | `await client.history_orders(from_, to, group=None, ticket=None, position=None)` | `list[PyHistoryOrder]` | Historical orders with optional group, ticket, or position filters |
 | `await client.history_orders_total(from_, to)` | `int` | Number of historical orders in a UTC time range |
 | `await client.order_send(...)` | `PyTradeResult` | Place order (same params as sync) |

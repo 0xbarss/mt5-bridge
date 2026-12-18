@@ -987,6 +987,9 @@ class _SyncClientApi:
         to: int,
         magic: int | None = None,
         symbol: str | None = None,
+        group: str | None = None,
+        ticket: int | None = None,
+        position: int | None = None,
     ) -> list[PyDeal]: ...
     def history_orders(
         self,
@@ -1196,6 +1199,9 @@ class _AsyncClientApi:
         to: int,
         magic: int | None = None,
         symbol: str | None = None,
+        group: str | None = None,
+        ticket: int | None = None,
+        position: int | None = None,
     ) -> list[PyDeal]: ...
     async def history_orders(
         self,

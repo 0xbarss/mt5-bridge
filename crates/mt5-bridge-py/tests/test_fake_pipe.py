@@ -358,6 +358,26 @@ def test_fake_pipe_filters_counts_symbols_cache_and_partial_close():
     assert len(client.positions(ticket=r1.order)) == 1
     assert len(client.deals(0, 2_000_000_000, magic=202)) == 1
     assert len(client.deals(0, 2_000_000_000, symbol="EURUSD")) == 1
+    assert client.deals(0, 2_000_000_000, symbol="EURUSD")[0].symbol == "EURUSD"
+    group_deals = client.deals(0, 2_000_000_000, group="*USD*,!*EUR*")
+    assert len(group_deals) == 1
+    assert group_deals[0].symbol == "GBPUSD"
+    by_ticket = client.deals(0, 0, ticket=r1.deal)
+    assert len(by_ticket) == 1
+    assert by_ticket[0].ticket == r1.deal
+    assert by_ticket[0].magic == 101
+    by_position = client.deals(0, 0, position=r2.order)
+    assert len(by_position) == 1
+    assert by_position[0].position_id == r2.order
+    assert by_position[0].symbol == "GBPUSD"
+    assert client.deals(0, 0, ticket=r1.order) == []
+    assert client.deals(1_700_000_201, 2_000_000_000) == []
+    try:
+        client.deals(2_000_000_000, 1_700_000_000)
+        raise AssertionError("expected InvalidTimeRange error")
+    except mb.Mt5Error as err:
+        assert err.start == 2_000_000_000
+        assert err.end == 1_700_000_000
 
     history_orders = client.history_orders(0, 2_000_000_000)
     assert len(history_orders) == 2
@@ -445,6 +465,21 @@ def test_fake_pipe_async_client_parity():
         assert len(await client.positions(magic=77, symbol="EURUSD")) == 1
         assert len(await client.pending_orders(magic=77)) == 0
         assert len(await client.deals(0, 2_000_000_000, magic=77)) == 1
+        assert len(await client.deals(0, 2_000_000_000, symbol="EURUSD")) == 1
+        assert await client.deals(0, 2_000_000_000, group="*USD*,!*EUR*") == []
+        assert len(await client.deals(0, 2_000_000_000, group="*USD*")) == 1
+        by_ticket = await client.deals(0, 0, ticket=res.deal)
+        assert len(by_ticket) == 1
+        assert by_ticket[0].ticket == res.deal
+        by_position = await client.deals(0, 0, position=res.order)
+        assert len(by_position) == 1
+        assert by_position[0].position_id == res.order
+        try:
+            await client.deals(2_000_000_000, 1_700_000_000)
+            raise AssertionError("expected InvalidTimeRange error")
+        except mb.Mt5Error as err:
+            assert err.start == 2_000_000_000
+            assert err.end == 1_700_000_000
         history_orders = await client.history_orders(0, 2_000_000_000)
         assert len(history_orders) == 1
         assert isinstance(history_orders[0], mb.PyHistoryOrder)

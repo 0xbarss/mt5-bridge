@@ -33,7 +33,7 @@ impl Mt5Client {
         self.direct.pending_orders_filtered(magic, symbol)
     }
 
-    /// Maximum number of deals fetched by a single [`deals_filtered`](Self::deals_filtered) call.
+    /// Maximum number of deals fetched per page by deal history queries.
     pub const DEALS_CAPACITY: usize = 4096;
 
     /// Query all completed trade deals (MT5 trade history) within `from <= time <= to`, in UTC seconds.
@@ -49,9 +49,8 @@ impl Mt5Client {
     /// independently of whether a synchronous [`TradeResult`] ever reached the caller, and it
     /// still shows fills whose position has since been closed.
     ///
-    /// If the result would exceed [`DEALS_CAPACITY`](Self::DEALS_CAPACITY) an error is returned
-    /// instead of a silently truncated list: an incomplete history could make an executed
-    /// order look absent. Narrow the time window or filters and retry.
+    /// Results larger than [`DEALS_CAPACITY`](Self::DEALS_CAPACITY) are fetched
+    /// automatically in pages, so the complete matching history is returned.
     pub fn deals_filtered(
         &self,
         from: i64,
@@ -59,13 +58,35 @@ impl Mt5Client {
         magic: Option<u64>,
         symbol: Option<&str>,
     ) -> Result<Vec<Deal>> {
+        self.history_deals_filtered(from, to, magic, symbol, None, None)
+    }
+
+    /// Query completed trade deals (MT5 trade history), optionally filtered by magic number,
+    /// symbol, deal ticket, and/or position identifier.
+    ///
+    /// When `ticket` or `position` is supplied, the EA searches the complete available deal
+    /// history and ignores the `[from, to]` range, matching the official MT5 history query
+    /// semantics. Otherwise only deals with `from <= time <= to` are returned.
+    ///
+    /// Results larger than [`DEALS_CAPACITY`](Self::DEALS_CAPACITY) are fetched
+    /// automatically in pages, so the complete matching history is returned.
+    pub fn history_deals_filtered(
+        &self,
+        from: i64,
+        to: i64,
+        magic: Option<u64>,
+        symbol: Option<&str>,
+        ticket: Option<u64>,
+        position: Option<u64>,
+    ) -> Result<Vec<Deal>> {
         if from > to {
             return Err(Mt5Error::InvalidTimeRange {
                 start: from,
                 end: to,
             });
         }
-        self.direct.deals_filtered(from, to, magic, symbol)
+        self.direct
+            .history_deals_filtered(from, to, magic, symbol, ticket, position)
     }
 
     /// Query the number of historical orders in `[from, to]` (UTC seconds).

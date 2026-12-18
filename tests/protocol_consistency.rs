@@ -639,7 +639,7 @@ fn ea_terminal_info_layout_matches_rust_wire_order() {
 
 #[test]
 fn ea_deals_request_layout_matches_rust_wire_order() {
-    // Request order is from, to, magic, symbol, capacity.
+    // Request order is from, to, magic, symbol, ticket, position, offset, max_items.
     let ea = ea_source();
 
     let h = &ea[ea.find("void HandleDealsGet(").unwrap()..];
@@ -649,6 +649,9 @@ fn ea_deals_request_layout_matches_rust_wire_order() {
         "SafeUnpackI64(payload, off, len, to_utc)",
         "SafeUnpackU64(payload, off, len, magic_filter)",
         "SafeUnpackStr(payload, off, len, symbol_filter)",
+        "SafeUnpackU64(payload, off, len, ticket_filter)",
+        "SafeUnpackU64(payload, off, len, position_filter)",
+        "SafeUnpackI32(payload, off, len, item_offset)",
         "SafeUnpackI32(payload, off, len, max_items)",
     ]
     .iter()

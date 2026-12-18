@@ -231,7 +231,7 @@ NumPy structured arrays are optional: `copy_bars_np` returns packed 48-byte bar 
 ```python
 positions = client.positions()          # list[PyPosition]
 orders = client.pending_orders()        # list[PyWorkingOrder]
-deals = client.deals(from_ts, to_ts)    # list[PyDeal]
+deals = client.deals(from_ts, to_ts, group="*USD*")  # list[PyDeal]; paged automatically
 historical_orders = client.history_orders(from_ts, to_ts, group="*USD*")  # list[PyHistoryOrder]
 history_orders_total = client.history_orders_total(from_ts, to_ts)  # int
 events = client.calendar_events(from_ts, to_ts)  # list[PyCalendarEvent]
@@ -481,7 +481,8 @@ All data classes are constructible directly and also returned by the client.
 | `client.copy_rates_chunked_detailed(symbol, timeframe, start, end, chunk_bars=2000)` | HistoryResult | Chunked rates with `.to_numpy()` / `.to_columns()` |
 | `client.positions()` | list[PyPosition] | Open positions |
 | `client.pending_orders()` | list[PyWorkingOrder] | Working pending orders |
-| `client.deals(from, to)` | list[PyDeal] | Deal history in time range |
+| `client.deals(from_, to, magic=None, symbol=None, group=None, ticket=None, position=None)` | list[PyDeal] | Deal history with optional magic, symbol, group, ticket, or position filters; results are paged automatically |
+| `client.history_deals_total(from_, to)` | int | Number of completed deals in a UTC time range |
 | `client.history_orders(from_, to, group=None, ticket=None, position=None)` | list[PyHistoryOrder] | Historical orders with optional group, ticket, or position filters |
 | `client.history_orders_total(from_, to)` | int | Number of historical orders in a UTC time range |
 | `client.calendar_events(from, to)` | list[PyCalendarEvent] | Economic calendar events |
@@ -525,6 +526,8 @@ All data classes are constructible directly and also returned by the client.
 | `await client.copy_rates_chunked_detailed(symbol, timeframe, start, end, chunk_bars=2000)` | HistoryResult | Chunked rates with `.to_numpy()` / `.to_columns()` |
 | `await client.ping()` | `PyPingResult` | Server time, RTT |
 | `await client.stats()` | `PyBridgeStats` | Bridge stats |
+| `await client.deals(from_, to, magic=None, symbol=None, group=None, ticket=None, position=None)` | list[PyDeal] | Deal history with optional magic, symbol, group, ticket, or position filters; results are paged automatically |
+| `await client.history_deals_total(from_, to)` | int | Number of completed deals in a UTC time range |
 | `await client.history_orders(from_, to, group=None, ticket=None, position=None)` | list[PyHistoryOrder] | Historical orders with optional group, ticket, or position filters |
 | `await client.history_orders_total(from_, to)` | int | Number of historical orders in a UTC time range |
 | `await client.order_send(...)` | `PyTradeResult` | Place order (same params as sync) |

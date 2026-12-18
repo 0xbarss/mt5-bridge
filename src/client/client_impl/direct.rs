@@ -784,43 +784,59 @@ impl DirectClient {
         )
     }
 
-    pub(crate) fn deals_filtered(
+    pub(crate) fn history_deals_filtered(
         &self,
         from: i64,
         to: i64,
         magic: Option<u64>,
         symbol: Option<&str>,
+        ticket: Option<u64>,
+        position: Option<u64>,
     ) -> Result<Vec<Deal>> {
-        let mut writer = PayloadWriter::new();
-        writer.push_i64(from);
-        writer.push_i64(to);
-        writer.push_u64(magic.unwrap_or(0));
-        writer.push_str(symbol.unwrap_or(""));
-        writer.push_i32(QUERY_LIST_CAPACITY as i32);
-
         let timeout = self.conn.config().query_timeout;
-        let (status, payload) =
-            match self.request(ProtocolCmd::DealsGet, writer.into_bytes(), timeout) {
-                RequestOutcome::Responded { status, payload } if status >= 0 => (status, payload),
-                RequestOutcome::Responded { status, .. } => {
-                    return Err(Mt5Error::DealsFailed(status))
-                }
-                _ => return Err(Mt5Error::DealsFailed(-1)),
-            };
+        let mut deals = Vec::new();
+        let mut offset = 0usize;
 
-        if status as usize > QUERY_LIST_CAPACITY {
-            return Err(Mt5Error::DealHistoryTruncated {
-                returned: QUERY_LIST_CAPACITY,
-                capacity: QUERY_LIST_CAPACITY,
-            });
-        }
+        loop {
+            let mut writer = PayloadWriter::new();
+            writer.push_i64(from);
+            writer.push_i64(to);
+            writer.push_u64(magic.unwrap_or(0));
+            writer.push_str(symbol.unwrap_or(""));
+            writer.push_u64(ticket.unwrap_or(0));
+            writer.push_u64(position.unwrap_or(0));
+            writer.push_i32(i32::try_from(offset).map_err(|_| Mt5Error::DealsFailed(-1))?);
+            writer.push_i32(QUERY_LIST_CAPACITY as i32);
 
-        Ok(
-            Self::decode_structs::<Mt5Deal>(&payload, QUERY_LIST_CAPACITY)
+            let (status, payload) =
+                match self.request(ProtocolCmd::DealsGet, writer.into_bytes(), timeout) {
+                    RequestOutcome::Responded { status, payload } if status >= 0 => {
+                        (status, payload)
+                    }
+                    RequestOutcome::Responded { status, .. } => {
+                        return Err(Mt5Error::DealsFailed(status))
+                    }
+                    _ => return Err(Mt5Error::DealsFailed(-1)),
+                };
+
+            let total = status as usize;
+            let page: Vec<Deal> = Self::decode_structs::<Mt5Deal>(&payload, QUERY_LIST_CAPACITY)
                 .into_iter()
                 .map(Deal::from_raw)
-                .collect(),
-        )
+                .collect();
+
+            if page.is_empty() && deals.len() < total {
+                return Err(Mt5Error::DealsFailed(-1));
+            }
+
+            deals.extend(page);
+            if deals.len() >= total {
+                break;
+            }
+            offset = deals.len();
+        }
+
+        Ok(deals)
     }
 
     pub(crate) fn history_orders_total(&self, from: i64, to: i64) -> Result<u32> {
@@ -1455,6 +1471,36 @@ mod tests {
                             .unwrap();
                         }
                         x if x == ProtocolCmd::DealsGet as u16 => {
+                            let from = reader.read_i64().unwrap();
+                            let to = reader.read_i64().unwrap();
+                            let magic = reader.read_u64().unwrap();
+                            let symbol = read_wire_str(&mut reader);
+                            let ticket = reader.read_u64().unwrap();
+                            let position = reader.read_u64().unwrap();
+                            let offset = reader.read_i32().unwrap();
+                            let max_items = reader.read_i32().unwrap();
+                            assert_eq!(
+                                (
+                                    from,
+                                    to,
+                                    magic,
+                                    symbol.as_str(),
+                                    ticket,
+                                    position,
+                                    offset,
+                                    max_items
+                                ),
+                                (
+                                    1_699_999_000,
+                                    1_700_001_000,
+                                    0,
+                                    "",
+                                    0,
+                                    0,
+                                    0,
+                                    QUERY_LIST_CAPACITY as i32
+                                )
+                            );
                             let mut deal = Mt5Deal {
                                 ticket: 777,
                                 order: 888,

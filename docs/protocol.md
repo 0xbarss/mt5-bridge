@@ -56,9 +56,9 @@ The `status` field is command-specific:
 | `< 0` | Error; see the error-code table below. |
 | `0` | Success with an empty payload (for example, no rates or no data). |
 | `1` | Success with a payload (`SendOk` / `SendOkData`). |
-| `> 1` | `CMD_RATES` bar count, list-return record counts, or count-response command totals (`CMD_SYMBOLS_TOTAL`, `CMD_HISTORY_ORDERS_TOTAL`, `CMD_HISTORY_ORDERS_GET`). |
+| `> 1` | `CMD_RATES` bar count, list-return record counts, or count-response command totals (`CMD_SYMBOLS_TOTAL`, `CMD_HISTORY_ORDERS_TOTAL`, `CMD_HISTORY_ORDERS_GET`, `CMD_DEALS_GET`). |
 
-> **Note:** For `CMD_RATES`, any non-negative `status` is the number of returned bars, so `0` means “no bars” and `1` means “one bar”. For count-response commands (`CMD_SYMBOLS_TOTAL`, `CMD_HISTORY_ORDERS_TOTAL`), any non-negative `status` is the returned count, so `0` means no matching items. For list-return queries such as `CMD_HISTORY_ORDERS_GET`, `status` is the total number of matching records while the payload contains up to the requested item limit. For every other command, `1` is the generic success value and `0` means success with no data.
+> **Note:** For `CMD_RATES`, any non-negative `status` is the number of returned bars, so `0` means “no bars” and `1` means “one bar”. For count-response commands (`CMD_SYMBOLS_TOTAL`, `CMD_HISTORY_ORDERS_TOTAL`), any non-negative `status` is the returned count, so `0` means no matching items. For list-return queries such as `CMD_HISTORY_ORDERS_GET` and `CMD_DEALS_GET`, `status` is the total number of matching records while the payload contains up to the requested item limit (starting at the requested offset for `CMD_DEALS_GET`). For every other command, `1` is the generic success value and `0` means success with no data.
 
 Error codes (`status < 0`):
 
@@ -89,7 +89,7 @@ Error codes (`status < 0`):
 | `9` | `CMD_SYM_INFO` | Req → Resp | Query full contract specifications: 84-field `Mt5SymInfo` numeric prefix (569 bytes) + 12 length-prefixed UTF-8 strings (minimum 617 bytes). |
 | `10` | `CMD_POSITIONS_GET` | Req → Resp | Query all active open positions matching optional magic filter. |
 | `11` | `CMD_ORDERS_GET` | Req → Resp | Query all working pending orders matching optional magic filter. |
-| `12` | `CMD_DEALS_GET` | Req → Resp | Query completed trade deal history matching time window and filters. |
+| `12` | `CMD_DEALS_GET` | Req → Resp | Completed trade deal history: `from` (`int64`), `to` (`int64`), `magic_filter` (`uint64`, `0` = unset), `symbol_filter` (`string`), `ticket_filter` (`uint64`, `0` = unset), `position_filter` (`uint64`, `0` = unset), `offset` (`int32`), `max_items` (`int32`). A non-zero ticket or position filter searches all available deal history and ignores the date range. Response status is the total matching count and payload contains up to `max_items` 152-byte `Mt5Deal` records starting at `offset`; only BUY/SELL deals are returned. |
 | `13` | `CMD_SUBSCRIBE_TICKS` | Req → Resp | Subscribe to real-time pushed price quotes for symbol. |
 | `14` | `CMD_UNSUBSCRIBE_TICKS`| Req → Resp | Unsubscribe from price quotes for symbol. |
 | `15` | `CMD_SUBSCRIBE_TRADE` | Req → Resp | Subscribe to real-time broker trade transaction events (`OnTradeTransaction`). |

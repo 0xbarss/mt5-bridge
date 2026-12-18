@@ -15,7 +15,7 @@ use crate::client::Mt5Client;
 use crate::error::Result;
 use crate::gateway::executor::BlockingExecutor;
 use crate::types::{
-    AccountInfo, Bar, CopyTicksFlags, HistoryOrder, Rate, TerminalInfo, Tick, Timeframe,
+    AccountInfo, Bar, CopyTicksFlags, Deal, HistoryOrder, Rate, TerminalInfo, Tick, Timeframe,
 };
 use std::sync::Arc;
 use std::time::Duration;
@@ -57,6 +57,62 @@ impl AsyncMt5Client {
             inner: Arc::new(client),
             pool,
         })
+    }
+
+    /// Query all completed trade deals (MT5 trade history) within `from <= time <= to`
+    /// (UTC seconds).
+    ///
+    /// Wraps [`Mt5Client::deals`] in a blocking task.
+    pub async fn deals(&self, from: i64, to: i64) -> Result<Vec<Deal>> {
+        self.deals_filtered(from, to, None, None).await
+    }
+
+    /// Query completed trade deals (MT5 trade history) optionally filtered by magic number
+    /// and/or symbol.
+    ///
+    /// Wraps [`Mt5Client::deals_filtered`] in a blocking task.
+    pub async fn deals_filtered(
+        &self,
+        from: i64,
+        to: i64,
+        magic: Option<u64>,
+        symbol: Option<&str>,
+    ) -> Result<Vec<Deal>> {
+        self.history_deals_filtered(from, to, magic, symbol, None, None)
+            .await
+    }
+
+    /// Query completed trade deals optionally filtered by magic number, symbol, deal ticket,
+    /// and/or position identifier.
+    ///
+    /// Wraps [`Mt5Client::history_deals_filtered`] in a blocking task.
+    pub async fn history_deals_filtered(
+        &self,
+        from: i64,
+        to: i64,
+        magic: Option<u64>,
+        symbol: Option<&str>,
+        ticket: Option<u64>,
+        position: Option<u64>,
+    ) -> Result<Vec<Deal>> {
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.map(str::to_string);
+        self.pool
+            .run(
+                Duration::from_secs(120),
+                "history_deals_filtered",
+                move || {
+                    inner.history_deals_filtered(
+                        from,
+                        to,
+                        magic,
+                        symbol.as_deref(),
+                        ticket,
+                        position,
+                    )
+                },
+            )
+            .await
     }
 
     /// Query the number of historical orders in `[from, to]` (UTC seconds).

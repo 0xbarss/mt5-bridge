@@ -84,6 +84,28 @@ pub trait TradingBackend {
         Err(Mt5Error::UnsupportedFeature("DealsGet"))
     }
 
+    /// Completed trade deals optionally filtered by magic number, symbol, deal ticket, and/or
+    /// position identifier.
+    ///
+    /// When `ticket` or `position` is supplied, the complete available deal history is searched
+    /// and the date range is ignored. Backends that only implement [`deals_filtered`](Self::deals_filtered)
+    /// keep this default, which delegates unfiltered lookups and rejects ticket/position filters.
+    fn history_deals_filtered(
+        &self,
+        from: i64,
+        to: i64,
+        magic: Option<u64>,
+        symbol: Option<&str>,
+        ticket: Option<u64>,
+        position: Option<u64>,
+    ) -> Result<Vec<Deal>> {
+        if ticket.is_none() && position.is_none() {
+            self.deals_filtered(from, to, magic, symbol)
+        } else {
+            Err(Mt5Error::UnsupportedFeature("DealsGet"))
+        }
+    }
+
     /// Number of historical orders in `[from, to]` (UTC seconds).
     fn history_orders_total(&self, _from: i64, _to: i64) -> Result<u32> {
         Err(Mt5Error::UnsupportedFeature("HistoryOrdersTotal"))
@@ -272,6 +294,18 @@ impl TradingBackend for Mt5Client {
         symbol: Option<&str>,
     ) -> Result<Vec<Deal>> {
         Mt5Client::deals_filtered(self, from, to, magic, symbol)
+    }
+
+    fn history_deals_filtered(
+        &self,
+        from: i64,
+        to: i64,
+        magic: Option<u64>,
+        symbol: Option<&str>,
+        ticket: Option<u64>,
+        position: Option<u64>,
+    ) -> Result<Vec<Deal>> {
+        Mt5Client::history_deals_filtered(self, from, to, magic, symbol, ticket, position)
     }
 
     fn history_orders_total(&self, from: i64, to: i64) -> Result<u32> {
@@ -472,6 +506,17 @@ impl<T: TradingBackend + ?Sized> TradingBackend for Arc<T> {
     ) -> Result<Vec<Deal>> {
         (**self).deals_filtered(from, to, magic, symbol)
     }
+    fn history_deals_filtered(
+        &self,
+        from: i64,
+        to: i64,
+        magic: Option<u64>,
+        symbol: Option<&str>,
+        ticket: Option<u64>,
+        position: Option<u64>,
+    ) -> Result<Vec<Deal>> {
+        (**self).history_deals_filtered(from, to, magic, symbol, ticket, position)
+    }
     fn history_orders_total(&self, from: i64, to: i64) -> Result<u32> {
         (**self).history_orders_total(from, to)
     }
@@ -615,6 +660,17 @@ impl<T: TradingBackend + ?Sized> TradingBackend for &T {
         symbol: Option<&str>,
     ) -> Result<Vec<Deal>> {
         (**self).deals_filtered(from, to, magic, symbol)
+    }
+    fn history_deals_filtered(
+        &self,
+        from: i64,
+        to: i64,
+        magic: Option<u64>,
+        symbol: Option<&str>,
+        ticket: Option<u64>,
+        position: Option<u64>,
+    ) -> Result<Vec<Deal>> {
+        (**self).history_deals_filtered(from, to, magic, symbol, ticket, position)
     }
     fn history_orders_total(&self, from: i64, to: i64) -> Result<u32> {
         (**self).history_orders_total(from, to)

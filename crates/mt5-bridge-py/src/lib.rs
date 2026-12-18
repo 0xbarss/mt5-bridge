@@ -2541,7 +2541,10 @@ impl Client {
         Ok(py_list.into_any().unbind())
     }
 
-    #[pyo3(signature = (from, to, magic=None, symbol=None))]
+    /// Query completed deals (MT5 trade history) in `[from, to]` (UTC seconds), optionally
+    /// filtered by magic, symbol, symbol group mask, deal ticket, or position id.
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (from, to, magic=None, symbol=None, group=None, ticket=None, position=None))]
     fn deals<'py>(
         &self,
         py: Python<'py>,
@@ -2549,9 +2552,23 @@ impl Client {
         to: i64,
         magic: Option<u64>,
         symbol: Option<&str>,
+        group: Option<&str>,
+        ticket: Option<u64>,
+        position: Option<u64>,
     ) -> PyResult<Py<PyAny>> {
         let list = py
-            .detach(|| self.inner.deals_filtered(from, to, magic, symbol))
+            .detach(|| {
+                query_deals_filtered(
+                    &self.inner,
+                    from,
+                    to,
+                    magic,
+                    symbol,
+                    group,
+                    ticket,
+                    position,
+                )
+            })
             .map_err(to_py_err)?;
         let py_list = PyList::empty(py);
         for d in list {
@@ -3399,18 +3416,34 @@ impl AsyncClient {
         Ok(list.into_iter().map(PyWorkingOrder::from).collect())
     }
 
-    /// Query completed deals in `[from, to]` (UTC seconds), optionally filtered by magic or symbol.
-    #[pyo3(signature = (from, to, magic=None, symbol=None))]
+    /// Query completed deals (MT5 trade history) in `[from, to]` (UTC seconds), optionally
+    /// filtered by magic, symbol, symbol group mask, deal ticket, or position id.
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (from, to, magic=None, symbol=None, group=None, ticket=None, position=None))]
     async fn deals(
         &self,
         from: i64,
         to: i64,
         magic: Option<u64>,
         symbol: Option<String>,
+        group: Option<String>,
+        ticket: Option<u64>,
+        position: Option<u64>,
     ) -> PyResult<Vec<PyDeal>> {
         let inner = Arc::clone(&self.inner);
         let list = self
-            .run_blocking(move || inner.deals_filtered(from, to, magic, symbol.as_deref()))
+            .run_blocking(move || {
+                query_deals_filtered(
+                    &inner,
+                    from,
+                    to,
+                    magic,
+                    symbol.as_deref(),
+                    group.as_deref(),
+                    ticket,
+                    position,
+                )
+            })
             .await?;
         Ok(list.into_iter().map(PyDeal::from).collect())
     }
@@ -3919,6 +3952,24 @@ fn query_orders_filtered(
     }
     if let Some(mask) = group {
         list.retain(|w| matches_group_mask(&w.symbol, mask));
+    }
+    Ok(list)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn query_deals_filtered(
+    inner: &Mt5Client,
+    from: i64,
+    to: i64,
+    magic: Option<u64>,
+    symbol: Option<&str>,
+    group: Option<&str>,
+    ticket: Option<u64>,
+    position: Option<u64>,
+) -> mt5_bridge::error::Result<Vec<Deal>> {
+    let mut list = inner.history_deals_filtered(from, to, magic, symbol, ticket, position)?;
+    if let Some(mask) = group {
+        list.retain(|d| matches_group_mask(&d.symbol, mask));
     }
     Ok(list)
 }

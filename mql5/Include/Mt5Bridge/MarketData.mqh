@@ -661,34 +661,49 @@ void HandleOrdersGet(long h, const uchar &payload[], uint len) {
     SendResponse(h, total_matching, data, (uint)ArraySize(data));
 }
 
-// Completed trade deals (MT5 history) in [from, to] (UTC seconds), filtered by magic / symbol.
+// Completed trade deals (MT5 history) in [from, to] (UTC seconds), optionally filtered by
+// magic, symbol, deal ticket, or position id.
 // Request layout (must match Rust client in src/client/client_impl/direct.rs):
-//     i64 from, i64 to, u64 magic_filter, str symbol_filter, i32 max_items
-// Response: count + count * 152-byte Mt5Deal records (layout in src/ffi.rs).
-// Only BUY/SELL deals are returned. If more than max_items match, output stops at max_items and the
-// client treats count == max_items as "possibly truncated" (it never silently accepts a partial history).
+//     i64 from, i64 to, u64 magic_filter, str symbol_filter,
+//     u64 ticket_filter, u64 position_filter, i32 offset, i32 max_items
+// Response: status = total matching count, payload = up to max_items 152-byte Mt5Deal records
+// (layout in src/ffi.rs) starting at match index offset.
+// Only BUY/SELL deals are returned. A non-zero ticket or position filter searches complete
+// available deal history and ignores [from, to].
 void HandleDealsGet(long h, const uchar &payload[], uint len) {
     int off = 0;
     long from_utc = 0, to_utc = 0;
-    ulong magic_filter = 0;
+    ulong magic_filter = 0, ticket_filter = 0, position_filter = 0;
     string symbol_filter = "";
-    int max_items = 0;
+    int item_offset = 0, max_items = 0;
 
     if (!SafeUnpackI64(payload, off, len, from_utc) ||
-        !SafeUnpackI64(payload, off, len, to_utc)) {
+        !SafeUnpackI64(payload, off, len, to_utc) ||
+        !SafeUnpackU64(payload, off, len, magic_filter) ||
+        !SafeUnpackStr(payload, off, len, symbol_filter) ||
+        !SafeUnpackU64(payload, off, len, ticket_filter) ||
+        !SafeUnpackU64(payload, off, len, position_filter) ||
+        !SafeUnpackI32(payload, off, len, item_offset) ||
+        !SafeUnpackI32(payload, off, len, max_items)) {
         SendError(h);
         return;
     }
-    SafeUnpackU64(payload, off, len, magic_filter);
-    SafeUnpackStr(payload, off, len, symbol_filter);
-    SafeUnpackI32(payload, off, len, max_items);
     if (max_items <= 0) max_items = 1000;
-    if (to_utc < from_utc) { SendError(h); return; }
+    if (to_utc < from_utc || item_offset < 0) { SendError(h); return; }
 
-    long from_offset = GetServerUtcOffset((datetime)from_utc);
-    long to_offset   = GetServerUtcOffset((datetime)to_utc);
-
-    if (!HistorySelect((datetime)(from_utc + from_offset), (datetime)(to_utc + to_offset))) {
+    bool by_filter = (ticket_filter > 0 || position_filter > 0);
+    bool selected = false;
+    if (by_filter) {
+        selected = HistorySelect(0, TimeCurrent() + 86400);
+    } else {
+        long from_offset = GetServerUtcOffset((datetime)from_utc);
+        long to_offset   = GetServerUtcOffset((datetime)to_utc);
+        selected = HistorySelect(
+            (datetime)(from_utc + from_offset),
+            (datetime)(to_utc + to_offset)
+        );
+    }
+    if (!selected) {
         Print("MT5Bridge: HistorySelect failed for deals query, error=", GetLastError());
         SendError(h);
         return;
@@ -706,13 +721,19 @@ void HandleDealsGet(long h, const uchar &payload[], uint len) {
         long deal_type = HistoryDealGetInteger(ticket, DEAL_TYPE);
         if (deal_type != DEAL_TYPE_BUY && deal_type != DEAL_TYPE_SELL) continue;  // skip balance/credit/etc.
 
+        if (ticket_filter > 0 && ticket != ticket_filter) continue;
+        if (position_filter > 0 &&
+            (ulong)HistoryDealGetInteger(ticket, DEAL_POSITION_ID) != position_filter) continue;
+
         ulong deal_magic = (ulong)HistoryDealGetInteger(ticket, DEAL_MAGIC);
         if (magic_filter > 0 && deal_magic != magic_filter) continue;
 
         string sym = HistoryDealGetString(ticket, DEAL_SYMBOL);
         if (StringLen(symbol_filter) > 0 && sym != symbol_filter) continue;
 
+        int match_index = total_matching;
         total_matching++;
+        if (match_index < item_offset) continue;
         if (count >= max_items) continue;
 
         long deal_time = HistoryDealGetInteger(ticket, DEAL_TIME);

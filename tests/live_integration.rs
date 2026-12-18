@@ -564,6 +564,54 @@ fn test_live_deal_history() {
 }
 
 #[test]
+fn test_live_deal_history_filters() {
+    let (client, _guard) = require_client_or_skip!("test_live_deal_history_filters");
+
+    let now = Utc::now().timestamp();
+    let from = now - (30 * 86400);
+    let deals = client
+        .deals(from, now)
+        .expect("client.deals failed for filter test");
+    let future = now + 86400;
+    assert!(client
+        .deals(future, future + 3600)
+        .expect("future deals failed")
+        .is_empty());
+    assert!(matches!(
+        client.history_deals_filtered(now, from, None, None, None, None),
+        Err(Mt5Error::InvalidTimeRange { .. })
+    ));
+
+    if let Some(first) = deals.first() {
+        let by_ticket = client
+            .history_deals_filtered(0, 0, None, None, Some(first.ticket), None)
+            .expect("deal ticket lookup failed");
+        assert_eq!(by_ticket.len(), 1);
+        assert_eq!(by_ticket[0].ticket, first.ticket);
+        if first.position_id > 0 {
+            let by_position = client
+                .history_deals_filtered(0, 0, None, None, None, Some(first.position_id))
+                .expect("deal position lookup failed");
+            assert!(by_position.iter().any(|d| d.ticket == first.ticket));
+        }
+        if first.magic > 0 {
+            let by_magic = client
+                .deals_filtered(from, now, Some(first.magic), None)
+                .expect("deal magic filter failed");
+            assert!(by_magic.iter().all(|d| d.magic == first.magic));
+            assert!(by_magic.iter().any(|d| d.ticket == first.ticket));
+        }
+        if !first.symbol.is_empty() {
+            let by_symbol = client
+                .deals_filtered(from, now, None, Some(&first.symbol))
+                .expect("deal symbol filter failed");
+            assert!(by_symbol.iter().all(|d| d.symbol == first.symbol));
+            assert!(by_symbol.iter().any(|d| d.ticket == first.ticket));
+        }
+    }
+}
+
+#[test]
 fn test_live_history_orders_total() {
     let (client, _guard) = require_client_or_skip!("test_live_history_orders_total");
 

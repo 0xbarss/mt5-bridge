@@ -74,6 +74,8 @@ Comprehensive reference for public structs, enums, methods, and functions in `mt
 | `deals` | `pub fn deals(&self, from: i64, to: i64) -> Result<Vec<Deal>>` | Queries completed trade execution history within UTC range `[from, to]`. |
 | `deals_filtered` | `pub fn deals_filtered(&self, from: i64, to: i64, magic: Option<u64>, symbol: Option<&str>) -> Result<Vec<Deal>>` | Deal history with optional magic and/or symbol filters. |
 | `history_orders_total` | `pub fn history_orders_total(&self, from: i64, to: i64) -> Result<u32>` | Number of historical orders within UTC range `[from, to]` (`CMD_HISTORY_ORDERS_TOTAL`). |
+| `history_orders` | `pub fn history_orders(&self, from: i64, to: i64) -> Result<Vec<HistoryOrder>>` | Historical orders (filled, canceled, expired, or rejected) within UTC range `[from, to]`. |
+| `history_orders_filtered` | `pub fn history_orders_filtered(&self, from: i64, to: i64, ticket: Option<u64>, position: Option<u64>) -> Result<Vec<HistoryOrder>>` | Historical orders filtered by ticket and/or position id (`CMD_HISTORY_ORDERS_GET`). A ticket or position filter searches the complete available order history and ignores the date range. |
 | `events_dropped_total` | `pub fn events_dropped_total(&self) -> u64` | Total dropped push-streaming events across the bounded transport and client event queues. |
 
 ---
@@ -479,6 +481,40 @@ pub struct WorkingOrder {
 }
 ```
 
+### `HistoryOrder`
+
+Historical order (filled, canceled, expired, or rejected) from MT5 trade history. Inspect `state` (`ENUM_ORDER_STATE`) for the terminal outcome. Shares the 244-byte `Mt5Order` wire layout:
+
+```rust
+# use mt5_bridge::OrderType;
+pub struct HistoryOrder {
+    pub ticket: u64,
+    pub time_setup: i64,
+    pub time_setup_msc: i64,
+    pub time_done: i64,
+    pub time_done_msc: i64,
+    pub time_expiration: i64,
+    pub order_type: OrderType,
+    pub type_time: i32,
+    pub type_filling: i32,
+    pub state: i32,
+    pub magic: u64,
+    pub position_id: u64,
+    pub position_by_id: u64,
+    pub reason: i32,
+    pub volume_initial: f64,
+    pub volume_current: f64,
+    pub price_open: f64,
+    pub stop_loss: f64,
+    pub take_profit: f64,
+    pub price_current: f64,
+    pub price_stoplimit: f64,
+    pub symbol: String,
+    pub comment: String,
+    pub external_id: String,
+}
+```
+
 ### `Deal`
 
 Completed trade execution from MT5 trade history:
@@ -558,6 +594,8 @@ All client methods return `Result<T, Mt5Error>`.
 | `PositionsTruncated { returned, total }` | Positions snapshot truncated. |
 | `OrdersTruncated { returned, total }` | Working orders snapshot truncated. |
 | `DealHistoryTruncated { returned, capacity }` | Deal history snapshot truncated. |
+| `HistoryOrdersFailed(status)` | Historical orders query failed. |
+| `HistoryOrdersTruncated { returned, capacity }` | Historical orders snapshot truncated. |
 | `InvalidRequest(message)` | Invalid request parameters. |
 | `ConfigError(message)` | Configuration error. |
 | `PipeDisconnected` | Named pipe disconnected or communication broken. |

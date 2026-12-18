@@ -842,6 +842,45 @@ impl DirectClient {
         }
     }
 
+    pub(crate) fn history_orders_filtered(
+        &self,
+        from: i64,
+        to: i64,
+        ticket: Option<u64>,
+        position: Option<u64>,
+    ) -> Result<Vec<HistoryOrder>> {
+        let mut writer = PayloadWriter::new();
+        writer.push_i64(from);
+        writer.push_i64(to);
+        writer.push_u64(ticket.unwrap_or(0));
+        writer.push_u64(position.unwrap_or(0));
+        writer.push_i32(QUERY_LIST_CAPACITY as i32);
+
+        let timeout = self.conn.config().query_timeout;
+        let (status, payload) =
+            match self.request(ProtocolCmd::HistoryOrdersGet, writer.into_bytes(), timeout) {
+                RequestOutcome::Responded { status, payload } if status >= 0 => (status, payload),
+                RequestOutcome::Responded { status, .. } => {
+                    return Err(Mt5Error::HistoryOrdersFailed(status))
+                }
+                _ => return Err(Mt5Error::HistoryOrdersFailed(-1)),
+            };
+
+        if status as usize > QUERY_LIST_CAPACITY {
+            return Err(Mt5Error::HistoryOrdersTruncated {
+                returned: QUERY_LIST_CAPACITY,
+                capacity: QUERY_LIST_CAPACITY,
+            });
+        }
+
+        Ok(
+            Self::decode_structs::<Mt5Order>(&payload, QUERY_LIST_CAPACITY)
+                .into_iter()
+                .map(HistoryOrder::from_raw)
+                .collect(),
+        )
+    }
+
     pub(crate) fn symbols_total(&self) -> Result<u32> {
         let timeout = self.conn.config().query_timeout;
         match self.request(ProtocolCmd::SymbolsTotal, Vec::new(), timeout) {
@@ -1456,6 +1495,76 @@ mod tests {
                             .await
                             .unwrap();
                         }
+                        x if x == ProtocolCmd::HistoryOrdersGet as u16 => {
+                            let from = reader.read_i64().unwrap();
+                            let to = reader.read_i64().unwrap();
+                            let ticket = reader.read_u64().unwrap();
+                            let position = reader.read_u64().unwrap();
+                            let max_items = reader.read_i32().unwrap();
+                            if from < 0 {
+                                write_frame(
+                                    &mut server_stream,
+                                    PacketKind::Response,
+                                    cmd_id,
+                                    -7,
+                                    req_id,
+                                    &[],
+                                )
+                                .await
+                                .unwrap();
+                            } else if ticket == 4097 {
+                                write_frame(
+                                    &mut server_stream,
+                                    PacketKind::Response,
+                                    cmd_id,
+                                    4097,
+                                    req_id,
+                                    &[],
+                                )
+                                .await
+                                .unwrap();
+                            } else {
+                                assert_eq!((from, to), (1_699_999_000, 1_700_001_000));
+                                assert_eq!((ticket, position, max_items), (0, 0, 4096));
+                                let mut ord = Mt5Order {
+                                    ticket: 1001,
+                                    time_setup: 1_700_000_300,
+                                    time_setup_msc: 1_700_000_300_250,
+                                    time_done: 1_700_000_400,
+                                    time_done_msc: 1_700_000_400_750,
+                                    time_expiration: 1_700_003_600,
+                                    order_type: 2,
+                                    type_time: 2,
+                                    type_filling: 1,
+                                    state: 4,
+                                    magic: 42,
+                                    position_id: 1001,
+                                    position_by_id: 2002,
+                                    reason: 3,
+                                    volume_initial: 0.2,
+                                    volume_current: 0.0,
+                                    price_open: 1.2500,
+                                    sl: 1.2400,
+                                    tp: 1.2600,
+                                    price_current: 1.2505,
+                                    price_stoplimit: 1.2495,
+                                    ..Default::default()
+                                };
+                                write_fixed_cstr(&mut ord.symbol, "GBPUSD");
+                                write_fixed_cstr(&mut ord.comment, "history");
+                                write_fixed_cstr(&mut ord.external_id, "EXT-1001");
+                                write_frame(
+                                    &mut server_stream,
+                                    PacketKind::Response,
+                                    cmd_id,
+                                    1,
+                                    req_id,
+                                    as_bytes(&ord),
+                                )
+                                .await
+                                .unwrap();
+                            }
+                        }
                         x if x == ProtocolCmd::SymbolsTotal as u16 => {
                             write_frame(
                                 &mut server_stream,
@@ -1686,6 +1795,44 @@ mod tests {
         assert!(matches!(
             client.history_orders_total(-5, -1),
             Err(Mt5Error::HistoryOrdersTotalFailed(-5))
+        ));
+        let history_orders = client.history_orders(1_699_999_000, 1_700_001_000).unwrap();
+        assert_eq!(history_orders.len(), 1);
+        let ho = &history_orders[0];
+        assert_eq!(ho.ticket, 1001);
+        assert_eq!(ho.time_setup, 1_700_000_300);
+        assert_eq!(ho.time_setup_msc, 1_700_000_300_250);
+        assert_eq!(ho.time_done, 1_700_000_400);
+        assert_eq!(ho.time_done_msc, 1_700_000_400_750);
+        assert_eq!(ho.time_expiration, 1_700_003_600);
+        assert_eq!(ho.order_type, OrderType::BuyLimit);
+        assert_eq!(ho.type_time, 2);
+        assert_eq!(ho.type_filling, 1);
+        assert_eq!(ho.state, 4);
+        assert_eq!(ho.magic, 42);
+        assert_eq!(ho.position_id, 1001);
+        assert_eq!(ho.position_by_id, 2002);
+        assert_eq!(ho.reason, 3);
+        assert_eq!(ho.volume_initial, 0.2);
+        assert_eq!(ho.volume_current, 0.0);
+        assert_eq!(ho.price_open, 1.2500);
+        assert_eq!(ho.stop_loss, 1.2400);
+        assert_eq!(ho.take_profit, 1.2600);
+        assert_eq!(ho.price_current, 1.2505);
+        assert_eq!(ho.price_stoplimit, 1.2495);
+        assert_eq!(ho.symbol, "GBPUSD");
+        assert_eq!(ho.comment, "history");
+        assert_eq!(ho.external_id, "EXT-1001");
+        assert!(matches!(
+            client.history_orders_filtered(-5, -1, None, None),
+            Err(Mt5Error::HistoryOrdersFailed(-7))
+        ));
+        assert!(matches!(
+            client.history_orders_filtered(0, 0, Some(4097), Some(2002)),
+            Err(Mt5Error::HistoryOrdersTruncated {
+                returned: 4096,
+                capacity: 4096
+            })
         ));
         assert_eq!(client.symbols_total().unwrap(), 2);
         assert_eq!(client.symbols_page(0, 10).unwrap()[0].name, "EURUSD");

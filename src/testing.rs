@@ -48,7 +48,7 @@ struct ServerState {
     positions: Vec<Mt5Position>,
     pending_orders: Vec<Mt5Order>,
     deals: Vec<Mt5Deal>,
-    history_order_times: Vec<i64>,
+    history_orders: Vec<Mt5Order>,
     ea_cache: HashMap<String, Mt5TradeResult>,
     disconnected_once: bool,
 }
@@ -60,7 +60,7 @@ impl ServerState {
             positions: Vec::new(),
             pending_orders: Vec::new(),
             deals: Vec::new(),
-            history_order_times: Vec::new(),
+            history_orders: Vec::new(),
             ea_cache: HashMap::new(),
             disconnected_once: false,
         }
@@ -901,9 +901,12 @@ impl FakeEaServer {
                                 -1
                             } else {
                                 state
-                                    .history_order_times
+                                    .history_orders
                                     .iter()
-                                    .filter(|&&t| t >= from && t <= to)
+                                    .filter(|o| {
+                                        let time_setup = o.time_setup;
+                                        time_setup >= from && time_setup <= to
+                                    })
                                     .count() as i32
                             };
                             let _ = write_frame(
@@ -915,6 +918,57 @@ impl FakeEaServer {
                                 &[],
                             )
                             .await;
+                            false
+                        }
+                        x if x == ProtocolCmd::HistoryOrdersGet as u16 => {
+                            let from = reader.read_i64().unwrap_or(i64::MIN);
+                            let to = reader.read_i64().unwrap_or(i64::MAX);
+                            let ticket = reader.read_u64().unwrap_or(0);
+                            let position = reader.read_u64().unwrap_or(0);
+                            let max_items = reader.read_i32().unwrap_or(0);
+                            if from > to {
+                                let _ = write_frame(
+                                    &mut server_stream,
+                                    PacketKind::Response,
+                                    cmd_id,
+                                    -1,
+                                    req_id,
+                                    &[],
+                                )
+                                .await;
+                            } else {
+                                let by_filter = ticket > 0 || position > 0;
+                                let filtered: Vec<Mt5Order> = state
+                                    .history_orders
+                                    .iter()
+                                    .copied()
+                                    .filter(|o| {
+                                        let time_setup = o.time_setup;
+                                        let order_ticket = o.ticket;
+                                        let position_id = o.position_id;
+                                        (by_filter || (time_setup >= from && time_setup <= to))
+                                            && (ticket == 0 || order_ticket == ticket)
+                                            && (position == 0 || position_id == position)
+                                    })
+                                    .collect();
+                                let total = filtered.len() as i32;
+                                let limit = if max_items <= 0 {
+                                    1000usize
+                                } else {
+                                    max_items as usize
+                                };
+                                let payload =
+                                    push_list_bytes(&filtered[..filtered.len().min(limit)]);
+                                let _ = write_frame(
+                                    &mut server_stream,
+                                    PacketKind::Response,
+                                    cmd_id,
+                                    total,
+                                    req_id,
+                                    &payload,
+                                )
+                                .await;
+                            }
                             false
                         }
                         x if x == ProtocolCmd::SymbolsTotal as u16 => {
@@ -1213,7 +1267,7 @@ fn record_pending_order(
     write_fixed_cstr(&mut ord.symbol, sym);
     write_fixed_cstr(&mut ord.comment, comment);
     state.pending_orders.push(ord);
-    state.history_order_times.push(time_setup);
+    state.history_orders.push(ord);
     Mt5TradeResult {
         retcode: 10008,
         order: order_ticket,
@@ -1270,7 +1324,29 @@ fn record_execution(
     write_fixed_cstr(&mut deal.symbol, sym);
     write_fixed_cstr(&mut deal.comment, comment);
     state.deals.push(deal);
-    state.history_order_times.push(1_700_000_200);
+    let mut history_order = Mt5Order {
+        ticket: order_ticket,
+        time_setup: 1_700_000_200,
+        time_setup_msc: 1_700_000_200_000,
+        time_done: 1_700_000_200,
+        time_done_msc: 1_700_000_200_000,
+        order_type: otype,
+        type_filling: 2,
+        state: 3,
+        magic,
+        position_id: order_ticket,
+        reason: 3,
+        volume_initial: vol,
+        volume_current: 0.0,
+        price_open: exec_price,
+        sl,
+        tp,
+        price_current: exec_price,
+        ..Default::default()
+    };
+    write_fixed_cstr(&mut history_order.symbol, sym);
+    write_fixed_cstr(&mut history_order.comment, comment);
+    state.history_orders.push(history_order);
 
     Mt5TradeResult {
         retcode: 10009,
@@ -1442,6 +1518,78 @@ mod tests {
         );
         assert!(matches!(
             client.history_orders_total(2_000_000_000, 1_700_000_000),
+            Err(crate::Mt5Error::InvalidTimeRange { .. })
+        ));
+    }
+
+    #[test]
+    fn fake_ea_server_history_orders_get_returns_full_records_and_filters() {
+        let client = FakeEaServer::connect(FakeEaConfig::default()).unwrap();
+        assert!(client.history_orders(0, 2_000_000_000).unwrap().is_empty());
+
+        let filled = client
+            .order_send(&OrderRequest::buy("EURUSD", 0.1).stop_loss(1.0800).magic(42))
+            .unwrap();
+        let pending = client
+            .order_send(
+                &OrderRequest::pending("GBPUSD", crate::OrderType::BuyLimit, 0.2, 1.2500)
+                    .stop_loss(1.0700)
+                    .take_profit(1.2600)
+                    .magic(43),
+            )
+            .unwrap();
+        assert_eq!(filled.retcode, 10009);
+        assert_eq!(pending.retcode, 10008);
+
+        let orders = client.history_orders(0, 2_000_000_000).unwrap();
+        assert_eq!(orders.len(), 2);
+        let filled_history = orders
+            .iter()
+            .find(|o| o.ticket == filled.order)
+            .expect("filled order in history");
+        assert_eq!(filled_history.state, 3);
+        assert_eq!(filled_history.magic, 42);
+        assert_eq!(filled_history.position_id, filled.order);
+        assert_eq!(filled_history.time_setup, 1_700_000_200);
+        assert_eq!(filled_history.time_setup_msc, 1_700_000_200_000);
+        assert_eq!(filled_history.time_done, 1_700_000_200);
+        assert_eq!(filled_history.time_done_msc, 1_700_000_200_000);
+        assert_eq!(filled_history.volume_initial, 0.1);
+        assert_eq!(filled_history.volume_current, 0.0);
+        assert_eq!(filled_history.price_open, 1.0852);
+        assert_eq!(filled_history.symbol, "EURUSD");
+
+        let pending_history = orders
+            .iter()
+            .find(|o| o.ticket == pending.order)
+            .expect("pending order in history");
+        assert_eq!(pending_history.state, 1);
+        assert_eq!(pending_history.magic, 43);
+        assert_eq!(pending_history.order_type, crate::OrderType::BuyLimit);
+        assert_eq!(pending_history.take_profit, 1.2600);
+        assert_eq!(pending_history.symbol, "GBPUSD");
+
+        assert_eq!(
+            client
+                .history_orders_filtered(0, 0, Some(filled.order), None)
+                .unwrap()
+                .len(),
+            1
+        );
+        let by_position = client
+            .history_orders_filtered(0, 0, None, Some(filled.order))
+            .unwrap();
+        assert_eq!(by_position.len(), 1);
+        assert_eq!(by_position[0].ticket, filled.order);
+        assert_eq!(
+            client
+                .history_orders_filtered(1_700_000_201, 2_000_000_000, None, None)
+                .unwrap()
+                .len(),
+            0
+        );
+        assert!(matches!(
+            client.history_orders(2_000_000_000, 1_700_000_000),
             Err(crate::Mt5Error::InvalidTimeRange { .. })
         ));
     }

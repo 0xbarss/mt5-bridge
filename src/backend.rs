@@ -12,8 +12,9 @@
 use crate::client::Mt5Client;
 use crate::error::{Mt5Error, Result};
 use crate::types::{
-    AccountInfo, CopyTicksFlags, Deal, DealEntry, HistoryResult, HistoryState, Level, OrderRequest,
-    OrderType, Position, Rate, TerminalInfo, Tick, Timeframe, TradeResult, WorkingOrder,
+    AccountInfo, CopyTicksFlags, Deal, DealEntry, HistoryOrder, HistoryResult, HistoryState, Level,
+    OrderRequest, OrderType, Position, Rate, TerminalInfo, Tick, Timeframe, TradeResult,
+    WorkingOrder,
 };
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
@@ -86,6 +87,21 @@ pub trait TradingBackend {
     /// Number of historical orders in `[from, to]` (UTC seconds).
     fn history_orders_total(&self, _from: i64, _to: i64) -> Result<u32> {
         Err(Mt5Error::UnsupportedFeature("HistoryOrdersTotal"))
+    }
+
+    /// Historical orders (filled, canceled, expired, or rejected) in `[from, to]` (UTC
+    /// seconds), optionally filtered by ticket and/or position identifier.
+    ///
+    /// When `ticket` or `position` is supplied, the complete available order history is
+    /// searched and the date range is ignored.
+    fn history_orders_filtered(
+        &self,
+        _from: i64,
+        _to: i64,
+        _ticket: Option<u64>,
+        _position: Option<u64>,
+    ) -> Result<Vec<HistoryOrder>> {
+        Err(Mt5Error::UnsupportedFeature("HistoryOrdersGet"))
     }
 
     /// Account balance, equity, and margin information.
@@ -260,6 +276,16 @@ impl TradingBackend for Mt5Client {
 
     fn history_orders_total(&self, from: i64, to: i64) -> Result<u32> {
         Mt5Client::history_orders_total(self, from, to)
+    }
+
+    fn history_orders_filtered(
+        &self,
+        from: i64,
+        to: i64,
+        ticket: Option<u64>,
+        position: Option<u64>,
+    ) -> Result<Vec<HistoryOrder>> {
+        Mt5Client::history_orders_filtered(self, from, to, ticket, position)
     }
 
     fn account_info(&self) -> Result<AccountInfo> {
@@ -449,6 +475,15 @@ impl<T: TradingBackend + ?Sized> TradingBackend for Arc<T> {
     fn history_orders_total(&self, from: i64, to: i64) -> Result<u32> {
         (**self).history_orders_total(from, to)
     }
+    fn history_orders_filtered(
+        &self,
+        from: i64,
+        to: i64,
+        ticket: Option<u64>,
+        position: Option<u64>,
+    ) -> Result<Vec<HistoryOrder>> {
+        (**self).history_orders_filtered(from, to, ticket, position)
+    }
     fn account_info(&self) -> Result<AccountInfo> {
         (**self).account_info()
     }
@@ -583,6 +618,15 @@ impl<T: TradingBackend + ?Sized> TradingBackend for &T {
     }
     fn history_orders_total(&self, from: i64, to: i64) -> Result<u32> {
         (**self).history_orders_total(from, to)
+    }
+    fn history_orders_filtered(
+        &self,
+        from: i64,
+        to: i64,
+        ticket: Option<u64>,
+        position: Option<u64>,
+    ) -> Result<Vec<HistoryOrder>> {
+        (**self).history_orders_filtered(from, to, ticket, position)
     }
     fn account_info(&self) -> Result<AccountInfo> {
         (**self).account_info()

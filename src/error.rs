@@ -98,6 +98,9 @@ pub enum Mt5Error {
     #[error("Historical orders total query failed (status {0})")]
     HistoryOrdersTotalFailed(i32),
 
+    #[error("Historical orders query failed (status {0})")]
+    HistoryOrdersFailed(i32),
+
     #[error("client_order_id '{client_order_id}' conflicts with an existing order: {reason}")]
     ClientOrderIdConflict {
         client_order_id: String,
@@ -173,6 +176,9 @@ pub enum Mt5Error {
 
     #[error("Deal history query snapshot truncated: received {returned} items exceeding buffer capacity {capacity}")]
     DealHistoryTruncated { returned: usize, capacity: usize },
+
+    #[error("Historical orders query snapshot truncated: received {returned} items exceeding buffer capacity {capacity}")]
+    HistoryOrdersTruncated { returned: usize, capacity: usize },
 
     #[error("Invalid request parameters: {0}")]
     InvalidRequest(String),

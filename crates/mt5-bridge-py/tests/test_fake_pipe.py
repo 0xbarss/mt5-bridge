@@ -359,6 +359,33 @@ def test_fake_pipe_filters_counts_symbols_cache_and_partial_close():
     assert len(client.deals(0, 2_000_000_000, magic=202)) == 1
     assert len(client.deals(0, 2_000_000_000, symbol="EURUSD")) == 1
 
+    history_orders = client.history_orders(0, 2_000_000_000)
+    assert len(history_orders) == 2
+    assert {h.ticket for h in history_orders} == {r1.order, r2.order}
+    hist1 = next(h for h in history_orders if h.ticket == r1.order)
+    assert isinstance(hist1, mb.PyHistoryOrder)
+    assert hist1.state == 3
+    assert hist1.magic == 101
+    assert hist1.position_id == r1.order
+    assert hist1.symbol == "EURUSD"
+    assert hist1.comment.startswith("cid:")
+    assert hist1.time_setup == 1_700_000_200
+    assert hist1.time_done == 1_700_000_200
+    assert abs(hist1.volume_initial - 0.30) < 1e-6
+    assert hist1.volume_current == 0.0
+    assert len(client.history_orders(0, 2_000_000_000, group="*USD*,!*EUR*")) == 1
+    assert client.history_orders(0, 2_000_000_000, group="*USD*,!*EUR*")[0].ticket == r2.order
+    assert len(client.history_orders(0, 0, ticket=r1.order)) == 1
+    assert client.history_orders(0, 0, ticket=r1.order)[0].magic == 101
+    assert len(client.history_orders(0, 0, position=r2.order)) == 1
+    assert client.history_orders(1_700_000_201, 2_000_000_000) == []
+    try:
+        client.history_orders(2_000_000_000, 1_700_000_000)
+        raise AssertionError("expected InvalidTimeRange error")
+    except mb.Mt5Error as err:
+        assert err.start == 2_000_000_000
+        assert err.end == 1_700_000_000
+
     # Partial close
     partial = client.order_close(r1.order, volume=0.10, deviation=15, magic=101)
     assert partial.retcode == 10009
@@ -418,6 +445,14 @@ def test_fake_pipe_async_client_parity():
         assert len(await client.positions(magic=77, symbol="EURUSD")) == 1
         assert len(await client.pending_orders(magic=77)) == 0
         assert len(await client.deals(0, 2_000_000_000, magic=77)) == 1
+        history_orders = await client.history_orders(0, 2_000_000_000)
+        assert len(history_orders) == 1
+        assert isinstance(history_orders[0], mb.PyHistoryOrder)
+        assert history_orders[0].ticket == res.order
+        assert history_orders[0].state == 3
+        assert history_orders[0].magic == 77
+        assert len(await client.history_orders(0, 0, ticket=res.order)) == 1
+        assert len(await client.history_orders(0, 2_000_000_000, group="*USD*,!*EUR*")) == 0
 
         mod = await client.order_modify(res.order, "set", 1.0750, "keep", 0.0)
         assert mod.retcode == 10009
@@ -523,6 +558,23 @@ def test_fake_pipe_pending_order_exposes_wide_fields():
         assert len(client.pending_orders(symbol="GBPUSD")) == 0
         assert client.history_orders_total(0, 2_000_000_000) == 1
         assert client.history_orders_total(1_700_000_200, 1_700_000_200) == 1
+        history_orders = client.history_orders(0, 2_000_000_000)
+        assert len(history_orders) == 1
+        hist_order = history_orders[0]
+        assert isinstance(hist_order, mb.PyHistoryOrder)
+        assert hist_order.ticket == res.order
+        assert hist_order.state == 1
+        assert hist_order.order_type == "buy_limit"
+        assert hist_order.time_expiration == 2_000_000_000
+        assert hist_order.volume_initial == 0.25
+        assert hist_order.volume_current == 0.25
+        assert hist_order.symbol == "EURUSD"
+        assert hist_order.comment.startswith("cid:")
+
+        empty = mb.PyHistoryOrder()
+        assert empty.ticket == 0
+        assert empty.state == 0
+        assert empty.symbol == ""
     finally:
         client.shutdown()
 

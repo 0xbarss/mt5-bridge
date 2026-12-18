@@ -14,7 +14,9 @@
 use crate::client::Mt5Client;
 use crate::error::Result;
 use crate::gateway::executor::BlockingExecutor;
-use crate::types::{AccountInfo, Bar, CopyTicksFlags, Rate, TerminalInfo, Tick, Timeframe};
+use crate::types::{
+    AccountInfo, Bar, CopyTicksFlags, HistoryOrder, Rate, TerminalInfo, Tick, Timeframe,
+};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -66,6 +68,34 @@ impl AsyncMt5Client {
             .run(Duration::from_secs(10), "history_orders_total", move || {
                 inner.history_orders_total(from, to)
             })
+            .await
+    }
+
+    /// Query historical orders (filled, canceled, expired, or rejected) in `[from, to]`
+    /// (UTC seconds).
+    ///
+    /// Wraps [`Mt5Client::history_orders`] in a blocking task.
+    pub async fn history_orders(&self, from: i64, to: i64) -> Result<Vec<HistoryOrder>> {
+        self.history_orders_filtered(from, to, None, None).await
+    }
+
+    /// Query historical orders optionally filtered by ticket and/or position identifier.
+    ///
+    /// Wraps [`Mt5Client::history_orders_filtered`] in a blocking task.
+    pub async fn history_orders_filtered(
+        &self,
+        from: i64,
+        to: i64,
+        ticket: Option<u64>,
+        position: Option<u64>,
+    ) -> Result<Vec<HistoryOrder>> {
+        let inner = Arc::clone(&self.inner);
+        self.pool
+            .run(
+                Duration::from_secs(10),
+                "history_orders_filtered",
+                move || inner.history_orders_filtered(from, to, ticket, position),
+            )
             .await
     }
 

@@ -564,6 +564,33 @@ class PyWorkingOrder:
     external_id: str
     def __init__(self) -> None: ...
 
+class PyHistoryOrder:
+    ticket: int
+    time_setup: int
+    time_setup_msc: int
+    time_done: int
+    time_done_msc: int
+    time_expiration: int
+    order_type: str
+    type_time: int
+    type_filling: int
+    state: int
+    magic: int
+    position_id: int
+    position_by_id: int
+    reason: int
+    volume_initial: float
+    volume_current: float
+    price_open: float
+    stop_loss: float
+    take_profit: float
+    price_current: float
+    price_stoplimit: float
+    symbol: str
+    comment: str
+    external_id: str
+    def __init__(self) -> None: ...
+
 class PyDeal:
     ticket: int
     order: int
@@ -961,6 +988,14 @@ class _SyncClientApi:
         magic: int | None = None,
         symbol: str | None = None,
     ) -> list[PyDeal]: ...
+    def history_orders(
+        self,
+        from_: int,
+        to: int,
+        group: str | None = None,
+        ticket: int | None = None,
+        position: int | None = None,
+    ) -> list[PyHistoryOrder]: ...
     def orders_total(self) -> int: ...
     def positions_total(self) -> int: ...
     def history_deals_total(self, from_: int, to: int) -> int: ...
@@ -1162,6 +1197,14 @@ class _AsyncClientApi:
         magic: int | None = None,
         symbol: str | None = None,
     ) -> list[PyDeal]: ...
+    async def history_orders(
+        self,
+        from_: int,
+        to: int,
+        group: str | None = None,
+        ticket: int | None = None,
+        position: int | None = None,
+    ) -> list[PyHistoryOrder]: ...
     async def orders_total(self) -> int: ...
     async def positions_total(self) -> int: ...
     async def history_deals_total(self, from_: int, to: int) -> int: ...

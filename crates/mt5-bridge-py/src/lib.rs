@@ -42,7 +42,7 @@ use mt5_bridge::types::{
     AccountInfo, Bar, BridgeStats, DealEntry, HistoryResult, HistoryState, Level, OrderRequest,
     PingResult, Rate, SymbolInfo, TerminalInfo, Tick, TradeResult,
 };
-use mt5_bridge::{CalendarEvent, Deal, Position, WorkingOrder};
+use mt5_bridge::{CalendarEvent, Deal, HistoryOrder, Position, WorkingOrder};
 #[cfg(feature = "async")]
 use std::os::raw::c_int;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -1748,6 +1748,105 @@ impl From<WorkingOrder> for PyWorkingOrder {
 
 #[pyclass]
 #[derive(Clone, Default)]
+pub struct PyHistoryOrder {
+    #[pyo3(get, set)]
+    pub ticket: u64,
+    #[pyo3(get, set)]
+    pub time_setup: i64,
+    #[pyo3(get, set)]
+    pub time_setup_msc: i64,
+    #[pyo3(get, set)]
+    pub time_done: i64,
+    #[pyo3(get, set)]
+    pub time_done_msc: i64,
+    #[pyo3(get, set)]
+    pub time_expiration: i64,
+    #[pyo3(get, set)]
+    pub order_type: String,
+    #[pyo3(get, set)]
+    pub type_time: i32,
+    #[pyo3(get, set)]
+    pub type_filling: i32,
+    #[pyo3(get, set)]
+    pub state: i32,
+    #[pyo3(get, set)]
+    pub magic: u64,
+    #[pyo3(get, set)]
+    pub position_id: u64,
+    #[pyo3(get, set)]
+    pub position_by_id: u64,
+    #[pyo3(get, set)]
+    pub reason: i32,
+    #[pyo3(get, set)]
+    pub volume_initial: f64,
+    #[pyo3(get, set)]
+    pub volume_current: f64,
+    #[pyo3(get, set)]
+    pub price_open: f64,
+    #[pyo3(get, set)]
+    pub stop_loss: f64,
+    #[pyo3(get, set)]
+    pub take_profit: f64,
+    #[pyo3(get, set)]
+    pub price_current: f64,
+    #[pyo3(get, set)]
+    pub price_stoplimit: f64,
+    #[pyo3(get, set)]
+    pub symbol: String,
+    #[pyo3(get, set)]
+    pub comment: String,
+    #[pyo3(get, set)]
+    pub external_id: String,
+}
+
+#[pymethods]
+impl PyHistoryOrder {
+    #[new]
+    fn new() -> Self {
+        Self::default()
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "HistoryOrder(ticket={}, symbol={}, type={}, state={})",
+            self.ticket, self.symbol, self.order_type, self.state
+        )
+    }
+}
+
+impl From<HistoryOrder> for PyHistoryOrder {
+    fn from(h: HistoryOrder) -> Self {
+        Self {
+            ticket: h.ticket,
+            time_setup: h.time_setup,
+            time_setup_msc: h.time_setup_msc,
+            time_done: h.time_done,
+            time_done_msc: h.time_done_msc,
+            time_expiration: h.time_expiration,
+            order_type: order_type_name(h.order_type).to_string(),
+            type_time: h.type_time,
+            type_filling: h.type_filling,
+            state: h.state,
+            magic: h.magic,
+            position_id: h.position_id,
+            position_by_id: h.position_by_id,
+            reason: h.reason,
+            volume_initial: h.volume_initial,
+            volume_current: h.volume_current,
+            price_open: h.price_open,
+            stop_loss: h.stop_loss,
+            take_profit: h.take_profit,
+            price_current: h.price_current,
+            price_stoplimit: h.price_stoplimit,
+            symbol: h.symbol,
+            comment: h.comment,
+            external_id: h.external_id,
+        }
+    }
+}
+
+#[pyclass]
+#[derive(Clone, Default)]
 pub struct PyDeal {
     #[pyo3(get, set)]
     pub ticket: u64,
@@ -2457,6 +2556,30 @@ impl Client {
         let py_list = PyList::empty(py);
         for d in list {
             py_list.append(PyDeal::from(d))?;
+        }
+        Ok(py_list.into_any().unbind())
+    }
+
+    /// Query historical orders (filled, canceled, expired, or rejected) in `[from, to]`
+    /// (UTC seconds), optionally filtered by symbol group mask, order ticket, or position id.
+    #[pyo3(signature = (from, to, group=None, ticket=None, position=None))]
+    fn history_orders<'py>(
+        &self,
+        py: Python<'py>,
+        from: i64,
+        to: i64,
+        group: Option<&str>,
+        ticket: Option<u64>,
+        position: Option<u64>,
+    ) -> PyResult<Py<PyAny>> {
+        let list = py
+            .detach(|| {
+                query_history_orders_filtered(&self.inner, from, to, group, ticket, position)
+            })
+            .map_err(to_py_err)?;
+        let py_list = PyList::empty(py);
+        for h in list {
+            py_list.append(PyHistoryOrder::from(h))?;
         }
         Ok(py_list.into_any().unbind())
     }
@@ -3292,6 +3415,26 @@ impl AsyncClient {
         Ok(list.into_iter().map(PyDeal::from).collect())
     }
 
+    /// Query historical orders (filled, canceled, expired, or rejected) in `[from, to]`
+    /// (UTC seconds), optionally filtered by symbol group mask, order ticket, or position id.
+    #[pyo3(signature = (from, to, group=None, ticket=None, position=None))]
+    async fn history_orders(
+        &self,
+        from: i64,
+        to: i64,
+        group: Option<String>,
+        ticket: Option<u64>,
+        position: Option<u64>,
+    ) -> PyResult<Vec<PyHistoryOrder>> {
+        let inner = Arc::clone(&self.inner);
+        let list = self
+            .run_blocking(move || {
+                query_history_orders_filtered(&inner, from, to, group.as_deref(), ticket, position)
+            })
+            .await?;
+        Ok(list.into_iter().map(PyHistoryOrder::from).collect())
+    }
+
     /// Return the number of active pending orders.
     async fn orders_total(&self) -> PyResult<usize> {
         let inner = Arc::clone(&self.inner);
@@ -3776,6 +3919,21 @@ fn query_orders_filtered(
     }
     if let Some(mask) = group {
         list.retain(|w| matches_group_mask(&w.symbol, mask));
+    }
+    Ok(list)
+}
+
+fn query_history_orders_filtered(
+    inner: &Mt5Client,
+    from: i64,
+    to: i64,
+    group: Option<&str>,
+    ticket: Option<u64>,
+    position: Option<u64>,
+) -> mt5_bridge::error::Result<Vec<HistoryOrder>> {
+    let mut list = inner.history_orders_filtered(from, to, ticket, position)?;
+    if let Some(mask) = group {
+        list.retain(|h| matches_group_mask(&h.symbol, mask));
     }
     Ok(list)
 }
@@ -4454,6 +4612,7 @@ fn _mt5_bridge_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyTradeResult>()?;
     m.add_class::<PyPosition>()?;
     m.add_class::<PyWorkingOrder>()?;
+    m.add_class::<PyHistoryOrder>()?;
     m.add_class::<PyDeal>()?;
     m.add_class::<PyCalendarEvent>()?;
     streaming::register(m)?;

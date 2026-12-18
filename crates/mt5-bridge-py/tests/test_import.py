@@ -58,6 +58,7 @@ def test_public_types_are_exported():
         "PyTradeResult",
         "PyPosition",
         "PyWorkingOrder",
+        "PyHistoryOrder",
         "PyDeal",
         "PyCalendarEvent",
         "PyPingResult",

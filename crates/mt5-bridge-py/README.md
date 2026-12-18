@@ -82,11 +82,11 @@ MetaQuotes provides an official Python integration (`MetaTrader5`), but:
 |--------|------------|
 | **Connection** | Sync `Client`, async `AsyncClient`, multi-terminal `Mt5Manager`; secret-token or login/password/server auth |
 | **Market Data** | `account_info`, `symbol_info`, `symbol_tick`, `copy_bars`, `copy_bars_np`, `copy_rates_np`, `ping`, `stats`, symbol page/total |
-| **History & Calendar** | `positions`, `pending_orders`, `deals`, `history_orders_total`, `calendar_events`, `calendar_countries` |
+| **History & Calendar** | `positions`, `pending_orders`, `deals`, `history_orders`, `history_orders_total`, `calendar_events`, `calendar_countries` |
 | **Trading** | `order_send` (market/pending), `order_close`, `order_close_with_magic`, `order_modify`, `order_modify_with_magic` |
 | **Subscriptions** | `subscribe_ticks`, `subscribe_trade`, `subscribe_book`, `subscribe_bars` and unsubscribe counterparts |
 | **Event Streaming** | `register_event_callback`, `poll_event`, `events_dropped_total`, `get_orphan_count`, `async for event in client.events()` |
-| **Data Classes** | `PyAccountInfo`, `PyTerminalInfo`, `PySymbolInfo`, `PyTick`, `PyBar`, `PyTradeResult`, `PyPosition`, `PyWorkingOrder`, `PyDeal`, `PyCalendarEvent`, `PyPingResult`, `PyBridgeStats`, `PyEvent` |
+| **Data Classes** | `PyAccountInfo`, `PyTerminalInfo`, `PySymbolInfo`, `PyTick`, `PyBar`, `PyTradeResult`, `PyPosition`, `PyWorkingOrder`, `PyHistoryOrder`, `PyDeal`, `PyCalendarEvent`, `PyPingResult`, `PyBridgeStats`, `PyEvent` |
 | **Platforms** | Windows natively; Wine on Linux with the Windows extension (no native Linux wheels are published) |
 
 ---
@@ -232,6 +232,7 @@ NumPy structured arrays are optional: `copy_bars_np` returns packed 48-byte bar 
 positions = client.positions()          # list[PyPosition]
 orders = client.pending_orders()        # list[PyWorkingOrder]
 deals = client.deals(from_ts, to_ts)    # list[PyDeal]
+historical_orders = client.history_orders(from_ts, to_ts, group="*USD*")  # list[PyHistoryOrder]
 history_orders_total = client.history_orders_total(from_ts, to_ts)  # int
 events = client.calendar_events(from_ts, to_ts)  # list[PyCalendarEvent]
 countries = client.calendar_countries() # list[str]
@@ -426,6 +427,7 @@ All data classes are constructible directly and also returned by the client.
 | `PyTradeResult` | `PyTradeResult(retcode, deal, order, position, volume, price)` | `retcode`, `deal`, `order`, `position`, `volume`, `price` |
 | `PyPosition` | `PyPosition()` | `ticket`, `time`, `position_type`, `magic`, `volume`, `price_open`, `stop_loss`, `take_profit`, `price_current`, `profit`, `swap`, `symbol`, `comment` |
 | `PyWorkingOrder` | `PyWorkingOrder()` | `ticket`, `time_setup`, `time_setup_msc`, `time_done`, `time_done_msc`, `time_expiration`, `order_type`, `type_time`, `type_filling`, `state`, `magic`, `position_id`, `position_by_id`, `reason`, `volume_initial`, `volume_current`, `price_open`, `stop_loss`, `take_profit`, `price_current`, `price_stoplimit`, `symbol`, `comment`, `external_id` |
+| `PyHistoryOrder` | `PyHistoryOrder()` | Same 24 order fields as `PyWorkingOrder`, with `state` identifying filled, canceled, expired, or rejected historical orders |
 | `PyDeal` | `PyDeal()` | `ticket`, `order`, `position_id`, `time`, `direction`, `entry`, `magic`, `volume`, `price`, `commission`, `swap`, `profit`, `symbol`, `comment` |
 | `PyCalendarEvent` | `PyCalendarEvent()` | `id`, `time`, `country`, `currency`, `importance`, `title`, `actual`, `forecast`, `previous` |
 | `PyEvent` | `PyEvent(event_type, payload)` | `event_type` (u16), `payload` (bytes) |
@@ -433,6 +435,7 @@ All data classes are constructible directly and also returned by the client.
 **Data class methods**
 
 - `PyWorkingOrder` exposes all 24 official MT5 order fields; `order_type` is one of `buy`, `sell`, `buy_limit`, `sell_limit`, `buy_stop`, or `sell_stop`.
+- `PyHistoryOrder` exposes the same 24 official MT5 order fields for historical orders; `state` carries the MT5 order state (for example filled, canceled, expired, or rejected).
 - `PyAccountInfo` fields follow the official MT5 account fields. `profit` and `margin_level` are broker-reported float attributes (replacing the earlier derived `profit()` and `margin_level()` methods). `free_margin` remains a read/write property alias for `margin_free`.
 - `PyTick.spread()` → float (`ask - bid`)
 - `PyTick.mid()` → float (`(ask + bid) / 2`)
@@ -479,6 +482,7 @@ All data classes are constructible directly and also returned by the client.
 | `client.positions()` | list[PyPosition] | Open positions |
 | `client.pending_orders()` | list[PyWorkingOrder] | Working pending orders |
 | `client.deals(from, to)` | list[PyDeal] | Deal history in time range |
+| `client.history_orders(from_, to, group=None, ticket=None, position=None)` | list[PyHistoryOrder] | Historical orders with optional group, ticket, or position filters |
 | `client.history_orders_total(from_, to)` | int | Number of historical orders in a UTC time range |
 | `client.calendar_events(from, to)` | list[PyCalendarEvent] | Economic calendar events |
 | `client.calendar_countries()` | list[str] | Calendar countries |
@@ -521,6 +525,7 @@ All data classes are constructible directly and also returned by the client.
 | `await client.copy_rates_chunked_detailed(symbol, timeframe, start, end, chunk_bars=2000)` | HistoryResult | Chunked rates with `.to_numpy()` / `.to_columns()` |
 | `await client.ping()` | `PyPingResult` | Server time, RTT |
 | `await client.stats()` | `PyBridgeStats` | Bridge stats |
+| `await client.history_orders(from_, to, group=None, ticket=None, position=None)` | list[PyHistoryOrder] | Historical orders with optional group, ticket, or position filters |
 | `await client.history_orders_total(from_, to)` | int | Number of historical orders in a UTC time range |
 | `await client.order_send(...)` | `PyTradeResult` | Place order (same params as sync) |
 | `await client.order_close(ticket)` | `PyTradeResult` | Close position |

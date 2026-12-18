@@ -61,6 +61,7 @@ To automate terminal login and EA attachment on Windows or Wine, use the scripts
 | `mt5.orders_get(symbol=..., group=..., ticket=...)` | `client.pending_orders(magic=None, symbol=None, group=None, ticket=None)` | Supports filtering by `magic`, `symbol`, `group`, or `ticket`. |
 | `mt5.history_deals_total(date_from, date_to)` | `client.history_deals_total(from_, to)` | Returns `int`. |
 | `mt5.history_orders_total(date_from, date_to)` | `client.history_orders_total(from_, to)` | Returns `int`. |
+| `mt5.history_orders_get(date_from, date_to, group=..., ticket=..., position=...)` | `client.history_orders(from_, to, group=None, ticket=None, position=None)` | Supports filtering by symbol group mask, ticket, or position id; a ticket or position filter searches all available history. |
 | `mt5.history_deals_get(date_from, date_to, ...)` | `client.deals(from_, to, magic=None, symbol=None)` | Supports filtering by `magic` and `symbol`. |
 | *(close by opposite/partial)* | `client.close_position(ticket, volume=None, deviation=None, magic=None)` | `volume` enables partial close. |
 | *(modify SL/TP)* | `client.order_modify(ticket, sl_mode, sl, tp_mode, tp)` | Modes are `"keep"`, `"clear"`, or `"set"`. |
@@ -82,7 +83,7 @@ All standard MT5 constants are exposed at both the package root (`mt5_bridge_py`
 ## 4. Return Types & NumPy Compatibility
 
 - The official `MetaTrader5` package returns `namedtuple` objects for single-record queries and `numpy.ndarray` structured arrays for `copy_rates_*`.
-- `mt5_bridge_py` returns typed Rust-backed classes (`PyAccountInfo`, `PySymbolInfo`, `PyTick`, `PyBar`, `Rate`, `PyPosition`, `PyWorkingOrder`, `PyDeal`, `PyTradeResult`) with property access and helper methods.
+- `mt5_bridge_py` returns typed Rust-backed classes (`PyAccountInfo`, `PySymbolInfo`, `PyTick`, `PyBar`, `Rate`, `PyPosition`, `PyWorkingOrder`, `PyHistoryOrder`, `PyDeal`, `PyTradeResult`) with property access and helper methods.
 - For drop-in `namedtuple` compatibility on quotes/bars/rates, call `.as_namedtuple()` on `PyTick`, `TickEvent`, `PyBar`, or `Rate`.
 - For NumPy structured arrays, use `copy_bars_np`, `copy_rates_np`, `copy_rates_chunked_np`, or `HistoryResult.to_numpy()`. When `numpy` is not installed, these methods return a dict of typed `array.array` columns; `HistoryResult.to_columns()` always returns the same columnar dict.
 

@@ -598,6 +598,53 @@ fn test_live_history_orders_total() {
 }
 
 #[test]
+fn test_live_history_orders_get() {
+    let (client, _guard) = require_client_or_skip!("test_live_history_orders_get");
+
+    let now = Utc::now().timestamp();
+    let from = now - (30 * 86400);
+    let orders = client
+        .history_orders(from, now)
+        .expect("client.history_orders failed");
+    let total = client
+        .history_orders_total(from, now)
+        .expect("client.history_orders_total failed");
+    println!(
+        "Live history orders retrieved: {} (total {})",
+        orders.len(),
+        total
+    );
+    assert_eq!(orders.len() as u32, total);
+    for order in &orders {
+        assert!(order.ticket > 0);
+        assert!(!order.symbol.is_empty());
+        assert!(order.state >= 0);
+    }
+    if let Some(first) = orders.first() {
+        let by_ticket = client
+            .history_orders_filtered(0, 0, Some(first.ticket), None)
+            .expect("history order ticket lookup failed");
+        assert_eq!(by_ticket.len(), 1);
+        assert_eq!(by_ticket[0].ticket, first.ticket);
+        if first.position_id > 0 {
+            let by_position = client
+                .history_orders_filtered(0, 0, None, Some(first.position_id))
+                .expect("history order position lookup failed");
+            assert!(by_position.iter().any(|o| o.ticket == first.ticket));
+        }
+    }
+    let future = now + 86400;
+    assert!(client
+        .history_orders(future, future + 3600)
+        .expect("future history orders failed")
+        .is_empty());
+    assert!(matches!(
+        client.history_orders(now, from),
+        Err(Mt5Error::InvalidTimeRange { .. })
+    ));
+}
+
+#[test]
 fn test_live_order_manager_reconciliation_with_deals() {
     use mt5_bridge::{LifecycleState, OrderManager};
 

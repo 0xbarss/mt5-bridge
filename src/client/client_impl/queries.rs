@@ -79,6 +79,43 @@ impl Mt5Client {
         self.direct.history_orders_total(from, to)
     }
 
+    /// Maximum number of historical orders fetched by a single
+    /// [`history_orders_filtered`](Self::history_orders_filtered) call.
+    pub const HISTORY_ORDERS_CAPACITY: usize = 4096;
+
+    /// Query historical orders (filled, canceled, expired, or rejected) in `[from, to]`
+    /// (UTC seconds).
+    pub fn history_orders(&self, from: i64, to: i64) -> Result<Vec<HistoryOrder>> {
+        self.history_orders_filtered(from, to, None, None)
+    }
+
+    /// Query historical orders (filled, canceled, expired, or rejected), optionally filtered
+    /// by order ticket and/or position identifier.
+    ///
+    /// When `ticket` or `position` is supplied, the EA searches the complete available order
+    /// history and ignores the `[from, to]` range, matching the official MT5 history query
+    /// semantics. Otherwise only orders with `from <= time_setup <= to` are returned.
+    ///
+    /// If the result would exceed [`HISTORY_ORDERS_CAPACITY`](Self::HISTORY_ORDERS_CAPACITY),
+    /// an error is returned instead of a silently truncated list. Narrow the time window or
+    /// filter and retry.
+    pub fn history_orders_filtered(
+        &self,
+        from: i64,
+        to: i64,
+        ticket: Option<u64>,
+        position: Option<u64>,
+    ) -> Result<Vec<HistoryOrder>> {
+        if from > to {
+            return Err(Mt5Error::InvalidTimeRange {
+                start: from,
+                end: to,
+            });
+        }
+        self.direct
+            .history_orders_filtered(from, to, ticket, position)
+    }
+
     /// Maximum number of symbols returned by a single [`symbols`](Self::symbols) call.
     pub const SYMBOLS_PAGE_SIZE: u32 = 1000;
 

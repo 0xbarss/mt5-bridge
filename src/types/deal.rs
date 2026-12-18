@@ -52,6 +52,8 @@ pub struct Deal {
     pub position_id: u64,
     /// Execution time (UTC seconds unless the EA is configured for raw broker time).
     pub time: i64,
+    /// Execution time in milliseconds (UTC unless the EA is configured for raw broker time).
+    pub time_msc: i64,
     pub direction: OrderType,
     pub entry: DealEntry,
     pub magic: u64,
@@ -60,8 +62,14 @@ pub struct Deal {
     pub commission: f64,
     pub swap: f64,
     pub profit: f64,
+    /// Deal fee (applies to all deal types, including non-trade deals).
+    pub fee: f64,
+    /// Deal reason (`ENUM_DEAL_REASON`).
+    pub reason: i32,
     pub symbol: String,
     pub comment: String,
+    /// External deal ID (e.g. a deposit/withdrawal reference), truncated to 32 bytes.
+    pub external_id: String,
 }
 
 impl Deal {
@@ -71,17 +79,20 @@ impl Deal {
             String::from_utf8_lossy(&bytes[..len]).trim().to_string()
         };
         // Copy packed fields to locals (avoids taking references to packed fields).
-        let (sym, cmt) = (raw.symbol, raw.comment);
+        let (sym, cmt, ext) = (raw.symbol, raw.comment, raw.external_id);
+        // Map MT5 deal type to a direction. Non-trade deal types have no buy/sell
+        // direction; fall back to Buy for unknown/non-trade types.
+        let direction = match raw.deal_type {
+            1 => OrderType::Sell,
+            _ => OrderType::Buy,
+        };
         Self {
             ticket: raw.ticket,
             order: raw.order,
             position_id: raw.position_id,
             time: raw.time,
-            direction: if raw.deal_type == 1 {
-                OrderType::Sell
-            } else {
-                OrderType::Buy
-            },
+            time_msc: raw.time_msc,
+            direction,
             entry: DealEntry::from_raw(raw.entry),
             magic: raw.magic,
             volume: raw.volume,
@@ -89,8 +100,11 @@ impl Deal {
             commission: raw.commission,
             swap: raw.swap,
             profit: raw.profit,
+            fee: raw.fee,
+            reason: raw.reason,
             symbol: fixed(&sym),
             comment: fixed(&cmt),
+            external_id: fixed(&ext),
         }
     }
 }

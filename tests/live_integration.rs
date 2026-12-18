@@ -559,8 +559,13 @@ fn test_live_deal_history() {
     println!("Live deals retrieved from history: {}", deals.len());
     for deal in &deals {
         assert!(deal.ticket > 0);
-        assert!(!deal.symbol.is_empty());
     }
+    // At least one trade-type deal should carry a symbol; non-trade deals
+    // (balance, credit, charge, ...) may legitimately have an empty symbol.
+    assert!(
+        deals.iter().any(|d| !d.symbol.is_empty()),
+        "expected at least one deal with a symbol"
+    );
 }
 
 #[test]

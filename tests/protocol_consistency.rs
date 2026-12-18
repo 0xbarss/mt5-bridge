@@ -222,6 +222,7 @@ fn deal_struct_field_order_is_identical_on_wire() {
         order: 2,
         position_id: 3,
         time: 4,
+        time_msc: 4000,
         deal_type: 5,
         entry: 6,
         magic: 7,
@@ -230,18 +231,29 @@ fn deal_struct_field_order_is_identical_on_wire() {
         commission: 10.0,
         swap: 11.0,
         profit: 12.0,
+        fee: 13.0,
+        reason: 14,
         ..Default::default()
     };
-    let bytes: [u8; 152] = unsafe { std::mem::transmute(d) };
+    let bytes: [u8; 204] = unsafe { std::mem::transmute(d) };
     let u64_at = |o: usize| u64::from_le_bytes(bytes[o..o + 8].try_into().unwrap());
     let i32_at = |o: usize| i32::from_le_bytes(bytes[o..o + 4].try_into().unwrap());
     let f64_at = |o: usize| f64::from_le_bytes(bytes[o..o + 8].try_into().unwrap());
     assert_eq!((u64_at(0), u64_at(8), u64_at(16), u64_at(24)), (1, 2, 3, 4));
-    assert_eq!((i32_at(32), i32_at(36), u64_at(40)), (5, 6, 7));
+    assert_eq!(u64_at(32), 4000);
+    assert_eq!((i32_at(40), i32_at(44), u64_at(48)), (5, 6, 7));
     assert_eq!(
-        (f64_at(48), f64_at(56), f64_at(64), f64_at(72), f64_at(80)),
-        (8.0, 9.0, 10.0, 11.0, 12.0)
+        (
+            f64_at(56),
+            f64_at(64),
+            f64_at(72),
+            f64_at(80),
+            f64_at(88),
+            f64_at(96)
+        ),
+        (8.0, 9.0, 10.0, 11.0, 12.0, 13.0)
     );
+    assert_eq!(i32_at(104), 14);
 }
 
 #[test]
@@ -668,16 +680,20 @@ fn ea_deals_request_layout_matches_rust_wire_order() {
         "DEAL_ORDER",
         "DEAL_POSITION_ID",
         "PackI64(data, deal_time)",
-        "PackI32(data, (deal_type",
-        "DEAL_ENTRY",
+        "PackI64(data, deal_time_msc)",
+        "PackI32(data, (int)deal_type)",
+        "PackI32(data, (int)deal_entry)",
         "PackU64(data, deal_magic)",
         "DEAL_VOLUME",
         "DEAL_PRICE",
         "DEAL_COMMISSION",
         "DEAL_SWAP",
         "DEAL_PROFIT",
+        "DEAL_FEE",
+        "PackI32(data, (int)deal_reason)",
         "PackFixedString32(data, sym)",
         "DEAL_COMMENT",
+        "DEAL_EXTERNAL_ID",
     ]
     .iter()
     .map(|k| h.rfind(k).unwrap_or_else(|| panic!("EA missing {k}")))

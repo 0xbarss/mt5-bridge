@@ -1045,7 +1045,7 @@ fn test_all_wire_abi_layouts_and_sizes() {
     assert_eq!(std::mem::size_of::<Mt5TradeResult>(), 44);
     assert_eq!(std::mem::size_of::<Mt5Position>(), 148);
     assert_eq!(std::mem::size_of::<Mt5Order>(), 244);
-    assert_eq!(std::mem::size_of::<Mt5Deal>(), 152);
+    assert_eq!(std::mem::size_of::<Mt5Deal>(), 204);
     assert_eq!(std::mem::size_of::<PacketHdr>(), 16);
     assert_eq!(std::mem::size_of::<Mt5TickEvent>(), 88);
     assert_eq!(std::mem::size_of::<Mt5TradeEvent>(), 176);

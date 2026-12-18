@@ -55,7 +55,7 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 | `PyPosition` | `PyPosition()` | `ticket`, `time`, `position_type`, `magic`, `volume`, `price_open`, `stop_loss`, `take_profit`, `price_current`, `profit`, `swap`, `symbol`, `comment` |
 | `PyWorkingOrder` | `PyWorkingOrder()` | `ticket`, `time_setup`, `time_setup_msc`, `time_done`, `time_done_msc`, `time_expiration`, `order_type`, `type_time`, `type_filling`, `state`, `magic`, `position_id`, `position_by_id`, `reason`, `volume_initial`, `volume_current`, `price_open`, `stop_loss`, `take_profit`, `price_current`, `price_stoplimit`, `symbol`, `comment`, `external_id` |
 | `PyHistoryOrder` | `PyHistoryOrder()` | Same 24 order fields as `PyWorkingOrder`, with `state` identifying filled, canceled, expired, or rejected historical orders |
-| `PyDeal` | `PyDeal()` | `ticket`, `order`, `position_id`, `time`, `direction`, `entry`, `magic`, `volume`, `price`, `commission`, `swap`, `profit`, `symbol`, `comment` |
+| `PyDeal` | `PyDeal()` | `ticket`, `order`, `position_id`, `time`, `time_msc`, `direction`, `entry`, `magic`, `volume`, `price`, `commission`, `swap`, `profit`, `fee`, `reason`, `symbol`, `comment`, `external_id` |
 | `PyCalendarEvent` | `PyCalendarEvent()` | `id`, `time`, `country`, `currency`, `importance`, `title`, `actual`, `forecast`, `previous` |
 | `PyEvent` | `PyEvent(event_type, payload)` | `event_type` (u16), `payload` (bytes) |
 

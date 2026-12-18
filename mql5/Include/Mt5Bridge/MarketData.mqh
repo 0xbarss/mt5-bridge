@@ -666,10 +666,11 @@ void HandleOrdersGet(long h, const uchar &payload[], uint len) {
 // Request layout (must match Rust client in src/client/client_impl/direct.rs):
 //     i64 from, i64 to, u64 magic_filter, str symbol_filter,
 //     u64 ticket_filter, u64 position_filter, i32 offset, i32 max_items
-// Response: status = total matching count, payload = up to max_items 152-byte Mt5Deal records
+// Response: status = total matching count, payload = up to max_items 204-byte Mt5Deal records
 // (layout in src/ffi.rs) starting at match index offset.
-// Only BUY/SELL deals are returned. A non-zero ticket or position filter searches complete
-// available deal history and ignores [from, to].
+// All deal types are returned (BUY/SELL plus balance, credit, charge, correction,
+// bonus, commission, interest, tax, ...). A non-zero ticket or position filter searches
+// complete available deal history and ignores [from, to].
 void HandleDealsGet(long h, const uchar &payload[], uint len) {
     int off = 0;
     long from_utc = 0, to_utc = 0;
@@ -718,9 +719,6 @@ void HandleDealsGet(long h, const uchar &payload[], uint len) {
         ulong ticket = HistoryDealGetTicket(i);
         if (ticket == 0) continue;
 
-        long deal_type = HistoryDealGetInteger(ticket, DEAL_TYPE);
-        if (deal_type != DEAL_TYPE_BUY && deal_type != DEAL_TYPE_SELL) continue;  // skip balance/credit/etc.
-
         if (ticket_filter > 0 && ticket != ticket_filter) continue;
         if (position_filter > 0 &&
             (ulong)HistoryDealGetInteger(ticket, DEAL_POSITION_ID) != position_filter) continue;
@@ -737,22 +735,34 @@ void HandleDealsGet(long h, const uchar &payload[], uint len) {
         if (count >= max_items) continue;
 
         long deal_time = HistoryDealGetInteger(ticket, DEAL_TIME);
-        if (InpConvertToUTC) deal_time -= GetServerUtcOffset((datetime)deal_time);
+        long deal_time_msc = HistoryDealGetInteger(ticket, DEAL_TIME_MSC);
+        if (InpConvertToUTC) {
+            deal_time -= GetServerUtcOffset((datetime)deal_time);
+            deal_time_msc -= GetServerUtcOffset((datetime)deal_time) * 1000;
+        }
+
+        long deal_type = HistoryDealGetInteger(ticket, DEAL_TYPE);
+        long deal_entry = HistoryDealGetInteger(ticket, DEAL_ENTRY);
+        long deal_reason = HistoryDealGetInteger(ticket, DEAL_REASON);
 
         PackU64(data, ticket);
         PackU64(data, (ulong)HistoryDealGetInteger(ticket, DEAL_ORDER));
         PackU64(data, (ulong)HistoryDealGetInteger(ticket, DEAL_POSITION_ID));
         PackI64(data, deal_time);
-        PackI32(data, (deal_type == DEAL_TYPE_SELL) ? 1 : 0);
-        PackI32(data, (int)HistoryDealGetInteger(ticket, DEAL_ENTRY));
+        PackI64(data, deal_time_msc);
+        PackI32(data, (int)deal_type);
+        PackI32(data, (int)deal_entry);
         PackU64(data, deal_magic);
         PackF64(data, HistoryDealGetDouble(ticket, DEAL_VOLUME));
         PackF64(data, HistoryDealGetDouble(ticket, DEAL_PRICE));
         PackF64(data, HistoryDealGetDouble(ticket, DEAL_COMMISSION));
         PackF64(data, HistoryDealGetDouble(ticket, DEAL_SWAP));
         PackF64(data, HistoryDealGetDouble(ticket, DEAL_PROFIT));
+        PackF64(data, HistoryDealGetDouble(ticket, DEAL_FEE));
+        PackI32(data, (int)deal_reason);
         PackFixedString32(data, sym);
         PackFixedString32(data, HistoryDealGetString(ticket, DEAL_COMMENT));
+        PackFixedString32(data, HistoryDealGetString(ticket, DEAL_EXTERNAL_ID));
 
         count++;
     }

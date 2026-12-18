@@ -1275,6 +1275,7 @@ impl TradingBackend for DryRunBackend {
                 order: d.order,
                 position_id: d.position_id,
                 time: d.time,
+                time_msc: 0,
                 direction: d.direction,
                 entry: d.entry,
                 magic: d.magic,
@@ -1283,8 +1284,11 @@ impl TradingBackend for DryRunBackend {
                 commission: 0.0,
                 swap: 0.0,
                 profit: 0.0,
+                fee: 0.0,
+                reason: 0,
                 symbol: d.symbol.clone(),
                 comment: String::new(),
+                external_id: String::new(),
             })
             .collect())
     }
@@ -1632,6 +1636,7 @@ impl TradingBackend for ReplayBackend {
                 order: d.order,
                 position_id: d.position_id,
                 time: d.time,
+                time_msc: 0,
                 direction: d.direction,
                 entry: d.entry,
                 magic: d.magic,
@@ -1640,8 +1645,11 @@ impl TradingBackend for ReplayBackend {
                 commission: 0.0,
                 swap: 0.0,
                 profit: 0.0,
+                fee: 0.0,
+                reason: 0,
                 symbol: d.symbol.clone(),
                 comment: String::new(),
+                external_id: String::new(),
             })
             .collect())
     }

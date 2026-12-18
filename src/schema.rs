@@ -412,7 +412,7 @@ mod tests {
             ("Mt5TradeResult", 44),
             ("Mt5Position", 148),
             ("Mt5Order", 244),
-            ("Mt5Deal", 152),
+            ("Mt5Deal", 204),
             ("Mt5TickEvent", 88),
             ("Mt5TradeEvent", 176),
             ("Mt5BookEvent", 72),

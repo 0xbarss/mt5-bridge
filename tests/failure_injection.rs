@@ -532,6 +532,7 @@ fn entry_deal(ticket: u64, order: u64, position_id: u64, cid: &str, vol: f64, pr
         order,
         position_id,
         time: chrono::Utc::now().timestamp(),
+        time_msc: chrono::Utc::now().timestamp_millis(),
         direction: OrderType::Buy,
         entry: DealEntry::In,
         magic: MAGIC,
@@ -540,8 +541,11 @@ fn entry_deal(ticket: u64, order: u64, position_id: u64, cid: &str, vol: f64, pr
         commission: 0.0,
         swap: 0.0,
         profit: 0.0,
+        fee: 0.0,
+        reason: 0,
         symbol: "EURUSD".to_string(),
         comment: format!("cid:{}", wire_id(cid)),
+        external_id: String::new(),
     }
 }
 

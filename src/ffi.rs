@@ -248,7 +248,11 @@ impl Default for Mt5Order {
     }
 }
 
-/// Wire format for a completed deal from MT5 history (152 bytes).
+/// Wire format for a completed deal from MT5 history (204 bytes).
+///
+/// Fields beyond `profit` (fee, reason, external_id) apply to all deal types,
+/// including non-trade deals (balance, credit, charge, correction, bonus,
+/// commission, interest, tax, ...).
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[repr(C, packed)]
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -257,7 +261,8 @@ pub struct Mt5Deal {
     pub order: u64,
     pub position_id: u64,
     pub time: i64,
-    pub deal_type: i32, // 0 = Buy, 1 = Sell (non-trade deals are filtered out by the EA)
+    pub time_msc: i64,
+    pub deal_type: i32, // MT5 ENUM_DEAL_TYPE (0=BUY, 1=SELL, plus non-trade types)
     pub entry: i32,     // 0 = In, 1 = Out, 2 = InOut, 3 = OutBy
     pub magic: u64,
     pub volume: f64,
@@ -265,8 +270,11 @@ pub struct Mt5Deal {
     pub commission: f64,
     pub swap: f64,
     pub profit: f64,
+    pub fee: f64,
+    pub reason: i32, // MT5 ENUM_DEAL_REASON
     pub symbol: [u8; 32],
     pub comment: [u8; 32],
+    pub external_id: [u8; 32], // DEAL_EXTERNAL_ID (fixed 32-byte buffer)
 }
 
 impl Default for Mt5Deal {
@@ -276,6 +284,7 @@ impl Default for Mt5Deal {
             order: 0,
             position_id: 0,
             time: 0,
+            time_msc: 0,
             deal_type: 0,
             entry: 0,
             magic: 0,
@@ -284,8 +293,11 @@ impl Default for Mt5Deal {
             commission: 0.0,
             swap: 0.0,
             profit: 0.0,
+            fee: 0.0,
+            reason: 0,
             symbol: [0u8; 32],
             comment: [0u8; 32],
+            external_id: [0u8; 32],
         }
     }
 }
@@ -546,7 +558,7 @@ const_assert_eq!(std::mem::size_of::<Mt5Tick>(), 44);
 const_assert_eq!(std::mem::size_of::<Mt5TradeResult>(), 44);
 const_assert_eq!(std::mem::size_of::<Mt5Position>(), 148);
 const_assert_eq!(std::mem::size_of::<Mt5Order>(), 244);
-const_assert_eq!(std::mem::size_of::<Mt5Deal>(), 152);
+const_assert_eq!(std::mem::size_of::<Mt5Deal>(), 204);
 const_assert_eq!(std::mem::size_of::<PacketHdr>(), 16);
 const_assert_eq!(std::mem::size_of::<Mt5TickEvent>(), 88);
 const_assert_eq!(std::mem::size_of::<Mt5TradeEvent>(), 176);
@@ -565,7 +577,7 @@ assert_eq_size!(Mt5Tick, [u8; 44]);
 assert_eq_size!(Mt5TradeResult, [u8; 44]);
 assert_eq_size!(Mt5Position, [u8; 148]);
 assert_eq_size!(Mt5Order, [u8; 244]);
-assert_eq_size!(Mt5Deal, [u8; 152]);
+assert_eq_size!(Mt5Deal, [u8; 204]);
 assert_eq_size!(PacketHdr, [u8; 16]);
 assert_eq_size!(Mt5TickEvent, [u8; 88]);
 assert_eq_size!(Mt5TradeEvent, [u8; 176]);

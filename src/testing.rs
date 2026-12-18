@@ -1343,11 +1343,14 @@ fn record_execution(
         order: order_ticket,
         position_id: order_ticket,
         time: 1_700_000_200,
+        time_msc: 1_700_000_200_000,
         deal_type: otype,
         entry: 0,
         volume: vol,
         price: exec_price,
         magic,
+        fee: 0.0,
+        reason: 0,
         ..Default::default()
     };
     write_fixed_cstr(&mut deal.symbol, sym);
@@ -1708,11 +1711,14 @@ mod tests {
                     order: i + 10_000,
                     position_id: i + 20_000,
                     time: 1_700_000_000 + i as i64,
+                    time_msc: (1_700_000_000 + i as i64) * 1000,
                     deal_type: if i % 2 == 0 { 1 } else { 0 },
                     entry: 0,
                     magic: if i % 2 == 0 { 777 } else { 888 },
                     volume: 0.1,
                     price: 1.0850,
+                    fee: 0.0,
+                    reason: 0,
                     ..Default::default()
                 };
                 write_fixed_cstr(

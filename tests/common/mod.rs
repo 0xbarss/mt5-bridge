@@ -166,6 +166,7 @@ impl MockBroker {
                 order: t,
                 position_id: p.ticket,
                 time: chrono::Utc::now().timestamp(),
+                time_msc: chrono::Utc::now().timestamp_millis(),
                 direction: if p.is_buy() {
                     OrderType::Sell
                 } else {
@@ -178,8 +179,11 @@ impl MockBroker {
                 commission: 0.0,
                 swap: 0.0,
                 profit: 0.0,
+                fee: 0.0,
+                reason: 0,
                 symbol: p.symbol.clone(),
                 comment: "[sl]".to_string(),
+                external_id: String::new(),
             };
             g.deals.push((d, 0));
         }
@@ -275,6 +279,7 @@ impl Inner {
                     order: order_ticket,
                     position_id: pos_ticket,
                     time: now,
+                    time_msc: now * 1000,
                     direction: req.order_type,
                     entry: DealEntry::In,
                     magic,
@@ -283,8 +288,11 @@ impl Inner {
                     commission: 0.0,
                     swap: 0.0,
                     profit: 0.0,
+                    fee: 0.0,
+                    reason: 0,
                     symbol: req.symbol.clone(),
                     comment: comment.clone(),
+                    external_id: String::new(),
                 },
                 visible_from,
             ));

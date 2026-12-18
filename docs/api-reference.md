@@ -523,9 +523,10 @@ Completed trade execution from MT5 trade history:
 # use mt5_bridge::{DealEntry, OrderType};
 pub struct Deal {
     pub ticket: u64, pub order: u64, pub position_id: u64, pub time: i64,
-    pub direction: OrderType, pub entry: DealEntry, pub magic: u64,
+    pub time_msc: i64, pub direction: OrderType, pub entry: DealEntry, pub magic: u64,
     pub volume: f64, pub price: f64, pub commission: f64, pub swap: f64,
-    pub profit: f64, pub symbol: String, pub comment: String,
+    pub profit: f64, pub fee: f64, pub reason: i32, pub symbol: String,
+    pub comment: String, pub external_id: String,
 }
 ```
 

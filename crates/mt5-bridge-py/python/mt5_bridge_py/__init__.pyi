@@ -596,6 +596,7 @@ class PyDeal:
     order: int
     position_id: int
     time: int
+    time_msc: int
     direction: str
     entry: str
     magic: int
@@ -604,8 +605,11 @@ class PyDeal:
     commission: float
     swap: float
     profit: float
+    fee: float
+    reason: int
     symbol: str
     comment: str
+    external_id: str
     def __init__(self) -> None: ...
 
 class PyCalendarEvent:

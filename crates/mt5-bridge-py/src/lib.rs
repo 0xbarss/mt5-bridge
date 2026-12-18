@@ -1857,6 +1857,8 @@ pub struct PyDeal {
     #[pyo3(get, set)]
     pub time: i64,
     #[pyo3(get, set)]
+    pub time_msc: i64,
+    #[pyo3(get, set)]
     pub direction: String,
     #[pyo3(get, set)]
     pub entry: String,
@@ -1873,9 +1875,15 @@ pub struct PyDeal {
     #[pyo3(get, set)]
     pub profit: f64,
     #[pyo3(get, set)]
+    pub fee: f64,
+    #[pyo3(get, set)]
+    pub reason: i32,
+    #[pyo3(get, set)]
     pub symbol: String,
     #[pyo3(get, set)]
     pub comment: String,
+    #[pyo3(get, set)]
+    pub external_id: String,
 }
 
 #[pymethods]
@@ -1900,6 +1908,7 @@ impl From<Deal> for PyDeal {
             order: d.order,
             position_id: d.position_id,
             time: d.time,
+            time_msc: d.time_msc,
             direction: if d.direction.is_buy() {
                 "buy".to_string()
             } else {
@@ -1918,8 +1927,11 @@ impl From<Deal> for PyDeal {
             commission: d.commission,
             swap: d.swap,
             profit: d.profit,
+            fee: d.fee,
+            reason: d.reason,
             symbol: d.symbol,
             comment: d.comment,
+            external_id: d.external_id,
         }
     }
 }

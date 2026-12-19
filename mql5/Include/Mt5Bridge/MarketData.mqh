@@ -140,7 +140,7 @@ void SendTicksResponse(long h, const MqlTick &ticks[], int send_ticks) {
         return;
     }
 
-    // Serialise as packed wire format: i64 (time_msc UTC) + 3*f64 + u64 + u32 = 44 bytes
+    // Serialise as packed wire format: i64 (time_msc UTC) + 3*f64 + u64 + u32 + f64 = 52 bytes
     // (matches Mt5Tick in src/ffi.rs).
     uchar data[];
     for (int i = 0; i < send_ticks; i++) {
@@ -155,6 +155,7 @@ void SendTicksResponse(long h, const MqlTick &ticks[], int send_ticks) {
         PackF64(data, ticks[i].last);
         PackU64(data, ticks[i].volume);
         PackU32(data, ticks[i].flags);
+        PackF64(data, ticks[i].volume_real);
     }
     SendResponse(h, send_ticks, data, (uint)ArraySize(data));
 }
@@ -270,7 +271,7 @@ void HandleCopyTicksRange(long h, const uchar &payload[], uint len) {
         return;
     }
 
-    // Cap single-frame response below MAX_PAYLOAD_SIZE (16 MiB / 44 B ~= 381k ticks);
+    // Cap single-frame response below MAX_PAYLOAD_SIZE (16 MiB / 52 B ~= 319k ticks);
     // status -2 signals the client to bisect the time range into smaller chunks.
     if (filled > 350000) {
         uchar e[1];

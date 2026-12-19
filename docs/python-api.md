@@ -69,6 +69,9 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 | `PositionBook` | Returned by `reconnecting_client.position_book()` | `open_positions`, `closed_positions`, `has_unknown`, `get(ticket)` |
 | `BookPosition` | Entry in `PositionBook.open_positions` / `closed_positions` | `position_ticket`, `magic`, `symbol`, `direction`, `volume`, `state`, `stop_loss`, `take_profit`, `entry_price`, `deals`, `exit_price`, `exit_time`, `exit_reason` |
 | `BookDeal` | Entry in `BookPosition.deals` | `deal_ticket`, `order_ticket`, `position_ticket`, `time`, `entry`, `direction`, `volume`, `price`, `reason`, `comment` |
+| `BookLevel` | `BookLevel(price=0.0, volume=0.0)` | `price`, `volume` |
+| `BookSnapshot` | `BookSnapshot(symbol="", time_msc=0, bids=None, asks=None)` | `symbol`, `time_msc`, `bids` (`list[BookLevel]`), `asks` (`list[BookLevel]`); `imbalance(levels)`, `weighted_mid()` |
+| `BookStream` | `BookStream(symbol, throttle_ms=100)` | `on_event(event)`, `snapshot(time_msc)`, `maybe_emit(time_msc)`, `reset()`, `bid_levels`, `ask_levels` |
 
 ### Data Class Methods
 
@@ -191,6 +194,42 @@ assert disc.recv(1000) is True  # disconnect notification
 | `client.unsubscribe_book(symbol)` | `None` | Unsubscribe book |
 | `client.subscribe_bars(symbol, timeframe)` | `bool` | Subscribe to closed-bar push |
 | `client.unsubscribe_bars(symbol, timeframe)` | `None` | Unsubscribe bars |
+
+### Depth of Book (Level II)
+
+`BookStream` assembles depth-of-book levels from pushed `BookEvent`s into a
+`BookSnapshot` with imbalance and weighted-mid metrics:
+
+```python
+import mt5_bridge_py as mb
+
+client = mb.Client.connect_with_secret("test")
+client.subscribe_book("EURUSD")
+
+stream = mb.BookStream("EURUSD", throttle_ms=100)
+sub = client.book_subscription("EURUSD")
+
+# Drain a few events into the stream and snap the book.
+for _ in range(5):
+    ev = sub.recv(timeout_ms=1000)
+    if ev is not None:
+        stream.on_event(ev)
+
+snap = stream.snapshot(ev.time_msc)
+print(f"imbalance(5) = {snap.imbalance(5):+.3f}")
+print(f"weighted_mid = {snap.weighted_mid():.5f}")
+print(f"bids = {[(l.price, l.volume) for l in snap.bids]}")
+print(f"asks = {[(l.price, l.volume) for l in snap.asks]}")
+
+client.unsubscribe_book("EURUSD")
+client.shutdown()
+```
+
+- `imbalance(levels)` returns `(bid_volume - ask_volume) / (bid_volume + ask_volume)`
+  across the first `levels` levels of each side (`+1.0` bid-only, `-1.0`
+  ask-only, `0.0` balanced or empty).
+- `weighted_mid()` returns the volume-weighted mid price across the top level
+  of each side, weighting each side's price by the opposing side's volume.
 
 ### Symbol Selection
 

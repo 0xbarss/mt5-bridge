@@ -7,14 +7,15 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 use mt5_bridge::ffi::{Mt5BarEvent, Mt5BookEvent, Mt5TickEvent, Mt5TradeEvent};
-use mt5_bridge::{Bar, BookEvent, StreamMode, Tick, TradeEvent};
+use mt5_bridge::{
+    Bar, BookEvent, BookLevel, BookSnapshot, BookStream, StreamMode, Tick, TradeEvent,
+};
 
 use crate::constants::order_type_name;
 use crate::PyBar;
 
 #[cfg(feature = "async")]
 use std::sync::{Arc, OnceLock};
-#[cfg(feature = "async")]
 use std::time::Duration;
 #[cfg(feature = "async")]
 use tokio::runtime::Runtime;
@@ -293,6 +294,201 @@ impl PyBookEvent {
             self.price,
             self.volume,
             self.event_seq
+        )
+    }
+}
+
+/// A single depth-of-book level: price and resting volume.
+#[pyclass(name = "BookLevel", from_py_object)]
+#[derive(Clone, Default)]
+pub struct PyBookLevel {
+    #[pyo3(get, set)]
+    pub price: f64,
+    #[pyo3(get, set)]
+    pub volume: f64,
+}
+
+impl From<BookLevel> for PyBookLevel {
+    fn from(l: BookLevel) -> Self {
+        Self {
+            price: l.price,
+            volume: l.volume,
+        }
+    }
+}
+
+#[pymethods]
+impl PyBookLevel {
+    #[new]
+    #[pyo3(signature = (price=0.0, volume=0.0))]
+    fn new(price: f64, volume: f64) -> Self {
+        Self { price, volume }
+    }
+
+    fn __repr__(&self) -> String {
+        format!("BookLevel(price={}, volume={})", self.price, self.volume)
+    }
+}
+
+/// A point-in-time depth-of-book snapshot for a symbol, assembled from
+/// [`BookEvent`]s, with imbalance and weighted-mid metrics.
+#[pyclass(name = "BookSnapshot", from_py_object)]
+#[derive(Clone, Default)]
+pub struct PyBookSnapshot {
+    #[pyo3(get, set)]
+    pub symbol: String,
+    #[pyo3(get, set)]
+    pub time_msc: i64,
+    #[pyo3(get, set)]
+    pub bids: Vec<PyBookLevel>,
+    #[pyo3(get, set)]
+    pub asks: Vec<PyBookLevel>,
+}
+
+impl From<BookSnapshot> for PyBookSnapshot {
+    fn from(snap: BookSnapshot) -> Self {
+        Self {
+            symbol: snap.symbol,
+            time_msc: snap.time_msc,
+            bids: snap.bids.into_iter().map(PyBookLevel::from).collect(),
+            asks: snap.asks.into_iter().map(PyBookLevel::from).collect(),
+        }
+    }
+}
+
+#[pymethods]
+impl PyBookSnapshot {
+    #[new]
+    #[pyo3(signature = (symbol="", time_msc=0, bids=None, asks=None))]
+    fn new(
+        symbol: &str,
+        time_msc: i64,
+        bids: Option<Vec<PyBookLevel>>,
+        asks: Option<Vec<PyBookLevel>>,
+    ) -> Self {
+        Self {
+            symbol: symbol.to_string(),
+            time_msc,
+            bids: bids.unwrap_or_default(),
+            asks: asks.unwrap_or_default(),
+        }
+    }
+
+    /// Top-N imbalance: `(bid_volume - ask_volume) / (bid_volume + ask_volume)`
+    /// across the first `levels` levels of each side.
+    ///
+    /// Returns `0.0` when there is no volume on either side.
+    fn imbalance(&self, levels: usize) -> f64 {
+        let bid_vol: f64 = self.bids.iter().take(levels).map(|l| l.volume).sum();
+        let ask_vol: f64 = self.asks.iter().take(levels).map(|l| l.volume).sum();
+        let total = bid_vol + ask_vol;
+        if total == 0.0 {
+            0.0
+        } else {
+            (bid_vol - ask_vol) / total
+        }
+    }
+
+    /// Volume-weighted mid price across the top level of each side.
+    ///
+    /// Each side's price is weighted by the opposing side's volume:
+    /// `(best_bid.price * best_ask.volume + best_ask.price * best_bid.volume)
+    /// / (best_bid.volume + best_ask.volume)`.
+    ///
+    /// Returns `0.0` when either side is empty.
+    fn weighted_mid(&self) -> f64 {
+        let Some(best_bid) = self.bids.first() else {
+            return 0.0;
+        };
+        let Some(best_ask) = self.asks.first() else {
+            return 0.0;
+        };
+        let total_vol = best_bid.volume + best_ask.volume;
+        if total_vol == 0.0 {
+            0.0
+        } else {
+            (best_bid.price * best_ask.volume + best_ask.price * best_bid.volume) / total_vol
+        }
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "BookSnapshot(symbol={}, bids={}, asks={})",
+            self.symbol,
+            self.bids.len(),
+            self.asks.len()
+        )
+    }
+}
+
+/// Synchronous wrapper around [`BookStream`] that assembles depth-of-book
+/// snapshots from [`BookEvent`]s.
+///
+/// Feed [`BookEvent`] objects with `on_event`, then call `snapshot` or
+/// `maybe_emit` to obtain a [`BookSnapshot`] with imbalance and weighted-mid
+/// metrics.
+#[pyclass(name = "BookStream")]
+pub struct PyBookStream {
+    inner: BookStream,
+}
+
+#[pymethods]
+impl PyBookStream {
+    #[new]
+    #[pyo3(signature = (symbol, throttle_ms=100))]
+    fn new(symbol: &str, throttle_ms: u64) -> Self {
+        Self {
+            inner: BookStream::new(symbol, Duration::from_millis(throttle_ms)),
+        }
+    }
+
+    /// Apply a [`BookEvent`] to the book. Volume of `0.0` removes the level
+    /// at that price.
+    fn on_event(&mut self, event: &PyBookEvent) {
+        let ev = BookEvent {
+            symbol: event.symbol.clone(),
+            time_msc: event.time_msc,
+            is_buy: event.is_buy,
+            price: event.price,
+            volume: event.volume,
+            event_seq: event.event_seq,
+        };
+        self.inner.on_event(&ev);
+    }
+
+    /// Build a [`BookSnapshot`] from the current book state.
+    fn snapshot(&self, time_msc: i64) -> PyBookSnapshot {
+        PyBookSnapshot::from(self.inner.snapshot(time_msc))
+    }
+
+    /// Emit a snapshot if the throttle interval has elapsed since the last
+    /// emit, returning `None` otherwise. The first call always emits.
+    fn maybe_emit(&mut self, time_msc: i64) -> Option<PyBookSnapshot> {
+        self.inner.maybe_emit(time_msc).map(PyBookSnapshot::from)
+    }
+
+    /// Clear all levels from the book.
+    fn reset(&mut self) {
+        self.inner.reset();
+    }
+
+    /// Number of bid levels.
+    #[getter]
+    fn bid_levels(&self) -> usize {
+        self.inner.bid_levels()
+    }
+
+    /// Number of ask levels.
+    #[getter]
+    fn ask_levels(&self) -> usize {
+        self.inner.ask_levels()
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "BookStream(bid_levels={}, ask_levels={})",
+            self.inner.bid_levels(),
+            self.inner.ask_levels()
         )
     }
 }
@@ -1415,6 +1611,9 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyTickEvent>()?;
     m.add_class::<PyTradeEvent>()?;
     m.add_class::<PyBookEvent>()?;
+    m.add_class::<PyBookLevel>()?;
+    m.add_class::<PyBookSnapshot>()?;
+    m.add_class::<PyBookStream>()?;
     m.add_class::<PyBarEvent>()?;
     m.add_class::<PyStreamMode>()?;
 

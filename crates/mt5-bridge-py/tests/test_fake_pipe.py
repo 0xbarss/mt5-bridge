@@ -948,6 +948,80 @@ def test_fake_pipe_typed_subscriptions_and_streams():
     asyncio.run(run_async())
 
 
+def test_book_snapshot_imbalance_and_weighted_mid():
+    import mt5_bridge_py as mb
+
+    # Direct construction of levels and a snapshot.
+    lvl = mb.BookLevel(price=1.08500, volume=10.0)
+    assert abs(lvl.price - 1.08500) < 1e-9
+    assert abs(lvl.volume - 10.0) < 1e-9
+
+    snap = mb.BookSnapshot(
+        symbol="EURUSD",
+        time_msc=1_710_000_500_000,
+        bids=[mb.BookLevel(1.08500, 10.0), mb.BookLevel(1.08490, 20.0)],
+        asks=[mb.BookLevel(1.08510, 15.0), mb.BookLevel(1.08520, 25.0)],
+    )
+    assert snap.symbol == "EURUSD"
+    assert snap.time_msc == 1_710_000_500_000
+    assert [l.price for l in snap.bids] == [1.08500, 1.08490]
+    assert [l.price for l in snap.asks] == [1.08510, 1.08520]
+
+    # imbalance across all levels: (10 + 20 - 15 - 25) / (10 + 20 + 15 + 25)
+    assert abs(snap.imbalance(4) - (-10.0 / 70.0)) < 1e-9
+    # top-N limiting: first 2 levels give the same volumes here
+    assert abs(snap.imbalance(2) - (-10.0 / 70.0)) < 1e-9
+    # empty book -> 0.0
+    assert mb.BookSnapshot().imbalance(5) == 0.0
+
+    # weighted_mid: bid 1.08500 @ 10, ask 1.08510 @ 15
+    expected = (1.08500 * 15.0 + 1.08510 * 10.0) / 25.0
+    assert abs(snap.weighted_mid() - expected) < 1e-9
+    # single side -> 0.0
+    assert mb.BookSnapshot(bids=[mb.BookLevel(1.08500, 10.0)]).weighted_mid() == 0.0
+    assert mb.BookSnapshot(asks=[mb.BookLevel(1.08510, 10.0)]).weighted_mid() == 0.0
+
+    # Build a snapshot incrementally from BookEvents via BookStream.
+    stream = mb.BookStream("EURUSD", throttle_ms=0)
+    stream.on_event(mb.BookEvent("EURUSD", 1_710_000_500_000, True, 1.08500, 10.0, 1))
+    stream.on_event(mb.BookEvent("EURUSD", 1_710_000_500_000, True, 1.08490, 20.0, 2))
+    stream.on_event(mb.BookEvent("EURUSD", 1_710_000_500_000, False, 1.08510, 15.0, 3))
+    stream.on_event(mb.BookEvent("EURUSD", 1_710_000_500_000, False, 1.08520, 25.0, 4))
+
+    assert stream.bid_levels == 2
+    assert stream.ask_levels == 2
+
+    snap = stream.snapshot(1_710_000_500_000)
+    assert [l.volume for l in snap.bids] == [10.0, 20.0]
+    assert [l.volume for l in snap.asks] == [15.0, 25.0]
+    assert abs(snap.imbalance(4) - (-10.0 / 70.0)) < 1e-9
+    assert abs(snap.weighted_mid() - expected) < 1e-9
+
+    # Update an existing level.
+    stream.on_event(mb.BookEvent("EURUSD", 1_710_000_500_000, True, 1.08500, 99.0, 5))
+    snap = stream.snapshot(0)
+    assert abs(snap.bids[0].volume - 99.0) < 1e-9
+
+    # Remove a level (volume 0).
+    stream.on_event(mb.BookEvent("EURUSD", 1_710_000_500_000, True, 1.08490, 0.0, 6))
+    snap = stream.snapshot(0)
+    assert len(snap.bids) == 1
+    assert abs(snap.bids[0].price - 1.08500) < 1e-9
+
+    # maybe_emit throttling: first call emits, immediate repeat is throttled.
+    stream2 = mb.BookStream("EURUSD", throttle_ms=500)
+    assert stream2.maybe_emit(0) is not None
+    assert stream2.maybe_emit(0) is None
+
+    # reset clears all levels.
+    stream.reset()
+    snap = stream.snapshot(0)
+    assert snap.bids == []
+    assert snap.asks == []
+    assert stream.bid_levels == 0
+    assert stream.ask_levels == 0
+
+
 def test_fake_pipe_constants_and_enums():
     import asyncio
     import enum

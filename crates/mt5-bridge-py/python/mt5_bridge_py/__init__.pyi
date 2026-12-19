@@ -732,6 +732,41 @@ class BookEvent:
     @staticmethod
     def from_bytes(payload: bytes) -> BookEvent: ...
 
+class BookLevel:
+    price: float
+    volume: float
+    def __init__(
+        self,
+        price: float = 0.0,
+        volume: float = 0.0,
+    ) -> None: ...
+
+class BookSnapshot:
+    symbol: str
+    time_msc: int
+    bids: list[BookLevel]
+    asks: list[BookLevel]
+    def __init__(
+        self,
+        symbol: str = "",
+        time_msc: int = 0,
+        bids: list[BookLevel] | None = None,
+        asks: list[BookLevel] | None = None,
+    ) -> None: ...
+    def imbalance(self, levels: int) -> float: ...
+    def weighted_mid(self) -> float: ...
+
+class BookStream:
+    def __init__(self, symbol: str, throttle_ms: int = 100) -> None: ...
+    def on_event(self, event: BookEvent) -> None: ...
+    def snapshot(self, time_msc: int) -> BookSnapshot: ...
+    def maybe_emit(self, time_msc: int) -> BookSnapshot | None: ...
+    def reset(self) -> None: ...
+    @property
+    def bid_levels(self) -> int: ...
+    @property
+    def ask_levels(self) -> int: ...
+
 class BarEvent:
     symbol: str
     timeframe: str

@@ -1,4 +1,5 @@
 //! Tests for [`crate::RetryPolicy`].
+#![cfg(feature = "async")]
 //!
 //! The sync classification tests (`should_retry`) live as unit tests in
 //! `src/retry.rs` and run under every feature combination. The async `run`
@@ -9,6 +10,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
+#[cfg(feature = "async")]
 fn policy() -> RetryPolicy {
     RetryPolicy {
         max_attempts: 3,
@@ -18,6 +20,7 @@ fn policy() -> RetryPolicy {
     }
 }
 
+#[cfg(feature = "async")]
 fn failing_then_ok(
     n_failures: u32,
 ) -> impl FnMut() -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<u32>> + Send>>

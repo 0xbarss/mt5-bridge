@@ -424,6 +424,7 @@ fn ea_token_format_matches_the_rust_wire_id() {
     assert!(extract.contains("return \"\";"));
 }
 
+#[cfg(feature = "schema")]
 #[test]
 fn ea_symbol_payload_layout_matches_rust_wire_order() {
     let ea = ea_source();

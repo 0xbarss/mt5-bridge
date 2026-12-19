@@ -271,6 +271,7 @@ impl DirectClient {
         });
     }
 
+    #[cfg(feature = "async")]
     async fn wait_closed(rx: &mut watch::Receiver<bool>) {
         if *rx.borrow() {
             return;
@@ -1933,6 +1934,7 @@ mod tests {
         server_thread.join().unwrap();
     }
 
+    #[cfg(feature = "async")]
     #[test]
     fn time_semantics_ping_returns_raw_server_time() {
         // M51 "Different by design": ping returns raw broker server time

@@ -22,7 +22,7 @@ const RATE_NAMES: [&str; 8] = [
     "real_volume",
 ];
 
-const TICK_NAMES: [&str; 9] = [
+const TICK_NAMES: [&str; 10] = [
     "symbol",
     "time_msc",
     "time",
@@ -30,6 +30,7 @@ const TICK_NAMES: [&str; 9] = [
     "ask",
     "last",
     "volume",
+    "volume_real",
     "flags",
     "event_seq",
 ];
@@ -119,6 +120,7 @@ pub fn ticks_to_arrow_table(py: Python<'_>, ticks: &[PyTick]) -> PyResult<Py<PyA
     let asks = f64_list(py, ticks.iter().map(|t| t.ask))?;
     let lasts = f64_list(py, ticks.iter().map(|t| t.last))?;
     let volumes = i64_list(py, ticks.iter().map(|t| t.volume as i64))?;
+    let volume_reals = f64_list(py, ticks.iter().map(|t| t.volume_real))?;
     let flags = i64_list(py, ticks.iter().map(|t| t.flags as i64))?;
     let event_seqs = i64_list(py, ticks.iter().map(|t| t.event_seq as i64))?;
 
@@ -130,6 +132,7 @@ pub fn ticks_to_arrow_table(py: Python<'_>, ticks: &[PyTick]) -> PyResult<Py<PyA
         array_from_list(py, &pa, asks, float64.clone())?.into(),
         array_from_list(py, &pa, lasts, float64.clone())?.into(),
         array_from_list(py, &pa, volumes, uint64.clone())?.into(),
+        array_from_list(py, &pa, volume_reals, float64.clone())?.into(),
         array_from_list(py, &pa, flags, uint32.clone())?.into(),
         array_from_list(py, &pa, event_seqs, uint64)?.into(),
     ];

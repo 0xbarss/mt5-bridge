@@ -1075,6 +1075,8 @@ pub struct PyTick {
     #[pyo3(get, set)]
     pub flags: u32,
     #[pyo3(get, set)]
+    pub volume_real: f64,
+    #[pyo3(get, set)]
     pub event_seq: u64,
 }
 
@@ -1116,6 +1118,7 @@ impl From<Tick> for PyTick {
             last: t.last,
             volume: t.volume,
             flags: t.flags,
+            volume_real: t.volume_real,
             event_seq: t.event_seq,
         }
     }

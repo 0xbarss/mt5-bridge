@@ -447,6 +447,7 @@ impl FakeEaServer {
                                 last: 1.0851,
                                 volume: 10,
                                 flags: 0,
+                                volume_real: 0.0,
                             };
                             let _ = write_frame(
                                 &mut server_stream,
@@ -527,6 +528,7 @@ impl FakeEaServer {
                                     last: bid,
                                     volume: 10 + idx as u64,
                                     flags: tick_flags,
+                                    volume_real: (10 + idx as u64) as f64,
                                 });
                             }
                             let p = push_list_bytes(&ticks);
@@ -580,6 +582,7 @@ impl FakeEaServer {
                                         last: bid,
                                         volume: 10 + idx as u64,
                                         flags: tick_flags,
+                                        volume_real: (10 + idx as u64) as f64,
                                     });
                                 }
                                 let p = push_list_bytes(&ticks);
@@ -641,6 +644,7 @@ impl FakeEaServer {
                                     last: bid,
                                     volume: 10 + idx as u64,
                                     flags: tick_flags,
+                                    volume_real: (10 + idx as u64) as f64,
                                 });
                             }
                             let p = push_list_bytes(&ticks);
@@ -701,6 +705,7 @@ impl FakeEaServer {
                                     last: bid,
                                     volume: 10 + idx as u64,
                                     flags: tick_flags,
+                                    volume_real: (10 + idx as u64) as f64,
                                 });
                             }
                             let p = push_list_bytes(&ticks);

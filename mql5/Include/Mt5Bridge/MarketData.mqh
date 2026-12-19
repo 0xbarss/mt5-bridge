@@ -494,7 +494,7 @@ void HandleSymbolInfoTick(long h, const uchar &payload[], uint len) {
         tick_ms = (long)tick.time * 1000;
     }
 
-    // Serialise as packed wire format: i64 (time_msc UTC) + 3×f64 + u64 + u32 = 44 bytes
+    // Serialise as packed wire format: i64 (time_msc UTC) + 3×f64 + u64 + u32 + f64 = 52 bytes
     // (matches Mt5Tick in src/ffi.rs).
     uchar data[];
     PackI64(data, tick_ms - offset_ms);
@@ -503,6 +503,7 @@ void HandleSymbolInfoTick(long h, const uchar &payload[], uint len) {
     PackF64(data, tick.last);
     PackU64(data, tick.volume);
     PackU32(data, tick.flags);
+    PackF64(data, tick.volume_real);
     SendOkData(h, data, (uint)ArraySize(data));
 }
 

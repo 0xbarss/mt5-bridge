@@ -408,7 +408,7 @@ mod tests {
             ("PacketHdr", 16),
             ("Mt5SymInfo", 569),
             ("Mt5Rate", 60),
-            ("Mt5Tick", 44),
+            ("Mt5Tick", 52),
             ("Mt5TradeResult", 104),
             ("Mt5Position", 184),
             ("Mt5Order", 244),

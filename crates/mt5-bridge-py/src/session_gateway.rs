@@ -519,6 +519,7 @@ impl From<PyTick> for Tick {
             last: t.last,
             volume: t.volume,
             flags: t.flags,
+            volume_real: t.volume_real,
             event_seq: t.event_seq,
         }
     }
@@ -1568,6 +1569,7 @@ impl PyReconnectingClient {
             last: tick.last,
             volume: tick.volume,
             flags: tick.flags,
+            volume_real: tick.volume_real,
             event_seq: tick.event_seq,
         };
         self.handle.dispatch_tick(tick);

@@ -119,7 +119,7 @@ pub struct Mt5Rate {
     pub _rv: i64, // real_volume
 }
 
-/// Wire format for price tick (44 bytes).
+/// Wire format for price tick (52 bytes).
 /// Corresponds directly to MT5 `MqlTick`.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[repr(C, packed)]
@@ -131,6 +131,7 @@ pub struct Mt5Tick {
     pub last: f64,
     pub volume: u64,
     pub flags: u32,
+    pub volume_real: f64,
 }
 
 /// Wire format for order execution results (104 bytes).
@@ -569,7 +570,7 @@ pub const MAX_EVENT_SIZE: usize = max_event_size(
 // Ensure struct memory layouts match C header at compile-time.
 const_assert_eq!(std::mem::size_of::<Mt5SymInfo>(), 569);
 const_assert_eq!(std::mem::size_of::<Mt5Rate>(), 60);
-const_assert_eq!(std::mem::size_of::<Mt5Tick>(), 44);
+const_assert_eq!(std::mem::size_of::<Mt5Tick>(), 52);
 const_assert_eq!(std::mem::size_of::<Mt5TradeResult>(), 104);
 const_assert_eq!(std::mem::size_of::<Mt5Position>(), 184);
 const_assert_eq!(std::mem::size_of::<Mt5Order>(), 244);
@@ -588,7 +589,7 @@ const_assert_eq!(MAX_EVENT_SIZE, 176);
 // Ensure field offsets match expected layout (validates packing).
 assert_eq_size!(Mt5SymInfo, [u8; 569]);
 assert_eq_size!(Mt5Rate, [u8; 60]);
-assert_eq_size!(Mt5Tick, [u8; 44]);
+assert_eq_size!(Mt5Tick, [u8; 52]);
 assert_eq_size!(Mt5TradeResult, [u8; 104]);
 assert_eq_size!(Mt5Position, [u8; 184]);
 assert_eq_size!(Mt5Order, [u8; 244]);

@@ -47,7 +47,7 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 | :--- | :--- | :--- |
 | `PyAccountInfo` | `PyAccountInfo(balance=0.0, equity=0.0, margin=0.0, margin_free=0.0, leverage=0.0, currency="", *, ...)` | `login`, `trade_mode`, `leverage`, `limit_orders`, `margin_so_mode`, `trade_allowed`, `trade_expert`, `margin_mode`, `currency_digits`, `fifo_close`, `balance`, `credit`, `profit`, `equity`, `margin`, `margin_free` (alias `free_margin`), `margin_level`, `margin_so_call`, `margin_so_so`, `margin_initial`, `margin_maintenance`, `assets`, `liabilities`, `commission_blocked`, `name`, `server`, `currency`, `company` |
 | `PySymbolInfo` | `PySymbolInfo()` | All 96 official `symbol_info()` fields: `custom`, `chart_mode`, `select`, `visible`, `session_*`, `volume*`, `time`, `digits`, `spread`, `spread_float`, `ticks_bookdepth`, `trade_*`, `swap_*`, `margin_*`, `expiration_*`, `filling_mode`, `order_*`, `option_*`, `bid*`, `ask*`, `last*`, `volume_real`, `point`, `price_*`, `basis`, and `category`, `currency_base`, `currency_profit`, `currency_margin`, `bank`, `description`, `exchange`, `formula`, `isin`, `name`, `page`, `path`; legacy read/write aliases `symbol`, `tick_value`, `tick_size`, `lot_step`, `min_lot`, `max_lot` |
-| `PyTick` | `PyTick()` | `symbol`, `time_msc`, `time`, `bid`, `ask`, `last`, `volume`, `flags`, `event_seq` |
+| `PyTick` | `PyTick()` | `symbol`, `time_msc`, `time`, `bid`, `ask`, `last`, `volume`, `volume_real`, `flags`, `event_seq` |
 | `PyBar` | `PyBar(time, open, high, low, close, volume)` | `time`, `open`, `high`, `low`, `close`, `volume` |
 | `PyPingResult` | `PyPingResult(server_time_secs, protocol, monotonic_microseconds, rtt_us)` | `server_time_secs`, `protocol`, `monotonic_microseconds`, `rtt_us` |
 | `PyBridgeStats` | `PyBridgeStats()` | `uptime_secs`, `requests_total`, `tick_drops`, `trade_drops`, `book_drops`, `bar_drops`, `tick_queue_depth`, `trade_queue_depth`, `last_error`, `protocol`, `latency_p50_us`, `latency_p95_us`, `latency_p99_us` |
@@ -328,7 +328,7 @@ MT5 order comments are limited to 31 bytes. Comments longer than the limit are t
 
 - `HistoryResult.to_arrow()` returns a PyArrow `Table` with one column per rate field (`time`, `open`, `high`, `low`, `close`, `tick_volume`, `spread`, `real_volume`) using `int64`/`float64`/`int32` types.
 - `HistoryResult.to_pandas()` returns a pandas `DataFrame` built from the Arrow table.
-- Module-level `mb.rates_to_arrow(rates)` and `mb.ticks_to_arrow(ticks)` convert a list of `Rate` / `PyTick` objects into a PyArrow `Table` (tick schema adds `symbol`, `time_msc`, `volume`, `flags`, `event_seq`).
+- Module-level `mb.rates_to_arrow(rates)` and `mb.ticks_to_arrow(ticks)` convert a list of `Rate` / `PyTick` objects into a PyArrow `Table` (tick schema adds `symbol`, `time_msc`, `time`, `bid`, `ask`, `last`, `volume`, `volume_real`, `flags`, `event_seq`).
 - All of these require `pyarrow` (and `pandas` for `to_pandas()`); they raise `ImportError` with a clear message when unavailable.
 
 ### Event System

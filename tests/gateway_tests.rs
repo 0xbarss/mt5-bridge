@@ -605,6 +605,7 @@ async fn test_gateway_tick_conflation() {
             ask: 1.0802 + (i as f64 * 0.0001),
             last: 1.0801,
             volume: 10,
+            volume_real: 0.0,
             flags: 0,
             event_seq: 0,
         };

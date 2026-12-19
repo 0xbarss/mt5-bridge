@@ -532,6 +532,7 @@ fn test_tick_spread() {
         ask: 1.14825,
         last: 0.0,
         volume: 0,
+        volume_real: 0.0,
         time_msc: 1780000000000,
         flags: 0,
         event_seq: 0,
@@ -1108,7 +1109,7 @@ fn test_all_wire_abi_layouts_and_sizes() {
     // Compile-time & runtime ABI packing size assertions
     assert_eq!(std::mem::size_of::<Mt5SymInfo>(), 569);
     assert_eq!(std::mem::size_of::<Mt5Rate>(), 60);
-    assert_eq!(std::mem::size_of::<Mt5Tick>(), 44);
+    assert_eq!(std::mem::size_of::<Mt5Tick>(), 52);
     assert_eq!(std::mem::size_of::<Mt5TradeResult>(), 104);
     assert_eq!(std::mem::size_of::<Mt5Position>(), 184);
     assert_eq!(std::mem::size_of::<Mt5Order>(), 244);
@@ -1524,6 +1525,7 @@ async fn test_event_bus_tick_fanout_and_isolation() {
         volume: 10,
         time_msc: 1710000000123,
         flags: 6,
+        volume_real: 0.0,
         event_seq: 0,
     };
 
@@ -1558,6 +1560,7 @@ async fn test_tick_subscription_latest_mode_auto_drop_lag() {
             volume: i as u64,
             time_msc: (1710000000 + i) * 1000,
             flags: 6,
+            volume_real: 0.0,
             event_seq: i as u64,
         };
         bus.dispatch_tick(tick);
@@ -1587,6 +1590,7 @@ async fn test_tick_subscription_lossless_mode_checked_lag() {
             volume: i as u64,
             time_msc: (1710000000 + i) * 1000,
             flags: 6,
+            volume_real: 0.0,
             event_seq: i as u64,
         };
         bus.dispatch_tick(tick);

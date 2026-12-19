@@ -91,6 +91,7 @@ def test_fake_pipe_account_market_and_ping():
 
     tick = client.symbol_tick("EURUSD")
     assert tick.bid < tick.ask
+    assert isinstance(tick.volume_real, float)
 
     info = client.symbol_info("EURUSD")
     assert info.name == "EURUSD"
@@ -1100,6 +1101,7 @@ def test_fake_pipe_numpy_and_namedtuples():
         "ask",
         "last",
         "volume",
+        "volume_real",
         "flags",
         "event_seq",
     )
@@ -1202,10 +1204,12 @@ def test_fake_pipe_numpy_and_namedtuples():
         "ask",
         "last",
         "volume",
+        "volume_real",
         "flags",
         "event_seq",
     ]
     assert tbl_ticks.column("symbol").to_pylist() == [t.symbol for t in ticks]
+    assert tbl_ticks.column("volume_real").to_pylist() == [t.volume_real for t in ticks]
 
     empty_ticks = mb.ticks_to_arrow([])
     assert empty_ticks.num_rows == 0
@@ -1248,6 +1252,7 @@ def test_fake_pipe_numpy_and_namedtuples():
         tick.ask,
         tick.last,
         tick.volume,
+        tick.volume_real,
         tick.flags,
         tick.event_seq,
     )
@@ -1273,6 +1278,7 @@ def test_fake_pipe_numpy_and_namedtuples():
         1.0802,
         1.0801,
         7,
+        0.0,
         2,
         9,
     )

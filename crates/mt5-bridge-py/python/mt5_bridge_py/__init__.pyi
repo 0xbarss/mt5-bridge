@@ -404,6 +404,7 @@ class PyTick:
     last: float
     volume: int
     flags: int
+    volume_real: float
     event_seq: int
     def __init__(self) -> None: ...
     def spread(self) -> float: ...

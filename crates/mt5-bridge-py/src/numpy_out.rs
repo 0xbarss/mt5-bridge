@@ -25,7 +25,7 @@ const RATE_FIELDS: [&str; 8] = [
     "spread",
     "real_volume",
 ];
-const TICK_FIELDS: [&str; 9] = [
+const TICK_FIELDS: [&str; 10] = [
     "symbol",
     "time_msc",
     "time",
@@ -33,6 +33,7 @@ const TICK_FIELDS: [&str; 9] = [
     "ask",
     "last",
     "volume",
+    "volume_real",
     "flags",
     "event_seq",
 ];
@@ -112,6 +113,7 @@ pub trait TickView {
     fn ask(&self) -> f64;
     fn last(&self) -> f64;
     fn volume(&self) -> u64;
+    fn volume_real(&self) -> f64;
     fn flags(&self) -> u32;
     fn event_seq(&self) -> u64;
 }
@@ -137,6 +139,9 @@ impl TickView for PyTick {
     }
     fn volume(&self) -> u64 {
         self.volume
+    }
+    fn volume_real(&self) -> f64 {
+        self.volume_real
     }
     fn flags(&self) -> u32 {
         self.flags
@@ -167,6 +172,9 @@ impl TickView for PyTickEvent {
     }
     fn volume(&self) -> u64 {
         self.volume
+    }
+    fn volume_real(&self) -> f64 {
+        0.0
     }
     fn flags(&self) -> u32 {
         self.flags
@@ -410,6 +418,7 @@ pub fn tick_to_namedtuple<T: TickView>(py: Python<'_>, tick: &T) -> PyResult<Py<
         tick.ask(),
         tick.last(),
         tick.volume(),
+        tick.volume_real(),
         tick.flags(),
         tick.event_seq(),
     ))?;

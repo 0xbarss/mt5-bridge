@@ -209,6 +209,7 @@ def test_sync_market_data(client):
         if isinstance(tick, mb.PyTick):
             check(f"symbol_tick.symbol == {symbol}", tick.symbol == symbol)
             check(f"symbol_tick.bid is float", isinstance(tick.bid, float))
+            check(f"symbol_tick.volume_real is float", isinstance(tick.volume_real, float))
             check(f"symbol_tick.spread() works", isinstance(tick.spread(), float))
             print(f"    symbol_tick({symbol}): bid={tick.bid} ask={tick.ask} spread={tick.spread():.5f}")
     except Exception as e:

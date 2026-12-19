@@ -11,12 +11,16 @@ use mt5_bridge::reconciliation::{
 use mt5_bridge::types::{
     comment_matches_client_order_id as rust_comment_matches_client_order_id,
     parse_wire_id as rust_parse_wire_id, wire_id as rust_wire_id, OrderRequest, OrderState,
-    TrackedOrder,
+    OrderType, TrackedOrder,
 };
 
 use crate::constants::{order_type_name, parse_order_type, PyOrderTypeArg};
-use crate::errors::to_py_err;
+use crate::errors::{
+    classify_retcode, to_py_err, ExecutionUnknown, PreflightRejected, PyRetcodeClass, Rejected,
+    RiskRejected, Transmission,
+};
 use crate::{parse_level, Client, PyPosition, PyTradeResult, PyWorkingOrder};
+use mt5_bridge::RetryPolicy;
 
 /// Scope of the unknown-execution submission gate.
 #[pyclass(name = "UnknownBlockScope", eq, eq_int, from_py_object)]
@@ -202,6 +206,127 @@ impl PySafetyPolicy {
     }
 }
 
+/// Bounded jittered backoff retry policy for fallible MT5 operations.
+///
+/// Only transmission failures and retcodes classified as definitively not
+/// executed are retried. Unknown execution outcomes (lost responses) must
+/// never be retried blindly, because the order may already have reached the
+/// broker; reconcile instead.
+#[pyclass(name = "RetryPolicy")]
+#[derive(Debug, Clone)]
+pub struct PyRetryPolicy {
+    /// Maximum total number of attempts (including the first one).
+    #[pyo3(get, set)]
+    pub max_attempts: u32,
+    /// Initial backoff delay in milliseconds.
+    #[pyo3(get, set)]
+    pub initial_ms: u64,
+    /// Upper bound on any single backoff delay in milliseconds.
+    #[pyo3(get, set)]
+    pub max_ms: u64,
+    /// Jitter factor applied to each delay: a random value in `0..jitter * delay`
+    /// is added. Set to `0.0` for deterministic backoff.
+    #[pyo3(get, set)]
+    pub jitter: f64,
+}
+
+impl Default for PyRetryPolicy {
+    fn default() -> Self {
+        Self {
+            max_attempts: 3,
+            initial_ms: 100,
+            max_ms: 5000,
+            jitter: 0.2,
+        }
+    }
+}
+
+impl From<PyRetryPolicy> for RetryPolicy {
+    fn from(p: PyRetryPolicy) -> Self {
+        Self {
+            max_attempts: p.max_attempts,
+            initial: Duration::from_millis(p.initial_ms),
+            max: Duration::from_millis(p.max_ms),
+            jitter: p.jitter,
+        }
+    }
+}
+
+impl From<RetryPolicy> for PyRetryPolicy {
+    fn from(p: RetryPolicy) -> Self {
+        Self {
+            max_attempts: p.max_attempts,
+            initial_ms: p.initial.as_millis() as u64,
+            max_ms: p.max.as_millis() as u64,
+            jitter: p.jitter,
+        }
+    }
+}
+
+#[pymethods]
+impl PyRetryPolicy {
+    #[new]
+    #[pyo3(signature = (max_attempts=3, initial_ms=100, max_ms=5000, jitter=0.2))]
+    fn new(max_attempts: u32, initial_ms: u64, max_ms: u64, jitter: f64) -> Self {
+        Self {
+            max_attempts,
+            initial_ms,
+            max_ms,
+            jitter,
+        }
+    }
+
+    /// Return `True` when `err` is safe to retry.
+    ///
+    /// Transmission failures and retcodes classified as definitively not
+    /// executed are retryable. Unknown execution outcomes, unresolved unknown
+    /// orders, risk rejections, and preflight rejections are never retried.
+    fn should_retry(&self, err: &Bound<'_, PyAny>) -> PyResult<bool> {
+        if err.is_instance_of::<ExecutionUnknown>() {
+            return Ok(false);
+        }
+        if err.is_instance_of::<RiskRejected>() {
+            return Ok(false);
+        }
+        if err.is_instance_of::<PreflightRejected>() {
+            return Ok(false);
+        }
+        if err.is_instance_of::<Transmission>() {
+            return Ok(true);
+        }
+        if err.is_instance_of::<Rejected>() {
+            let retcode: Option<u32> = err
+                .getattr("retcode")
+                .ok()
+                .and_then(|v| v.extract::<u32>().ok());
+            return Ok(match retcode {
+                Some(rc) => classify_retcode(rc) == PyRetcodeClass::DefinitivelyNotExecuted,
+                None => false,
+            });
+        }
+        Ok(false)
+    }
+
+    /// Deterministic exponential backoff delay (milliseconds) for `retry_no`
+    /// (1-indexed: 1 = first retry after the first failed attempt), capped at
+    /// `max_ms`. Jitter is applied at runtime and is not included here.
+    fn backoff_delay_ms(&self, retry_no: u32) -> u64 {
+        let power = retry_no.saturating_sub(1);
+        let mut delay_ms = self.initial_ms as u128;
+        for _ in 0..power {
+            delay_ms = delay_ms.saturating_mul(2);
+        }
+        delay_ms.min(self.max_ms as u128) as u64
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "RetryPolicy(max_attempts={}, initial_ms={}, max_ms={}, jitter={})",
+            self.max_attempts, self.initial_ms, self.max_ms, self.jitter
+        )
+    }
+}
+
 /// Snapshot of an order tracked by `OrderManager`.
 #[pyclass(name = "TrackedOrder")]
 #[derive(Clone)]
@@ -277,6 +402,63 @@ impl From<TrackedOrder> for PyTrackedOrder {
             error_message: o.error_message,
             absent_observations: o.absent_observations,
             first_absent_at: o.first_absent_at,
+        }
+    }
+}
+
+/// Rebuild a Rust [`TrackedOrder`] from a `PyTrackedOrder` for WAL persistence.
+///
+/// Fields that have no Python counterpart (`mismatches`, `rejection`, `fills`)
+/// are defaulted to empty; they are not exposed through the Python bindings.
+impl From<PyTrackedOrder> for TrackedOrder {
+    fn from(p: PyTrackedOrder) -> Self {
+        let order_type = match p.order_type.to_ascii_lowercase().as_str() {
+            "buy" => OrderType::Buy,
+            "sell" => OrderType::Sell,
+            "buy_limit" => OrderType::BuyLimit,
+            "sell_limit" => OrderType::SellLimit,
+            "buy_stop" => OrderType::BuyStop,
+            "sell_stop" => OrderType::SellStop,
+            _other => OrderType::Buy, // defensive default; callers should use valid names
+        };
+        let state = match p.state {
+            PyOrderState::Created => OrderState::Created,
+            PyOrderState::Submitting => OrderState::Submitting,
+            PyOrderState::Accepted => OrderState::Accepted,
+            PyOrderState::PartiallyFilled => OrderState::PartiallyFilled,
+            PyOrderState::Filled => OrderState::Filled,
+            PyOrderState::Cancelled => OrderState::Cancelled,
+            PyOrderState::Rejected => OrderState::Rejected,
+            PyOrderState::Unknown => OrderState::Unknown,
+            PyOrderState::Reconciled => OrderState::Reconciled,
+            PyOrderState::Mismatched => OrderState::Mismatched,
+        };
+        Self {
+            client_order_id: p.client_order_id,
+            wire_id: p.wire_id,
+            symbol: p.symbol,
+            order_type,
+            requested_volume: p.requested_volume,
+            requested_price: p.requested_price,
+            requested_stop_loss: p.requested_stop_loss,
+            requested_take_profit: p.requested_take_profit,
+            filled_volume: p.filled_volume,
+            remaining_volume: p.remaining_volume,
+            average_price: p.average_price,
+            order_ticket: p.order_ticket,
+            deal_ticket: p.deal_ticket,
+            deal_tickets: p.deal_tickets,
+            position_ticket: p.position_ticket,
+            state,
+            magic: p.magic,
+            created_at: p.created_at,
+            updated_at: p.updated_at,
+            error_message: p.error_message,
+            absent_observations: p.absent_observations,
+            first_absent_at: p.first_absent_at,
+            mismatches: Vec::new(),
+            rejection: None,
+            fills: Default::default(),
         }
     }
 }
@@ -617,6 +799,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyLifecycleState>()?;
     m.add_class::<PyOrderState>()?;
     m.add_class::<PySafetyPolicy>()?;
+    m.add_class::<PyRetryPolicy>()?;
     m.add_class::<PyTrackedOrder>()?;
     m.add_class::<PyReconciliationReport>()?;
     m.add_class::<PyOrderManager>()?;

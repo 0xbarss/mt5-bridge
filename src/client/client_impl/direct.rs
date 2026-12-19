@@ -1318,6 +1318,7 @@ mod tests {
                                 last: 1.0851,
                                 volume: 10,
                                 flags: 0,
+                                volume_real: 0.0,
                             };
                             write_frame(
                                 &mut server_stream,

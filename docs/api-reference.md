@@ -34,7 +34,7 @@ Comprehensive reference for public structs, enums, methods, and functions in `mt
 | `account_info` | `pub fn account_info(&self) -> Result<AccountInfo>` | Full real-time account info: login, trade/margin modes, leverage, limits, balances, credit, profit, equity, margin fields, assets/liabilities, blocked commission, plus name, server, currency, and company. |
 | `terminal_info` | `pub fn terminal_info(&self) -> Result<TerminalInfo>` | Terminal status, capabilities, connectivity flags, build/codepage/maxbars, ping, community balance, retransmission, and terminal paths (`CMD_TERMINAL_INFO`). |
 | `symbol_info` | `pub fn symbol_info(&self, symbol: &str) -> Result<SymbolInfo>` | Full 96-field official symbol specification (pricing, trading modes, limits, swaps, margins, sessions, quote fields, and descriptive strings) with thread-safe caching. |
-| `symbol_tick` | `pub fn symbol_tick(&self, symbol: &str) -> Result<Tick>` | Latest quote tick (bid, ask, last, volume, flags). |
+| `symbol_tick` | `pub fn symbol_tick(&self, symbol: &str) -> Result<Tick>` | Latest quote tick (bid, ask, last, volume, volume_real, flags). |
 | `symbols_total` | `pub fn symbols_total(&self) -> Result<u32>` | Total number of symbols available in the terminal (`CMD_SYMBOLS_TOTAL`). |
 | `symbols_page` | `pub fn symbols_page(&self, page: u32, page_size: u32) -> Result<Vec<SymbolInfo>>` | Paged wide symbol list (`CMD_SYMBOLS_GET`). |
 | `symbols` | `pub fn symbols(&self) -> Result<Vec<SymbolInfo>>` | Full symbol list, paging internally. |

@@ -15,6 +15,8 @@ pub struct Tick {
     pub last: f64,
     pub volume: u64,
     pub flags: u32,
+    /// Real volume of the last quote.
+    pub volume_real: f64,
     #[serde(default)]
     pub event_seq: u64,
 }
@@ -30,6 +32,7 @@ impl Tick {
             last: raw.last,
             volume: raw.volume,
             flags: raw.flags,
+            volume_real: raw.volume_real,
             event_seq: 0,
         }
     }
@@ -52,6 +55,7 @@ impl Tick {
             last: raw.last,
             volume: raw.volume,
             flags: raw.flags,
+            volume_real: 0.0,
             event_seq: raw.event_seq,
         }
     }

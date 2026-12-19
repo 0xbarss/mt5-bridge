@@ -172,6 +172,7 @@ where
                 ask: 1.08515,
                 last: 1.08505,
                 volume: 25,
+                volume_real: 0.0,
                 flags: 0,
             };
             let _ = write_frame(

@@ -310,6 +310,7 @@ mod tests {
             last: 1.1001,
             volume: 50,
             flags: 3,
+            volume_real: 0.0,
         };
         let raw = unsafe {
             std::slice::from_raw_parts((&tick as *const Mt5Tick).cast::<u8>(), size_of::<Mt5Tick>())

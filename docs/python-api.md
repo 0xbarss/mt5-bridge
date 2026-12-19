@@ -47,7 +47,7 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 | :--- | :--- | :--- |
 | `PyAccountInfo` | `PyAccountInfo(balance=0.0, equity=0.0, margin=0.0, margin_free=0.0, leverage=0.0, currency="", *, ...)` | `login`, `trade_mode`, `leverage`, `limit_orders`, `margin_so_mode`, `trade_allowed`, `trade_expert`, `margin_mode`, `currency_digits`, `fifo_close`, `balance`, `credit`, `profit`, `equity`, `margin`, `margin_free` (alias `free_margin`), `margin_level`, `margin_so_call`, `margin_so_so`, `margin_initial`, `margin_maintenance`, `assets`, `liabilities`, `commission_blocked`, `name`, `server`, `currency`, `company` |
 | `PySymbolInfo` | `PySymbolInfo()` | All 96 official `symbol_info()` fields: `custom`, `chart_mode`, `select`, `visible`, `session_*`, `volume*`, `time`, `digits`, `spread`, `spread_float`, `ticks_bookdepth`, `trade_*`, `swap_*`, `margin_*`, `expiration_*`, `filling_mode`, `order_*`, `option_*`, `bid*`, `ask*`, `last*`, `volume_real`, `point`, `price_*`, `basis`, and `category`, `currency_base`, `currency_profit`, `currency_margin`, `bank`, `description`, `exchange`, `formula`, `isin`, `name`, `page`, `path`; legacy read/write aliases `symbol`, `tick_value`, `tick_size`, `lot_step`, `min_lot`, `max_lot` |
-| `PyTick` | `PyTick()` | `symbol`, `time_msc`, `time`, `bid`, `ask`, `last`, `volume`, `flags`, `event_seq` |
+| `PyTick` | `PyTick()` | `symbol`, `time_msc`, `time`, `bid`, `ask`, `last`, `volume`, `volume_real`, `flags`, `event_seq` |
 | `PyBar` | `PyBar(time, open, high, low, close, volume)` | `time`, `open`, `high`, `low`, `close`, `volume` |
 | `PyPingResult` | `PyPingResult(server_time_secs, protocol, monotonic_microseconds, rtt_us)` | `server_time_secs`, `protocol`, `monotonic_microseconds`, `rtt_us` |
 | `PyBridgeStats` | `PyBridgeStats()` | `uptime_secs`, `requests_total`, `tick_drops`, `trade_drops`, `book_drops`, `bar_drops`, `tick_queue_depth`, `trade_queue_depth`, `last_error`, `protocol`, `latency_p50_us`, `latency_p95_us`, `latency_p99_us` |
@@ -67,11 +67,21 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 | `AsyncDisconnectSubscription` | Returned by `async_client.subscribe_disconnect()` | `recv(timeout_ms=None)`, `try_recv()`, `async for` |
 | `ConflatedTickSubscription` | Returned by `reconnecting_client.subscribe_conflated_ticks(symbol)` | `symbol`, `latest()`, `recv(timeout_ms=None)`, `try_recv()`, `async for` |
 | `PositionBook` | Returned by `reconnecting_client.position_book()` | `open_positions`, `closed_positions`, `has_unknown`, `get(ticket)` |
-| `BookPosition` | Entry in `PositionBook.open_positions` / `closed_positions` | `position_ticket`, `magic`, `symbol`, `direction`, `volume`, `state`, `stop_loss`, `take_profit`, `entry_price`, `deals`, `exit_price`, `exit_time`, `exit_reason` |
+| `BookPosition` | Entry in `PositionBook.open_positions` / `closed_positions` | `position_ticket`, `magic`, `symbol`, `direction`, `volume`, `state`, `stop_loss`, `take_profit`, `entry_price`, `average_entry_price`, `realized_profit`, `deals`, `exit_price`, `exit_time`, `exit_reason` |
 | `BookDeal` | Entry in `BookPosition.deals` | `deal_ticket`, `order_ticket`, `position_ticket`, `time`, `entry`, `direction`, `volume`, `price`, `reason`, `comment` |
 | `BookLevel` | `BookLevel(price=0.0, volume=0.0)` | `price`, `volume` |
 | `BookSnapshot` | `BookSnapshot(symbol="", time_msc=0, bids=None, asks=None)` | `symbol`, `time_msc`, `bids` (`list[BookLevel]`), `asks` (`list[BookLevel]`); `imbalance(levels)`, `weighted_mid()` |
 | `BookStream` | `BookStream(symbol, throttle_ms=100)` | `on_event(event)`, `snapshot(time_msc)`, `maybe_emit(time_msc)`, `reset()`, `bid_levels`, `ask_levels` |
+| `WalConfig` | `WalConfig()` | `max_wal_entries`, `max_wal_bytes`, `sync_intent`, `migrate_legacy_json`; builders `with_max_entries`, `with_max_bytes`, `with_sync_intent`, `with_migrate_legacy_json` |
+| `WalOrderStore` | `WalOrderStore(path, config=None)` | Durable write-ahead-log order store; `save`, `load`, `record_intent`, `record_update`, `prune`, `flush`, `verify`, `path` |
+| `WalVerifyReport` | Returned by `WalOrderStore.verify()` | `valid`, `valid_end`, `file_len`, `discarded_bytes`, `entries_count` |
+| `RetryPolicy` | `RetryPolicy(max_attempts=3, initial_ms=100, max_ms=5000, jitter=0.2)` | `max_attempts`, `initial_ms`, `max_ms`, `jitter`; `should_retry(err)`, `backoff_delay_ms(retry_no)` |
+| `FillModel` | `FillModel.Immediate` / `FillModel.NextTick` / `FillModel.BarClose` | Fill model variants for `DryRunConfig` |
+| `DryRunConfig` | `DryRunConfig(fill_model=FillModel.Immediate, initial_balance=10000.0, slippage_bps=0.0, default_fill_price=1.0)` | `fill_model`, `initial_balance`, `slippage_bps`, `default_fill_price` |
+| `DryRunBackend` | `DryRunBackend(config=None)` | Synthetic paper-trading backend; `tick`, `bar`, `price`, `account`, `positions`, `pending_orders`, `deals`, `order_send`, `order_close_with_magic`, `order_modify_with_magic` |
+| `ReplayOrder` | `ReplayOrder(client_order_id="", symbol="", order_type="buy", ...)` | `client_order_id`, `symbol`, `order_type`, `volume`, `price`, `stop_loss`, `take_profit`, `filled`, `fill_price`, `fill_time` |
+| `ReplayInput` | `ReplayInput(orders=None)` | `orders` (`list[ReplayOrder]`); `add(order)`, `len()`, `is_empty()` |
+| `ReplayBackend` | `ReplayBackend(input)` | Replays recorded orders; `next()`, `remaining()`, `is_finished()`, `account()`, `positions`, `pending_orders`, `deals`, `order_send`, `order_close_with_magic`, `order_modify_with_magic` |
 
 ### Data Class Methods
 
@@ -93,6 +103,8 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 - `PyEvent.__repr__` -> str
 - `PyTerminalInfo.server_time_convention` -> str: active server-time convention ("fixed", "new_york_dst", "europe_dst"); `PyTerminalInfo.server_utc_offset_seconds` -> int: active server-to-UTC offset in seconds (0 when UTC conversion is disabled); `PyTerminalInfo.convert_to_utc` -> bool: whether history timestamps are converted to UTC (`InpConvertToUTC` on the EA)
 - `PyVersionInfo.__repr__` -> str
+- `RetryPolicy.should_retry(err)` -> bool: `True` only for transmission failures and retcodes classified as definitively not executed (requires `RetcodeClass`). Unknown execution outcomes (`ExecutionUnknown`), unresolved unknown orders, risk rejections (`RiskRejected`), and preflight rejections (`PreflightRejected`) are never retried.
+- `RetryPolicy.backoff_delay_ms(retry_no)` -> int: deterministic capped exponential backoff delay (milliseconds) for `retry_no` (1-indexed); runtime jitter is applied on top.
 
 ---
 
@@ -167,7 +179,7 @@ assert disc.recv(1000) is True  # disconnect notification
 | `client.copy_bars_np(symbol, timeframe, from, to)` | `Any` | Bars as a 48-byte NumPy structured array, or dict of typed `array.array` columns if NumPy is unavailable |
 | `client.copy_rates_np(symbol, timeframe, from, to)` | `Any` | Raw rates as a 60-byte NumPy structured array, or dict of typed `array.array` columns if NumPy is unavailable |
 | `client.copy_rates_chunked_np(symbol, timeframe, start, end, chunk_bars=2000)` | `Any` | Chunked raw rates in the same NumPy/columnar format |
-| `client.copy_rates_chunked_detailed(symbol, timeframe, start, end, chunk_bars=2000)` | `HistoryResult` | Chunked raw rates with completeness state, `.to_numpy()`, and `.to_columns()` |
+| `client.copy_rates_chunked_detailed(symbol, timeframe, start, end, chunk_bars=2000)` | `HistoryResult` | Chunked raw rates with completeness state, `.to_numpy()`, `.to_columns()`, `.to_arrow()`, and `.to_pandas()` |
 
 ### Account & History
 
@@ -297,7 +309,7 @@ MT5 order comments are limited to 31 bytes. Comments longer than the limit are t
 | `await client.copy_bars_np(symbol, timeframe, from, to)` | `Any` | Bars as a 48-byte NumPy structured array or dict of typed `array.array` columns |
 | `await client.copy_rates_np(symbol, timeframe, from, to)` | `Any` | Raw rates as a 60-byte NumPy structured array or dict of typed `array.array` columns |
 | `await client.copy_rates_chunked_np(symbol, timeframe, start, end, chunk_bars=2000)` | `Any` | Chunked raw rates in the same NumPy/columnar format |
-| `await client.copy_rates_chunked_detailed(symbol, timeframe, start, end, chunk_bars=2000)` | `HistoryResult` | Chunked raw rates with completeness state, `.to_numpy()`, and `.to_columns()` |
+| `await client.copy_rates_chunked_detailed(symbol, timeframe, start, end, chunk_bars=2000)` | `HistoryResult` | Chunked raw rates with completeness state, `.to_numpy()`, `.to_columns()`, `.to_arrow()`, and `.to_pandas()` |
 | `await client.deals(from_, to, magic=None, symbol=None, group=None, ticket=None, position=None)` | `list[PyDeal]` | Completed trade deals with optional magic, symbol, group, ticket, or position filters |
 | `await client.history_deals_total(from_, to)` | `int` | Number of completed trade deals in a UTC time range |
 | `await client.history_orders(from_, to, group=None, ticket=None, position=None)` | `list[PyHistoryOrder]` | Historical orders with optional group, ticket, or position filters |
@@ -311,6 +323,13 @@ MT5 order comments are limited to 31 bytes. Comments longer than the limit are t
 - `copy_bars_np`, `copy_rates_np`, and `copy_rates_chunked_np` return writable NumPy structured arrays when `numpy` is installed. Bars use six fields in 48 bytes; rates use eight fields in 60 bytes (`time`, `open`, `high`, `low`, `close`, `tick_volume`, `spread`, `real_volume`).
 - If `numpy` is unavailable, these methods and `HistoryResult.to_numpy()` return a dict mapping field names to native typed `array.array` columns. Bars use `q` for `time` and `d` for prices/volume; rates use `q` for timestamps/volumes, `d` for prices, and `i` for `spread`. `HistoryResult.to_columns()` always returns this columnar dict, regardless of NumPy availability.
 - `PyTick`, `PyBar`, `Rate`, and `TickEvent` expose `.as_namedtuple()` for per-record namedtuple compatibility.
+
+### Arrow / pandas outputs
+
+- `HistoryResult.to_arrow()` returns a PyArrow `Table` with one column per rate field (`time`, `open`, `high`, `low`, `close`, `tick_volume`, `spread`, `real_volume`) using `int64`/`float64`/`int32` types.
+- `HistoryResult.to_pandas()` returns a pandas `DataFrame` built from the Arrow table.
+- Module-level `mb.rates_to_arrow(rates)` and `mb.ticks_to_arrow(ticks)` convert a list of `Rate` / `PyTick` objects into a PyArrow `Table` (tick schema adds `symbol`, `time_msc`, `time`, `bid`, `ask`, `last`, `volume`, `volume_real`, `flags`, `event_seq`).
+- All of these require `pyarrow` (and `pandas` for `to_pandas()`); they raise `ImportError` with a clear message when unavailable.
 
 ### Event System
 
@@ -497,7 +516,7 @@ Invalid values raise `ValueError`. A `SessionConfig` instance can be passed as `
 | `has_unknown` | `bool` | `True` if any position has unknown state |
 | `get(ticket)` | `Optional[BookPosition]` | Look up a position by ticket (open or closed) |
 
-`BookPosition` fields: `position_ticket`, `magic`, `symbol`, `direction`, `volume`, `initial_volume`, `entry_price`, `entry_time`, `stop_loss`, `take_profit`, `state` ("open"/"closing"/"closed"/"unknown"/"pending"), `deals` (list of `BookDeal`), `exit_price`, `exit_time`, `exit_reason`, `last_deal_ticket`, `last_updated`.
+`BookPosition` fields: `position_ticket`, `magic`, `symbol`, `direction`, `volume`, `initial_volume`, `entry_price`, `average_entry_price` (volume-weighted average entry / weighted-average fill, equal to `entry_price`), `realized_profit` (price-units x volume from FIFO lot matching of the position's deal history; `0.0` with no exit deals), `entry_time`, `stop_loss`, `take_profit`, `state` ("open"/"closing"/"closed"/"unknown"/"pending"), `deals` (list of `BookDeal`), `exit_price`, `exit_time`, `exit_reason`, `last_deal_ticket`, `last_updated`.
 
 `BookDeal` fields: `deal_ticket`, `order_ticket`, `position_ticket`, `time`, `entry`, `direction`, `volume`, `price`, `reason`, `comment`.
 

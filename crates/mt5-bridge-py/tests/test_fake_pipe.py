@@ -1900,3 +1900,174 @@ def test_retry_policy_backoff_delay_ms():
 
     p2 = mb.RetryPolicy(initial_ms=50, max_ms=1000)
     assert p2.backoff_delay_ms(0) == 50  # retry_no 0 treated as first retry
+
+
+def test_dry_run_backend_market_order_fills_immediately():
+    backend = mb.DryRunBackend()
+    result = backend.order_send("EURUSD", "buy", 0.5, sl=1.0800, tp=1.0900)
+    assert result.retcode == 10009
+    assert result.volume == 0.5
+    assert result.order == 1
+    assert result.position == 1
+    assert result.deal == 2
+
+    positions = backend.positions()
+    assert len(positions) == 1
+    assert positions[0].symbol == "EURUSD"
+    assert positions[0].volume == 0.5
+    assert positions[0].magic == 0
+
+
+def test_dry_run_backend_pending_order_fills_on_tick():
+    backend = mb.DryRunBackend()
+    result = backend.order_send("EURUSD", "buy_limit", 0.5, price=1.0800)
+    assert result.retcode == 10008
+    assert result.order == 1
+
+    pending = backend.pending_orders()
+    assert len(pending) == 1
+
+    # Tick below the limit price should fill the buy limit
+    backend.tick("EURUSD", 1.0799, 1.0800)
+    pending = backend.pending_orders()
+    assert len(pending) == 0
+
+    positions = backend.positions()
+    assert len(positions) == 1
+    assert positions[0].symbol == "EURUSD"
+
+
+def test_dry_run_backend_position_close():
+    backend = mb.DryRunBackend()
+    backend.order_send("EURUSD", "buy", 0.5)
+    result = backend.order_close_with_magic(1, 0)
+    assert result.retcode == 10009
+    assert result.position == 1
+
+    positions = backend.positions()
+    assert len(positions) == 0
+
+    deals = backend.deals()
+    assert len(deals) == 2  # open + close
+
+
+def test_dry_run_backend_price_injection():
+    backend = mb.DryRunBackend()
+    assert backend.price("EURUSD") is None
+
+    backend.tick("EURUSD", 1.0800, 1.0802)
+    bid, ask = backend.price("EURUSD")
+    assert bid == 1.0800
+    assert ask == 1.0802
+
+
+def test_dry_run_backend_account():
+    backend = mb.DryRunBackend()
+    acct = backend.account()
+    assert acct.balance == 10_000.0
+    assert acct.equity == 10_000.0
+
+
+def test_dry_run_config_defaults():
+    config = mb.DryRunConfig()
+    assert config.initial_balance == 10_000.0
+    assert config.slippage_bps == 0.0
+    assert config.default_fill_price == 1.0
+
+    config.initial_balance = 50_000.0
+    assert config.initial_balance == 50_000.0
+
+
+def test_replay_backend_orders():
+    input = mb.ReplayInput()
+    input.add(mb.ReplayOrder(symbol="EURUSD", order_type="buy", volume=0.5, filled=True, fill_price=1.0800, fill_time=1_700_000_000))
+    input.add(mb.ReplayOrder(symbol="GBPUSD", order_type="sell_limit", volume=0.3, price=1.2500, filled=False))
+
+    backend = mb.ReplayBackend(input)
+    assert backend.remaining() == 2
+    assert not backend.is_finished()
+
+    order1 = backend.next()
+    assert order1 is not None
+    assert order1.symbol == "EURUSD"
+    assert order1.filled is True
+
+    order2 = backend.next()
+    assert order2 is not None
+    assert order2.symbol == "GBPUSD"
+    assert order2.filled is False
+
+    assert backend.remaining() == 0
+    assert backend.is_finished()
+    assert backend.next() is None
+
+
+def test_replay_backend_order_send():
+    input = mb.ReplayInput()
+    input.add(mb.ReplayOrder(symbol="EURUSD", order_type="buy", volume=0.5, filled=True, fill_price=1.0800, fill_time=1_700_000_000))
+    backend = mb.ReplayBackend(input)
+
+    result = backend.order_send("EURUSD", "buy", 0.5)
+    assert result.retcode == 10009
+    assert result.volume == 0.5
+    assert result.price == 1.0800
+
+    positions = backend.positions()
+    assert len(positions) == 1
+    assert backend.is_finished()
+
+
+def test_fill_model_enum():
+    assert mb.FillModel.Immediate is not None
+    assert mb.FillModel.NextTick is not None
+    assert mb.FillModel.BarClose is not None
+    assert repr(mb.FillModel.Immediate) == "FillModel.Immediate"
+    assert repr(mb.FillModel.NextTick) == "FillModel.NextTick"
+    assert repr(mb.FillModel.BarClose) == "FillModel.BarClose"
+
+
+def test_dry_run_backend_next_tick_fill_model():
+    config = mb.DryRunConfig(fill_model=mb.FillModel.NextTick)
+    backend = mb.DryRunBackend(config)
+    result = backend.order_send("EURUSD", "buy_limit", 0.5, price=1.0800)
+    assert result.retcode == 10008
+
+    pending = backend.pending_orders()
+    assert len(pending) == 1
+
+    backend.tick("EURUSD", 1.0799, 1.0800)
+    pending = backend.pending_orders()
+    assert len(pending) == 0
+
+    positions = backend.positions()
+    assert len(positions) == 1
+
+
+def test_replay_order_roundtrip():
+    order = mb.ReplayOrder(
+        client_order_id="cid-1",
+        symbol="EURUSD",
+        order_type="sell_stop",
+        volume=0.25,
+        price=1.0750,
+        stop_loss=1.0800,
+        take_profit=1.0700,
+        filled=True,
+        fill_price=1.0748,
+        fill_time=1_700_000_123,
+    )
+    assert order.client_order_id == "cid-1"
+    assert order.symbol == "EURUSD"
+    assert order.order_type == "sell_stop"
+    assert order.volume == 0.25
+    assert order.price == 1.0750
+    assert order.stop_loss == 1.0800
+    assert order.take_profit == 1.0700
+    assert order.filled is True
+    assert order.fill_price == 1.0748
+    assert order.fill_time == 1_700_000_123
+
+    # Repr works
+    r = repr(order)
+    assert "EURUSD" in r
+    assert "sell_stop" in r

@@ -12,6 +12,7 @@
 //! print(account.balance, account.equity)
 //! ```
 
+mod backend;
 mod constants;
 mod errors;
 mod numpy_out;
@@ -4834,6 +4835,7 @@ fn _mt5_bridge_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
     constants::register(m)?;
     errors::register(m)?;
     order_manager::register(m)?;
+    backend::register(m)?;
     #[cfg(feature = "wal")]
     wal::register(m)?;
     #[cfg(feature = "async")]

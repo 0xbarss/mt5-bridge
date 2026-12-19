@@ -76,6 +76,12 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 | `WalOrderStore` | `WalOrderStore(path, config=None)` | Durable write-ahead-log order store; `save`, `load`, `record_intent`, `record_update`, `prune`, `flush`, `verify`, `path` |
 | `WalVerifyReport` | Returned by `WalOrderStore.verify()` | `valid`, `valid_end`, `file_len`, `discarded_bytes`, `entries_count` |
 | `RetryPolicy` | `RetryPolicy(max_attempts=3, initial_ms=100, max_ms=5000, jitter=0.2)` | `max_attempts`, `initial_ms`, `max_ms`, `jitter`; `should_retry(err)`, `backoff_delay_ms(retry_no)` |
+| `FillModel` | `FillModel.Immediate` / `FillModel.NextTick` / `FillModel.BarClose` | Fill model variants for `DryRunConfig` |
+| `DryRunConfig` | `DryRunConfig(fill_model=FillModel.Immediate, initial_balance=10000.0, slippage_bps=0.0, default_fill_price=1.0)` | `fill_model`, `initial_balance`, `slippage_bps`, `default_fill_price` |
+| `DryRunBackend` | `DryRunBackend(config=None)` | Synthetic paper-trading backend; `tick`, `bar`, `price`, `account`, `positions`, `pending_orders`, `deals`, `order_send`, `order_close_with_magic`, `order_modify_with_magic` |
+| `ReplayOrder` | `ReplayOrder(client_order_id="", symbol="", order_type="buy", ...)` | `client_order_id`, `symbol`, `order_type`, `volume`, `price`, `stop_loss`, `take_profit`, `filled`, `fill_price`, `fill_time` |
+| `ReplayInput` | `ReplayInput(orders=None)` | `orders` (`list[ReplayOrder]`); `add(order)`, `len()`, `is_empty()` |
+| `ReplayBackend` | `ReplayBackend(input)` | Replays recorded orders; `next()`, `remaining()`, `is_finished()`, `account()`, `positions`, `pending_orders`, `deals`, `order_send`, `order_close_with_magic`, `order_modify_with_magic` |
 
 ### Data Class Methods
 

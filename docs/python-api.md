@@ -179,7 +179,7 @@ assert disc.recv(1000) is True  # disconnect notification
 | `client.copy_bars_np(symbol, timeframe, from, to)` | `Any` | Bars as a 48-byte NumPy structured array, or dict of typed `array.array` columns if NumPy is unavailable |
 | `client.copy_rates_np(symbol, timeframe, from, to)` | `Any` | Raw rates as a 60-byte NumPy structured array, or dict of typed `array.array` columns if NumPy is unavailable |
 | `client.copy_rates_chunked_np(symbol, timeframe, start, end, chunk_bars=2000)` | `Any` | Chunked raw rates in the same NumPy/columnar format |
-| `client.copy_rates_chunked_detailed(symbol, timeframe, start, end, chunk_bars=2000)` | `HistoryResult` | Chunked raw rates with completeness state, `.to_numpy()`, and `.to_columns()` |
+| `client.copy_rates_chunked_detailed(symbol, timeframe, start, end, chunk_bars=2000)` | `HistoryResult` | Chunked raw rates with completeness state, `.to_numpy()`, `.to_columns()`, `.to_arrow()`, and `.to_pandas()` |
 
 ### Account & History
 
@@ -309,7 +309,7 @@ MT5 order comments are limited to 31 bytes. Comments longer than the limit are t
 | `await client.copy_bars_np(symbol, timeframe, from, to)` | `Any` | Bars as a 48-byte NumPy structured array or dict of typed `array.array` columns |
 | `await client.copy_rates_np(symbol, timeframe, from, to)` | `Any` | Raw rates as a 60-byte NumPy structured array or dict of typed `array.array` columns |
 | `await client.copy_rates_chunked_np(symbol, timeframe, start, end, chunk_bars=2000)` | `Any` | Chunked raw rates in the same NumPy/columnar format |
-| `await client.copy_rates_chunked_detailed(symbol, timeframe, start, end, chunk_bars=2000)` | `HistoryResult` | Chunked raw rates with completeness state, `.to_numpy()`, and `.to_columns()` |
+| `await client.copy_rates_chunked_detailed(symbol, timeframe, start, end, chunk_bars=2000)` | `HistoryResult` | Chunked raw rates with completeness state, `.to_numpy()`, `.to_columns()`, `.to_arrow()`, and `.to_pandas()` |
 | `await client.deals(from_, to, magic=None, symbol=None, group=None, ticket=None, position=None)` | `list[PyDeal]` | Completed trade deals with optional magic, symbol, group, ticket, or position filters |
 | `await client.history_deals_total(from_, to)` | `int` | Number of completed trade deals in a UTC time range |
 | `await client.history_orders(from_, to, group=None, ticket=None, position=None)` | `list[PyHistoryOrder]` | Historical orders with optional group, ticket, or position filters |
@@ -323,6 +323,13 @@ MT5 order comments are limited to 31 bytes. Comments longer than the limit are t
 - `copy_bars_np`, `copy_rates_np`, and `copy_rates_chunked_np` return writable NumPy structured arrays when `numpy` is installed. Bars use six fields in 48 bytes; rates use eight fields in 60 bytes (`time`, `open`, `high`, `low`, `close`, `tick_volume`, `spread`, `real_volume`).
 - If `numpy` is unavailable, these methods and `HistoryResult.to_numpy()` return a dict mapping field names to native typed `array.array` columns. Bars use `q` for `time` and `d` for prices/volume; rates use `q` for timestamps/volumes, `d` for prices, and `i` for `spread`. `HistoryResult.to_columns()` always returns this columnar dict, regardless of NumPy availability.
 - `PyTick`, `PyBar`, `Rate`, and `TickEvent` expose `.as_namedtuple()` for per-record namedtuple compatibility.
+
+### Arrow / pandas outputs
+
+- `HistoryResult.to_arrow()` returns a PyArrow `Table` with one column per rate field (`time`, `open`, `high`, `low`, `close`, `tick_volume`, `spread`, `real_volume`) using `int64`/`float64`/`int32` types.
+- `HistoryResult.to_pandas()` returns a pandas `DataFrame` built from the Arrow table.
+- Module-level `mb.rates_to_arrow(rates)` and `mb.ticks_to_arrow(ticks)` convert a list of `Rate` / `PyTick` objects into a PyArrow `Table` (tick schema adds `symbol`, `time_msc`, `volume`, `flags`, `event_seq`).
+- All of these require `pyarrow` (and `pandas` for `to_pandas()`); they raise `ImportError` with a clear message when unavailable.
 
 ### Event System
 

@@ -12,6 +12,7 @@
 //! print(account.balance, account.equity)
 //! ```
 
+mod arrow_out;
 mod backend;
 mod constants;
 mod errors;
@@ -1364,6 +1365,17 @@ impl PyHistoryResult {
     /// Convert rates to a dict of typed arrays.
     fn to_columns(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
         rates_to_columns(py, &self.rates)
+    }
+
+    /// Convert rates to a PyArrow `Table`. Requires `pyarrow` to be installed.
+    fn to_arrow(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        arrow_out::rates_to_arrow_table(py, &self.rates)
+    }
+
+    /// Convert rates to a pandas `DataFrame`. Requires `pyarrow` and `pandas`.
+    fn to_pandas(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let table = self.to_arrow(py)?;
+        table.call_method0(py, "to_pandas")
     }
 
     fn __len__(&self) -> usize {
@@ -4830,6 +4842,34 @@ fn connect_fake_reconnecting(
     )
 }
 
+/// Convert a list of [`PyRate`] objects into a PyArrow `Table`.
+#[pyfunction]
+fn rates_to_arrow(py: Python<'_>, rates: Bound<'_, PyList>) -> PyResult<Py<PyAny>> {
+    let items: PyResult<Vec<PyRate>> = rates
+        .iter()
+        .map(|item| {
+            let item = item.extract::<Py<PyRate>>()?;
+            let borrowed = item.borrow(py);
+            Ok(*borrowed)
+        })
+        .collect();
+    arrow_out::rates_to_arrow_table(py, &items?)
+}
+
+/// Convert a list of [`PyTick`] objects into a PyArrow `Table`.
+#[pyfunction]
+fn ticks_to_arrow(py: Python<'_>, ticks: Bound<'_, PyList>) -> PyResult<Py<PyAny>> {
+    let items: PyResult<Vec<PyTick>> = ticks
+        .iter()
+        .map(|item| {
+            let item = item.extract::<Py<PyTick>>()?;
+            let borrowed = item.borrow(py);
+            Ok(borrowed.clone())
+        })
+        .collect();
+    arrow_out::ticks_to_arrow_table(py, &items?)
+}
+
 #[pymodule]
 fn _mt5_bridge_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
     constants::register(m)?;
@@ -4878,6 +4918,8 @@ fn _mt5_bridge_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyDeal>()?;
     m.add_class::<PyCalendarEvent>()?;
     streaming::register(m)?;
+    m.add_function(wrap_pyfunction!(rates_to_arrow, m)?)?;
+    m.add_function(wrap_pyfunction!(ticks_to_arrow, m)?)?;
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     Ok(())
 }

@@ -1,6 +1,7 @@
 """End-to-end Python tests backed by the deterministic in-memory FakeEaServer."""
 
 import asyncio
+import pytest
 
 import mt5_bridge_py as mb
 from mt5_bridge_py import testing
@@ -1161,6 +1162,53 @@ def test_fake_pipe_numpy_and_namedtuples():
     assert len(cols["time"]) == len(detailed.rates)
     for field in rate_fields:
         assert list(cols[field]) == [getattr(r, field) for r in detailed.rates]
+
+    # Arrow / pandas export.
+    pa = pytest.importorskip("pyarrow")
+    pandas = pytest.importorskip("pandas")
+
+    tbl = detailed.to_arrow()
+    assert isinstance(tbl, pa.Table)
+    assert tbl.num_rows == len(detailed.rates)
+    assert tuple(tbl.column_names) == rate_fields
+    assert tbl.schema.field("time").type == pa.int64()
+    assert tbl.schema.field("spread").type == pa.int32()
+    assert tbl.column("close").to_pylist() == [r.close for r in detailed.rates]
+
+    df = detailed.to_pandas()
+    assert isinstance(df, pandas.DataFrame)
+    assert len(df) == len(detailed.rates)
+    assert tuple(df.columns) == rate_fields
+    assert df["spread"].dtype == "int32"
+
+    # Module-level converters.
+    rates = detailed.rates
+    tbl_rates = mb.rates_to_arrow(rates)
+    assert isinstance(tbl_rates, pa.Table)
+    assert tbl_rates.num_rows == len(rates)
+
+    empty_rates = mb.rates_to_arrow([])
+    assert empty_rates.num_rows == 0
+
+    ticks = client.copy_ticks_from("EURUSD", 1_700_000_000, 5, mb.COPY_TICKS_ALL)
+    tbl_ticks = mb.ticks_to_arrow(ticks)
+    assert isinstance(tbl_ticks, pa.Table)
+    assert tbl_ticks.num_rows == len(ticks)
+    assert tbl_ticks.column_names == [
+        "symbol",
+        "time_msc",
+        "time",
+        "bid",
+        "ask",
+        "last",
+        "volume",
+        "flags",
+        "event_seq",
+    ]
+    assert tbl_ticks.column("symbol").to_pylist() == [t.symbol for t in ticks]
+
+    empty_ticks = mb.ticks_to_arrow([])
+    assert empty_ticks.num_rows == 0
 
     # Per-record namedtuple conversions.
     bar = bars[0]

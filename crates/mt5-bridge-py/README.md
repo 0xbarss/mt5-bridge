@@ -260,7 +260,7 @@ result = client.order_send(
     tp=1.08500,
     comment="python-test",
     deviation=10,
-    magic=20240101,
+    magic=mb.EA_DEFAULT_MAGIC,
 )
 print(result.retcode, result.order, result.deal, result.position)
 
@@ -268,11 +268,11 @@ print(result.retcode, result.order, result.deal, result.position)
 client.order_close(ticket)
 
 # Close with magic verification
-client.order_close_with_magic(ticket, magic=20240101)
+client.order_close_with_magic(ticket, magic=mb.EA_DEFAULT_MAGIC)
 
 # Modify SL/TP (modes: "keep", "clear", "set")
 client.order_modify(ticket, sl_mode="set", sl=1.07800, tp_mode="set", tp=1.08600)
-client.order_modify_with_magic(ticket, magic=20240101, sl_level="set:1.07800", tp_level="clear")
+client.order_modify_with_magic(ticket, magic=mb.EA_DEFAULT_MAGIC, sl_level="set:1.07800", tp_level="clear")
 ```
 
 > **Note:** The EA requires a stop loss on every order (`stop_loss > 0`). Sending `sl=0.0` raises an error.

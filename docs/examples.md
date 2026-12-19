@@ -603,16 +603,15 @@ Query only the positions, pending orders, and deals that belong to one strategy:
 ```rust,no_run
 # fn main() -> Result<(), Box<dyn std::error::Error>> {
 use chrono::Utc;
-use mt5_bridge::Mt5Client;
+use mt5_bridge::{EA_DEFAULT_MAGIC, Mt5Client};
 
 let client = Mt5Client::connect_with_secret("secret")?;
-const MAGIC: u64 = 20240101;
 
-let positions = client.positions_filtered(Some(MAGIC), Some("EURUSD"))?;
-let orders = client.pending_orders_filtered(Some(MAGIC), Some("EURUSD"))?;
+let positions = client.positions_filtered(Some(EA_DEFAULT_MAGIC), Some("EURUSD"))?;
+let orders = client.pending_orders_filtered(Some(EA_DEFAULT_MAGIC), Some("EURUSD"))?;
 
 let now = Utc::now().timestamp();
-let deals = client.deals_filtered(now - 30 * 86_400, now, Some(MAGIC), Some("EURUSD"))?;
+let deals = client.deals_filtered(now - 30 * 86_400, now, Some(EA_DEFAULT_MAGIC), Some("EURUSD"))?;
 
 println!(
     "positions={} orders={} deals={}",

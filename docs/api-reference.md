@@ -22,7 +22,7 @@ Comprehensive reference for public structs, enums, methods, and functions in `mt
 
 | Method | Signature | Description |
 | :--- | :--- | :--- |
-| `ping` | `pub fn ping(&self) -> Result<PingResult>` | Heartbeat returning server time, protocol version, and RTT. |
+| `ping` | `pub fn ping(&self) -> Result<PingResult>` | Heartbeat returning raw broker server time, protocol version, and RTT. |
 | `version` | `pub fn version(&self) -> Result<VersionInfo>` | Terminal build number, MQL5 / EA build number, and EA compilation date (`CMD_VERSION`). Useful for compatibility checks and bug reports. |
 | `stats` | `pub fn stats(&self) -> Result<BridgeStats>` | Bridge uptime, request/drop counters, queue depths, last error, protocol version. |
 | `process_connection_count` | `pub fn process_connection_count() -> usize` | Legacy compatibility shim; always returns `0` because direct-pipe clients are not tracked in a process-wide slot. |

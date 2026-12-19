@@ -144,7 +144,7 @@ assert disc.recv(1000) is True  # disconnect notification
 
 | Method | Returns | Description |
 | :--- | :--- | :--- |
-| `client.ping()` | `PyPingResult` | Server time, protocol, RTT |
+| `client.ping()` | `PyPingResult` | Raw broker server time, protocol, RTT |
 | `client.stats()` | `PyBridgeStats` | Bridge uptime, requests, drops, latency (percentiles populated by the `metrics` feature) |
 | `client.account_info()` | `PyAccountInfo` | Full account info (settings, balances, margin, broker details) |
 | `client.terminal_info()` | `PyTerminalInfo` | Terminal status, capabilities, connectivity, build, ping, and paths |
@@ -241,7 +241,7 @@ MT5 order comments are limited to 31 bytes. Comments longer than the limit are t
 
 | Method | Returns | Description |
 | :--- | :--- | :--- |
-| `await client.ping()` | `PyPingResult` | Server time, RTT |
+| `await client.ping()` | `PyPingResult` | Raw broker server time, protocol, RTT |
 | `await client.version()` | `PyVersionInfo` | Terminal build, MQL5/EA build, and EA compilation date |
 | `await client.stats()` | `PyBridgeStats` | Bridge stats |
 | `await client.account_info()` | `PyAccountInfo` | Account info |

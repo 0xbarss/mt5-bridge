@@ -110,7 +110,10 @@ impl AccountInfo {
 /// Result of a heartbeat ping to MT5 EA.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PingResult {
-    /// Current server time reported by MT5 terminal in UTC seconds.
+    /// Current broker server time reported by MT5 terminal (raw, not UTC-converted).
+    /// The EA may convert history/event timestamps to UTC based on `InpConvertToUTC`;
+    /// use `terminal_info().server_time_convention` / `server_utc_offset_seconds` /
+    /// `convert_to_utc` to determine the active time semantics.
     pub server_time_secs: i64,
     /// Wire protocol version negotiated with the EA.
     pub protocol: u32,

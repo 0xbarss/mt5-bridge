@@ -98,7 +98,7 @@ Error codes (`status < 0`):
 | `18` | `CMD_UNSUBSCRIBE_BOOK` | Req → Resp | Unsubscribe from Level II Market Depth DOM updates. |
 | `19` | `CMD_SUBSCRIBE_BARS` | Req → Resp | Subscribe to closed-bar notifications for symbol and timeframe. |
 | `20` | `CMD_UNSUBSCRIBE_BARS`| Req → Resp | Unsubscribe from closed-bar notifications. |
-| `21` | `CMD_PING` | Req → Resp | Heartbeat ping returning server_time_secs (`int64`) and protocol (`uint32`). |
+| `21` | `CMD_PING` | Req → Resp | Heartbeat ping returning raw broker server time (`server_time_secs`, `int64`) and protocol (`uint32`). |
 | `22` | `CMD_SYMBOLS_TOTAL` | Req → Resp | Return total number of symbols available. |
 | `23` | `CMD_SYMBOLS_GET` | Req → Resp | Paged symbol list: repeated `[u32 payload_len][wide symbol payload]` entries, where each payload matches the `CMD_SYM_INFO` response. |
 | `24` | `CMD_SYMBOL_SELECT` | Req → Resp | Select/deselect a symbol in Market Watch. |

@@ -95,6 +95,7 @@ All standard MT5 constants are exposed at both the package root (`mt5_bridge_py`
 - **`mt5_bridge_py`:**
   - Range parameters (`from_`, `to`, `start`, `end`) are **integer Unix timestamps in seconds** (`int`).
   - By default (`InpConvertToUTC = true` in `mt5_bridge.mq5`), the EA converts history and event timestamps from broker server time to **UTC Unix seconds** (and `time_msc` in **UTC Unix milliseconds**). Set `InpConvertToUTC = false` on the EA if you need raw broker server timestamps.
+  - `client.ping()` returns **raw broker server time** (`TimeTradeServer()`), not UTC-converted. Use `client.terminal_info()` to read the active `server_time_convention`, `server_utc_offset_seconds`, and `convert_to_utc` settings and determine how timestamps are interpreted.
 
 ---
 

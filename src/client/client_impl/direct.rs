@@ -1932,6 +1932,26 @@ mod tests {
         server_thread.join().unwrap();
     }
 
+    #[test]
+    fn time_semantics_ping_returns_raw_server_time() {
+        // M51 "Different by design": ping returns raw broker server time
+        // (TimeTradeServer()), while terminal_info exposes the UTC conversion
+        // settings so clients can verify how timestamps are interpreted.
+        let client = crate::testing::FakeEaServer::connect(Default::default()).unwrap();
+
+        // Ping returns raw broker server time, NOT UTC-converted.
+        let ping = client.ping().unwrap();
+        assert_eq!(ping.server_time_secs, 1_700_000_000);
+
+        // Terminal info exposes the active time semantics.
+        let term = client.terminal_info().unwrap();
+        assert!(term.convert_to_utc);
+        assert_eq!(term.server_time_convention, "new_york_dst");
+        assert_eq!(term.server_utc_offset_seconds, 3 * 3600);
+
+        client.shutdown().unwrap();
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn sync_client_inside_tokio_runtime_and_unknown_execution_and_events() {
         let (client_stream, mut server_stream) = tokio::io::duplex(32 * 1024);

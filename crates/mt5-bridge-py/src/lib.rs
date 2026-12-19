@@ -12,12 +12,21 @@
 //! print(account.balance, account.equity)
 //! ```
 
+mod arrow_out;
+mod backend;
 mod constants;
 mod errors;
 mod numpy_out;
 mod order_manager;
+#[cfg(feature = "async")]
+mod session_gateway;
 mod streaming;
-use constants::{parse_order_type, parse_timeframe, PyOrderTypeArg, PyTimeframeArg};
+#[cfg(feature = "wal")]
+mod wal;
+use constants::{
+    order_type_name, parse_copy_ticks_flags, parse_order_type, parse_timeframe, PyOrderTypeArg,
+    PyTimeframeArg,
+};
 use errors::to_py_err;
 use numpy_out::{
     bar_to_namedtuple, bars_to_numpy_or_columns, rate_to_namedtuple, rates_to_columns,
@@ -37,9 +46,9 @@ use mt5_bridge::client::{Mt5Client, Mt5Manager, TerminalConfig, TerminalHandle, 
 use mt5_bridge::error::Mt5Error;
 use mt5_bridge::types::{
     AccountInfo, Bar, BridgeStats, DealEntry, HistoryResult, HistoryState, Level, OrderRequest,
-    PingResult, Rate, SymbolInfo, Tick, TradeResult,
+    PingResult, Rate, SymbolInfo, TerminalInfo, Tick, TradeResult, VersionInfo,
 };
-use mt5_bridge::{CalendarEvent, Deal, Position, WorkingOrder};
+use mt5_bridge::{CalendarEvent, Deal, HistoryOrder, Position, WorkingOrder};
 #[cfg(feature = "async")]
 use std::os::raw::c_int;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -54,56 +63,217 @@ use tokio::sync::broadcast;
 #[derive(Clone)]
 pub struct PyAccountInfo {
     #[pyo3(get, set)]
+    pub login: i64,
+    #[pyo3(get, set)]
+    pub trade_mode: i32,
+    #[pyo3(get, set)]
+    pub leverage: f64,
+    #[pyo3(get, set)]
+    pub limit_orders: i32,
+    #[pyo3(get, set)]
+    pub margin_so_mode: i32,
+    #[pyo3(get, set)]
+    pub trade_allowed: bool,
+    #[pyo3(get, set)]
+    pub trade_expert: bool,
+    #[pyo3(get, set)]
+    pub margin_mode: i32,
+    #[pyo3(get, set)]
+    pub currency_digits: i32,
+    #[pyo3(get, set)]
+    pub fifo_close: bool,
+    #[pyo3(get, set)]
     pub balance: f64,
+    #[pyo3(get, set)]
+    pub credit: f64,
+    #[pyo3(get, set)]
+    pub profit: f64,
     #[pyo3(get, set)]
     pub equity: f64,
     #[pyo3(get, set)]
     pub margin: f64,
     #[pyo3(get, set)]
-    pub free_margin: f64,
+    pub margin_free: f64,
     #[pyo3(get, set)]
-    pub leverage: f64,
+    pub margin_level: f64,
+    #[pyo3(get, set)]
+    pub margin_so_call: f64,
+    #[pyo3(get, set)]
+    pub margin_so_so: f64,
+    #[pyo3(get, set)]
+    pub margin_initial: f64,
+    #[pyo3(get, set)]
+    pub margin_maintenance: f64,
+    #[pyo3(get, set)]
+    pub assets: f64,
+    #[pyo3(get, set)]
+    pub liabilities: f64,
+    #[pyo3(get, set)]
+    pub commission_blocked: f64,
+    #[pyo3(get, set)]
+    pub name: String,
+    #[pyo3(get, set)]
+    pub server: String,
     #[pyo3(get, set)]
     pub currency: String,
+    #[pyo3(get, set)]
+    pub company: String,
+}
+
+impl Default for PyAccountInfo {
+    fn default() -> Self {
+        Self {
+            login: 0,
+            trade_mode: 0,
+            leverage: 0.0,
+            limit_orders: 0,
+            margin_so_mode: 0,
+            trade_allowed: false,
+            trade_expert: false,
+            margin_mode: 0,
+            currency_digits: 0,
+            fifo_close: false,
+            balance: 0.0,
+            credit: 0.0,
+            profit: 0.0,
+            equity: 0.0,
+            margin: 0.0,
+            margin_free: 0.0,
+            margin_level: 0.0,
+            margin_so_call: 0.0,
+            margin_so_so: 0.0,
+            margin_initial: 0.0,
+            margin_maintenance: 0.0,
+            assets: 0.0,
+            liabilities: 0.0,
+            commission_blocked: 0.0,
+            name: String::new(),
+            server: String::new(),
+            currency: String::new(),
+            company: String::new(),
+        }
+    }
 }
 
 #[pymethods]
 impl PyAccountInfo {
     #[new]
+    #[pyo3(signature = (
+        balance=0.0,
+        equity=0.0,
+        margin=0.0,
+        margin_free=0.0,
+        leverage=0.0,
+        currency="",
+        *,
+        login=0,
+        trade_mode=0,
+        limit_orders=0,
+        margin_so_mode=0,
+        trade_allowed=false,
+        trade_expert=false,
+        margin_mode=0,
+        currency_digits=0,
+        fifo_close=false,
+        credit=0.0,
+        profit=0.0,
+        margin_level=0.0,
+        margin_so_call=0.0,
+        margin_so_so=0.0,
+        margin_initial=0.0,
+        margin_maintenance=0.0,
+        assets=0.0,
+        liabilities=0.0,
+        commission_blocked=0.0,
+        name="",
+        server="",
+        company="",
+    ))]
+    #[allow(clippy::too_many_arguments)]
     fn new(
         balance: f64,
         equity: f64,
         margin: f64,
-        free_margin: f64,
+        margin_free: f64,
         leverage: f64,
         currency: &str,
+        login: i64,
+        trade_mode: i32,
+        limit_orders: i32,
+        margin_so_mode: i32,
+        trade_allowed: bool,
+        trade_expert: bool,
+        margin_mode: i32,
+        currency_digits: i32,
+        fifo_close: bool,
+        credit: f64,
+        profit: f64,
+        margin_level: f64,
+        margin_so_call: f64,
+        margin_so_so: f64,
+        margin_initial: f64,
+        margin_maintenance: f64,
+        assets: f64,
+        liabilities: f64,
+        commission_blocked: f64,
+        name: &str,
+        server: &str,
+        company: &str,
     ) -> Self {
         Self {
+            login,
+            trade_mode,
+            leverage,
+            limit_orders,
+            margin_so_mode,
+            trade_allowed,
+            trade_expert,
+            margin_mode,
+            currency_digits,
+            fifo_close,
             balance,
+            credit,
+            profit,
             equity,
             margin,
-            free_margin,
-            leverage,
+            margin_free,
+            margin_level,
+            margin_so_call,
+            margin_so_so,
+            margin_initial,
+            margin_maintenance,
+            assets,
+            liabilities,
+            commission_blocked,
+            name: name.to_string(),
+            server: server.to_string(),
             currency: currency.to_string(),
+            company: company.to_string(),
         }
     }
 
-    fn profit(&self) -> f64 {
-        self.equity - self.balance
+    #[getter]
+    fn free_margin(&self) -> f64 {
+        self.margin_free
     }
 
-    fn margin_level(&self) -> Option<f64> {
-        if self.margin > 0.0 {
-            Some((self.equity / self.margin) * 100.0)
-        } else {
-            None
-        }
+    #[setter]
+    fn set_free_margin(&mut self, value: f64) {
+        self.margin_free = value;
     }
 
     fn __repr__(&self) -> String {
         format!(
-            "AccountInfo(balance={}, equity={}, margin={}, free_margin={}, leverage={}, currency={})",
-            self.balance, self.equity, self.margin, self.free_margin, self.leverage, self.currency
+            "AccountInfo(login={}, name={}, server={}, balance={}, equity={}, margin={}, margin_free={}, leverage={}, currency={})",
+            self.login,
+            self.name,
+            self.server,
+            self.balance,
+            self.equity,
+            self.margin,
+            self.margin_free,
+            self.leverage,
+            self.currency
         )
     }
 }
@@ -111,12 +281,258 @@ impl PyAccountInfo {
 impl From<AccountInfo> for PyAccountInfo {
     fn from(a: AccountInfo) -> Self {
         Self {
+            login: a.login,
+            trade_mode: a.trade_mode,
+            leverage: a.leverage,
+            limit_orders: a.limit_orders,
+            margin_so_mode: a.margin_so_mode,
+            trade_allowed: a.trade_allowed,
+            trade_expert: a.trade_expert,
+            margin_mode: a.margin_mode,
+            currency_digits: a.currency_digits,
+            fifo_close: a.fifo_close,
             balance: a.balance,
+            credit: a.credit,
+            profit: a.profit,
             equity: a.equity,
             margin: a.margin,
-            free_margin: a.free_margin,
-            leverage: a.leverage,
+            margin_free: a.margin_free,
+            margin_level: a.margin_level,
+            margin_so_call: a.margin_so_call,
+            margin_so_so: a.margin_so_so,
+            margin_initial: a.margin_initial,
+            margin_maintenance: a.margin_maintenance,
+            assets: a.assets,
+            liabilities: a.liabilities,
+            commission_blocked: a.commission_blocked,
+            name: a.name,
+            server: a.server,
             currency: a.currency,
+            company: a.company,
+        }
+    }
+}
+
+#[pyclass]
+#[derive(Clone, Default)]
+pub struct PyTerminalInfo {
+    #[pyo3(get, set)]
+    pub community_account: bool,
+    #[pyo3(get, set)]
+    pub community_connection: bool,
+    #[pyo3(get, set)]
+    pub connected: bool,
+    #[pyo3(get, set)]
+    pub dlls_allowed: bool,
+    #[pyo3(get, set)]
+    pub trade_allowed: bool,
+    #[pyo3(get, set)]
+    pub tradeapi_disabled: bool,
+    #[pyo3(get, set)]
+    pub email_enabled: bool,
+    #[pyo3(get, set)]
+    pub ftp_enabled: bool,
+    #[pyo3(get, set)]
+    pub notifications_enabled: bool,
+    #[pyo3(get, set)]
+    pub mqid: bool,
+    #[pyo3(get, set)]
+    pub build: i32,
+    #[pyo3(get, set)]
+    pub maxbars: i32,
+    #[pyo3(get, set)]
+    pub codepage: i32,
+    #[pyo3(get, set)]
+    pub ping_last: i64,
+    #[pyo3(get, set)]
+    pub community_balance: f64,
+    #[pyo3(get, set)]
+    pub retransmission: f64,
+    #[pyo3(get, set)]
+    pub company: String,
+    #[pyo3(get, set)]
+    pub name: String,
+    #[pyo3(get, set)]
+    pub language: String,
+    #[pyo3(get, set)]
+    pub path: String,
+    #[pyo3(get, set)]
+    pub data_path: String,
+    #[pyo3(get, set)]
+    pub commondata_path: String,
+    #[pyo3(get, set)]
+    pub server_time_convention: String,
+    #[pyo3(get, set)]
+    pub server_utc_offset_seconds: i32,
+    #[pyo3(get, set)]
+    pub convert_to_utc: bool,
+}
+
+#[pymethods]
+impl PyTerminalInfo {
+    #[new]
+    #[pyo3(signature = (
+        *,
+        community_account=false,
+        community_connection=false,
+        connected=false,
+        dlls_allowed=false,
+        trade_allowed=false,
+        tradeapi_disabled=false,
+        email_enabled=false,
+        ftp_enabled=false,
+        notifications_enabled=false,
+        mqid=false,
+        build=0,
+        maxbars=0,
+        codepage=0,
+        ping_last=0,
+        community_balance=0.0,
+        retransmission=0.0,
+        company="",
+        name="",
+        language="",
+        path="",
+        data_path="",
+        commondata_path="",
+        server_time_convention="",
+        server_utc_offset_seconds=0,
+        convert_to_utc=false,
+    ))]
+    #[allow(clippy::too_many_arguments)]
+    fn new(
+        community_account: bool,
+        community_connection: bool,
+        connected: bool,
+        dlls_allowed: bool,
+        trade_allowed: bool,
+        tradeapi_disabled: bool,
+        email_enabled: bool,
+        ftp_enabled: bool,
+        notifications_enabled: bool,
+        mqid: bool,
+        build: i32,
+        maxbars: i32,
+        codepage: i32,
+        ping_last: i64,
+        community_balance: f64,
+        retransmission: f64,
+        company: &str,
+        name: &str,
+        language: &str,
+        path: &str,
+        data_path: &str,
+        commondata_path: &str,
+        server_time_convention: &str,
+        server_utc_offset_seconds: i32,
+        convert_to_utc: bool,
+    ) -> Self {
+        Self {
+            community_account,
+            community_connection,
+            connected,
+            dlls_allowed,
+            trade_allowed,
+            tradeapi_disabled,
+            email_enabled,
+            ftp_enabled,
+            notifications_enabled,
+            mqid,
+            build,
+            maxbars,
+            codepage,
+            ping_last,
+            community_balance,
+            retransmission,
+            company: company.to_string(),
+            name: name.to_string(),
+            language: language.to_string(),
+            path: path.to_string(),
+            data_path: data_path.to_string(),
+            commondata_path: commondata_path.to_string(),
+            server_time_convention: server_time_convention.to_string(),
+            server_utc_offset_seconds,
+            convert_to_utc,
+        }
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "TerminalInfo(build={}, connected={}, trade_allowed={}, company={}, name={})",
+            self.build, self.connected, self.trade_allowed, self.company, self.name
+        )
+    }
+}
+
+impl From<TerminalInfo> for PyTerminalInfo {
+    fn from(t: TerminalInfo) -> Self {
+        Self {
+            community_account: t.community_account,
+            community_connection: t.community_connection,
+            connected: t.connected,
+            dlls_allowed: t.dlls_allowed,
+            trade_allowed: t.trade_allowed,
+            tradeapi_disabled: t.tradeapi_disabled,
+            email_enabled: t.email_enabled,
+            ftp_enabled: t.ftp_enabled,
+            notifications_enabled: t.notifications_enabled,
+            mqid: t.mqid,
+            build: t.build,
+            maxbars: t.maxbars,
+            codepage: t.codepage,
+            ping_last: t.ping_last,
+            community_balance: t.community_balance,
+            retransmission: t.retransmission,
+            company: t.company,
+            name: t.name,
+            language: t.language,
+            path: t.path,
+            data_path: t.data_path,
+            commondata_path: t.commondata_path,
+            server_time_convention: t.server_time_convention,
+            server_utc_offset_seconds: t.server_utc_offset_seconds,
+            convert_to_utc: t.convert_to_utc,
+        }
+    }
+}
+
+#[pyclass]
+#[derive(Clone, PartialEq, Eq)]
+pub struct PyVersionInfo {
+    #[pyo3(get, set)]
+    pub build: i32,
+    #[pyo3(get, set)]
+    pub mql_build: i32,
+    #[pyo3(get, set)]
+    pub release_date: String,
+}
+
+#[pymethods]
+impl PyVersionInfo {
+    #[new]
+    #[pyo3(signature = (*, build=0, mql_build=0, release_date=""))]
+    fn new(build: i32, mql_build: i32, release_date: &str) -> Self {
+        Self {
+            build,
+            mql_build,
+            release_date: release_date.to_string(),
+        }
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "VersionInfo(build={}, mql_build={}, release_date={})",
+            self.build, self.mql_build, self.release_date
+        )
+    }
+}
+
+impl From<VersionInfo> for PyVersionInfo {
+    fn from(v: VersionInfo) -> Self {
+        Self {
+            build: v.build,
+            mql_build: v.mql_build,
+            release_date: v.release_date,
         }
     }
 }
@@ -125,27 +541,197 @@ impl From<AccountInfo> for PyAccountInfo {
 #[derive(Clone, Default)]
 pub struct PySymbolInfo {
     #[pyo3(get, set)]
-    pub symbol: String,
+    pub custom: bool,
     #[pyo3(get, set)]
-    pub point: f64,
+    pub chart_mode: i32,
     #[pyo3(get, set)]
-    pub tick_value: f64,
+    pub select: bool,
     #[pyo3(get, set)]
-    pub tick_size: f64,
+    pub visible: bool,
     #[pyo3(get, set)]
-    pub lot_step: f64,
+    pub session_deals: i64,
     #[pyo3(get, set)]
-    pub min_lot: f64,
+    pub session_buy_orders: i64,
     #[pyo3(get, set)]
-    pub max_lot: f64,
+    pub session_sell_orders: i64,
     #[pyo3(get, set)]
-    pub spread: f64,
+    pub volume: i64,
     #[pyo3(get, set)]
-    pub digits: u32,
+    pub volumehigh: i64,
+    #[pyo3(get, set)]
+    pub volumelow: i64,
+    #[pyo3(get, set)]
+    pub time: i64,
+    #[pyo3(get, set)]
+    pub digits: i32,
+    #[pyo3(get, set)]
+    pub spread: i32,
+    #[pyo3(get, set)]
+    pub spread_float: bool,
+    #[pyo3(get, set)]
+    pub ticks_bookdepth: i32,
+    #[pyo3(get, set)]
+    pub trade_calc_mode: i32,
+    #[pyo3(get, set)]
+    pub trade_mode: i32,
+    #[pyo3(get, set)]
+    pub start_time: i64,
+    #[pyo3(get, set)]
+    pub expiration_time: i64,
+    #[pyo3(get, set)]
+    pub trade_stops_level: i32,
+    #[pyo3(get, set)]
+    pub trade_freeze_level: i32,
+    #[pyo3(get, set)]
+    pub trade_exemode: i32,
+    #[pyo3(get, set)]
+    pub swap_mode: i32,
+    #[pyo3(get, set)]
+    pub swap_rollover3days: i32,
+    #[pyo3(get, set)]
+    pub margin_hedged_use_leg: bool,
+    #[pyo3(get, set)]
+    pub expiration_mode: i32,
+    #[pyo3(get, set)]
+    pub filling_mode: i32,
+    #[pyo3(get, set)]
+    pub order_mode: i32,
+    #[pyo3(get, set)]
+    pub order_gtc_mode: i32,
+    #[pyo3(get, set)]
+    pub option_mode: i32,
+    #[pyo3(get, set)]
+    pub option_right: i32,
     #[pyo3(get, set)]
     pub bid: f64,
     #[pyo3(get, set)]
+    pub bidhigh: f64,
+    #[pyo3(get, set)]
+    pub bidlow: f64,
+    #[pyo3(get, set)]
     pub ask: f64,
+    #[pyo3(get, set)]
+    pub askhigh: f64,
+    #[pyo3(get, set)]
+    pub asklow: f64,
+    #[pyo3(get, set)]
+    pub last: f64,
+    #[pyo3(get, set)]
+    pub lasthigh: f64,
+    #[pyo3(get, set)]
+    pub lastlow: f64,
+    #[pyo3(get, set)]
+    pub volume_real: f64,
+    #[pyo3(get, set)]
+    pub volumehigh_real: f64,
+    #[pyo3(get, set)]
+    pub volumelow_real: f64,
+    #[pyo3(get, set)]
+    pub option_strike: f64,
+    #[pyo3(get, set)]
+    pub point: f64,
+    #[pyo3(get, set)]
+    pub trade_tick_value: f64,
+    #[pyo3(get, set)]
+    pub trade_tick_value_profit: f64,
+    #[pyo3(get, set)]
+    pub trade_tick_value_loss: f64,
+    #[pyo3(get, set)]
+    pub trade_tick_size: f64,
+    #[pyo3(get, set)]
+    pub trade_contract_size: f64,
+    #[pyo3(get, set)]
+    pub trade_accrued_interest: f64,
+    #[pyo3(get, set)]
+    pub trade_face_value: f64,
+    #[pyo3(get, set)]
+    pub trade_liquidity_rate: f64,
+    #[pyo3(get, set)]
+    pub volume_min: f64,
+    #[pyo3(get, set)]
+    pub volume_max: f64,
+    #[pyo3(get, set)]
+    pub volume_step: f64,
+    #[pyo3(get, set)]
+    pub volume_limit: f64,
+    #[pyo3(get, set)]
+    pub swap_long: f64,
+    #[pyo3(get, set)]
+    pub swap_short: f64,
+    #[pyo3(get, set)]
+    pub margin_initial: f64,
+    #[pyo3(get, set)]
+    pub margin_maintenance: f64,
+    #[pyo3(get, set)]
+    pub session_volume: f64,
+    #[pyo3(get, set)]
+    pub session_turnover: f64,
+    #[pyo3(get, set)]
+    pub session_interest: f64,
+    #[pyo3(get, set)]
+    pub session_buy_orders_volume: f64,
+    #[pyo3(get, set)]
+    pub session_sell_orders_volume: f64,
+    #[pyo3(get, set)]
+    pub session_open: f64,
+    #[pyo3(get, set)]
+    pub session_close: f64,
+    #[pyo3(get, set)]
+    pub session_aw: f64,
+    #[pyo3(get, set)]
+    pub session_price_settlement: f64,
+    #[pyo3(get, set)]
+    pub session_price_limit_min: f64,
+    #[pyo3(get, set)]
+    pub session_price_limit_max: f64,
+    #[pyo3(get, set)]
+    pub margin_hedged: f64,
+    #[pyo3(get, set)]
+    pub price_change: f64,
+    #[pyo3(get, set)]
+    pub price_volatility: f64,
+    #[pyo3(get, set)]
+    pub price_theoretical: f64,
+    #[pyo3(get, set)]
+    pub price_greeks_delta: f64,
+    #[pyo3(get, set)]
+    pub price_greeks_theta: f64,
+    #[pyo3(get, set)]
+    pub price_greeks_gamma: f64,
+    #[pyo3(get, set)]
+    pub price_greeks_vega: f64,
+    #[pyo3(get, set)]
+    pub price_greeks_rho: f64,
+    #[pyo3(get, set)]
+    pub price_greeks_omega: f64,
+    #[pyo3(get, set)]
+    pub price_sensitivity: f64,
+    #[pyo3(get, set)]
+    pub basis: f64,
+    #[pyo3(get, set)]
+    pub category: String,
+    #[pyo3(get, set)]
+    pub currency_base: String,
+    #[pyo3(get, set)]
+    pub currency_profit: String,
+    #[pyo3(get, set)]
+    pub currency_margin: String,
+    #[pyo3(get, set)]
+    pub bank: String,
+    #[pyo3(get, set)]
+    pub description: String,
+    #[pyo3(get, set)]
+    pub exchange: String,
+    #[pyo3(get, set)]
+    pub formula: String,
+    #[pyo3(get, set)]
+    pub isin: String,
+    #[pyo3(get, set)]
+    pub name: String,
+    #[pyo3(get, set)]
+    pub page: String,
+    #[pyo3(get, set)]
+    pub path: String,
 }
 
 #[pymethods]
@@ -155,27 +741,87 @@ impl PySymbolInfo {
         Self::default()
     }
 
-    /// Rounds `lot` to the nearest valid lot step clamped to `[min_lot, max_lot]`, or `0.0` if below `min_lot`.
+    #[getter]
+    fn symbol(&self) -> String {
+        self.name.clone()
+    }
+
+    #[setter]
+    fn set_symbol(&mut self, value: String) {
+        self.name = value;
+    }
+
+    #[getter]
+    fn tick_value(&self) -> f64 {
+        self.trade_tick_value
+    }
+
+    #[setter]
+    fn set_tick_value(&mut self, value: f64) {
+        self.trade_tick_value = value;
+    }
+
+    #[getter]
+    fn tick_size(&self) -> f64 {
+        self.trade_tick_size
+    }
+
+    #[setter]
+    fn set_tick_size(&mut self, value: f64) {
+        self.trade_tick_size = value;
+    }
+
+    #[getter]
+    fn lot_step(&self) -> f64 {
+        self.volume_step
+    }
+
+    #[setter]
+    fn set_lot_step(&mut self, value: f64) {
+        self.volume_step = value;
+    }
+
+    #[getter]
+    fn min_lot(&self) -> f64 {
+        self.volume_min
+    }
+
+    #[setter]
+    fn set_min_lot(&mut self, value: f64) {
+        self.volume_min = value;
+    }
+
+    #[getter]
+    fn max_lot(&self) -> f64 {
+        self.volume_max
+    }
+
+    #[setter]
+    fn set_max_lot(&mut self, value: f64) {
+        self.volume_max = value;
+    }
+
+    /// Rounds `lot` to the nearest valid lot step clamped to `[volume_min, volume_max]`, or `0.0` if below `volume_min`.
     fn round_lot(&self, lot: f64) -> f64 {
         self.to_rust().round_lot(lot)
     }
 
-    /// Floors `lot` down to the nearest valid lot step without exceeding it, or `0.0` if below `min_lot`.
+    /// Floors `lot` down to the nearest valid lot step without exceeding it, or `0.0` if below `volume_min`.
     fn floor_lot(&self, lot: f64) -> f64 {
         self.to_rust().floor_lot(lot)
     }
 
-    /// Ceils `lot` up to the nearest valid lot step clamped to `[min_lot, max_lot]`.
+    /// Ceils `lot` up to the nearest valid lot step clamped to `[volume_min, volume_max]`.
     fn ceil_lot(&self, lot: f64) -> f64 {
         self.to_rust().ceil_lot(lot)
     }
 
-    /// Returns `True` if `lot` satisfies `min_lot`, `max_lot`, and `lot_step` constraints.
+    /// Returns `True` if `lot` satisfies `volume_min`, `volume_max`, and `volume_step` constraints.
     fn is_valid_lot(&self, lot: f64) -> bool {
         self.to_rust().is_valid_lot(lot)
     }
 
-    /// Number of decimal digits for trade volumes on this symbol based on `lot_step`.
+    /// Number of decimal digits for trade volumes on this symbol based on `volume_step`.
     fn lot_digits(&self) -> u32 {
         self.to_rust().lot_digits()
     }
@@ -185,20 +831,20 @@ impl PySymbolInfo {
         self.to_rust().point_value(volume)
     }
 
-    /// Normalizes `price` according to `tick_size` and `digits`.
+    /// Normalizes `price` according to `trade_tick_size` and `digits`.
     fn round_price(&self, price: f64) -> f64 {
         self.to_rust().round_price(price)
     }
 
-    /// Price-move to account-currency multiplier per unit volume (`tick_value / tick_size`).
+    /// Price-move to account-currency multiplier per unit volume (`trade_tick_value / trade_tick_size`).
     fn price_multiplier(&self) -> f64 {
         self.to_rust().price_multiplier()
     }
 
     fn __repr__(&self) -> String {
         format!(
-            "SymbolInfo(symbol={}, bid={}, ask={}, digits={})",
-            self.symbol, self.bid, self.ask, self.digits
+            "SymbolInfo(name={}, bid={}, ask={}, digits={})",
+            self.name, self.bid, self.ask, self.digits
         )
     }
 }
@@ -206,17 +852,102 @@ impl PySymbolInfo {
 impl PySymbolInfo {
     fn to_rust(&self) -> SymbolInfo {
         SymbolInfo {
-            symbol: self.symbol.clone(),
-            point: self.point,
-            tick_value: self.tick_value,
-            tick_size: self.tick_size,
-            lot_step: self.lot_step,
-            min_lot: self.min_lot,
-            max_lot: self.max_lot,
-            spread: self.spread,
+            custom: self.custom,
+            chart_mode: self.chart_mode,
+            select: self.select,
+            visible: self.visible,
+            session_deals: self.session_deals,
+            session_buy_orders: self.session_buy_orders,
+            session_sell_orders: self.session_sell_orders,
+            volume: self.volume,
+            volumehigh: self.volumehigh,
+            volumelow: self.volumelow,
+            time: self.time,
             digits: self.digits,
+            spread: self.spread,
+            spread_float: self.spread_float,
+            ticks_bookdepth: self.ticks_bookdepth,
+            trade_calc_mode: self.trade_calc_mode,
+            trade_mode: self.trade_mode,
+            start_time: self.start_time,
+            expiration_time: self.expiration_time,
+            trade_stops_level: self.trade_stops_level,
+            trade_freeze_level: self.trade_freeze_level,
+            trade_exemode: self.trade_exemode,
+            swap_mode: self.swap_mode,
+            swap_rollover3days: self.swap_rollover3days,
+            margin_hedged_use_leg: self.margin_hedged_use_leg,
+            expiration_mode: self.expiration_mode,
+            filling_mode: self.filling_mode,
+            order_mode: self.order_mode,
+            order_gtc_mode: self.order_gtc_mode,
+            option_mode: self.option_mode,
+            option_right: self.option_right,
             bid: self.bid,
+            bidhigh: self.bidhigh,
+            bidlow: self.bidlow,
             ask: self.ask,
+            askhigh: self.askhigh,
+            asklow: self.asklow,
+            last: self.last,
+            lasthigh: self.lasthigh,
+            lastlow: self.lastlow,
+            volume_real: self.volume_real,
+            volumehigh_real: self.volumehigh_real,
+            volumelow_real: self.volumelow_real,
+            option_strike: self.option_strike,
+            point: self.point,
+            trade_tick_value: self.trade_tick_value,
+            trade_tick_value_profit: self.trade_tick_value_profit,
+            trade_tick_value_loss: self.trade_tick_value_loss,
+            trade_tick_size: self.trade_tick_size,
+            trade_contract_size: self.trade_contract_size,
+            trade_accrued_interest: self.trade_accrued_interest,
+            trade_face_value: self.trade_face_value,
+            trade_liquidity_rate: self.trade_liquidity_rate,
+            volume_min: self.volume_min,
+            volume_max: self.volume_max,
+            volume_step: self.volume_step,
+            volume_limit: self.volume_limit,
+            swap_long: self.swap_long,
+            swap_short: self.swap_short,
+            margin_initial: self.margin_initial,
+            margin_maintenance: self.margin_maintenance,
+            session_volume: self.session_volume,
+            session_turnover: self.session_turnover,
+            session_interest: self.session_interest,
+            session_buy_orders_volume: self.session_buy_orders_volume,
+            session_sell_orders_volume: self.session_sell_orders_volume,
+            session_open: self.session_open,
+            session_close: self.session_close,
+            session_aw: self.session_aw,
+            session_price_settlement: self.session_price_settlement,
+            session_price_limit_min: self.session_price_limit_min,
+            session_price_limit_max: self.session_price_limit_max,
+            margin_hedged: self.margin_hedged,
+            price_change: self.price_change,
+            price_volatility: self.price_volatility,
+            price_theoretical: self.price_theoretical,
+            price_greeks_delta: self.price_greeks_delta,
+            price_greeks_theta: self.price_greeks_theta,
+            price_greeks_gamma: self.price_greeks_gamma,
+            price_greeks_vega: self.price_greeks_vega,
+            price_greeks_rho: self.price_greeks_rho,
+            price_greeks_omega: self.price_greeks_omega,
+            price_sensitivity: self.price_sensitivity,
+            basis: self.basis,
+            category: self.category.clone(),
+            currency_base: self.currency_base.clone(),
+            currency_profit: self.currency_profit.clone(),
+            currency_margin: self.currency_margin.clone(),
+            bank: self.bank.clone(),
+            description: self.description.clone(),
+            exchange: self.exchange.clone(),
+            formula: self.formula.clone(),
+            isin: self.isin.clone(),
+            name: self.name.clone(),
+            page: self.page.clone(),
+            path: self.path.clone(),
         }
     }
 }
@@ -224,17 +955,102 @@ impl PySymbolInfo {
 impl From<SymbolInfo> for PySymbolInfo {
     fn from(s: SymbolInfo) -> Self {
         Self {
-            symbol: s.symbol,
-            point: s.point,
-            tick_value: s.tick_value,
-            tick_size: s.tick_size,
-            lot_step: s.lot_step,
-            min_lot: s.min_lot,
-            max_lot: s.max_lot,
-            spread: s.spread,
+            custom: s.custom,
+            chart_mode: s.chart_mode,
+            select: s.select,
+            visible: s.visible,
+            session_deals: s.session_deals,
+            session_buy_orders: s.session_buy_orders,
+            session_sell_orders: s.session_sell_orders,
+            volume: s.volume,
+            volumehigh: s.volumehigh,
+            volumelow: s.volumelow,
+            time: s.time,
             digits: s.digits,
+            spread: s.spread,
+            spread_float: s.spread_float,
+            ticks_bookdepth: s.ticks_bookdepth,
+            trade_calc_mode: s.trade_calc_mode,
+            trade_mode: s.trade_mode,
+            start_time: s.start_time,
+            expiration_time: s.expiration_time,
+            trade_stops_level: s.trade_stops_level,
+            trade_freeze_level: s.trade_freeze_level,
+            trade_exemode: s.trade_exemode,
+            swap_mode: s.swap_mode,
+            swap_rollover3days: s.swap_rollover3days,
+            margin_hedged_use_leg: s.margin_hedged_use_leg,
+            expiration_mode: s.expiration_mode,
+            filling_mode: s.filling_mode,
+            order_mode: s.order_mode,
+            order_gtc_mode: s.order_gtc_mode,
+            option_mode: s.option_mode,
+            option_right: s.option_right,
             bid: s.bid,
+            bidhigh: s.bidhigh,
+            bidlow: s.bidlow,
             ask: s.ask,
+            askhigh: s.askhigh,
+            asklow: s.asklow,
+            last: s.last,
+            lasthigh: s.lasthigh,
+            lastlow: s.lastlow,
+            volume_real: s.volume_real,
+            volumehigh_real: s.volumehigh_real,
+            volumelow_real: s.volumelow_real,
+            option_strike: s.option_strike,
+            point: s.point,
+            trade_tick_value: s.trade_tick_value,
+            trade_tick_value_profit: s.trade_tick_value_profit,
+            trade_tick_value_loss: s.trade_tick_value_loss,
+            trade_tick_size: s.trade_tick_size,
+            trade_contract_size: s.trade_contract_size,
+            trade_accrued_interest: s.trade_accrued_interest,
+            trade_face_value: s.trade_face_value,
+            trade_liquidity_rate: s.trade_liquidity_rate,
+            volume_min: s.volume_min,
+            volume_max: s.volume_max,
+            volume_step: s.volume_step,
+            volume_limit: s.volume_limit,
+            swap_long: s.swap_long,
+            swap_short: s.swap_short,
+            margin_initial: s.margin_initial,
+            margin_maintenance: s.margin_maintenance,
+            session_volume: s.session_volume,
+            session_turnover: s.session_turnover,
+            session_interest: s.session_interest,
+            session_buy_orders_volume: s.session_buy_orders_volume,
+            session_sell_orders_volume: s.session_sell_orders_volume,
+            session_open: s.session_open,
+            session_close: s.session_close,
+            session_aw: s.session_aw,
+            session_price_settlement: s.session_price_settlement,
+            session_price_limit_min: s.session_price_limit_min,
+            session_price_limit_max: s.session_price_limit_max,
+            margin_hedged: s.margin_hedged,
+            price_change: s.price_change,
+            price_volatility: s.price_volatility,
+            price_theoretical: s.price_theoretical,
+            price_greeks_delta: s.price_greeks_delta,
+            price_greeks_theta: s.price_greeks_theta,
+            price_greeks_gamma: s.price_greeks_gamma,
+            price_greeks_vega: s.price_greeks_vega,
+            price_greeks_rho: s.price_greeks_rho,
+            price_greeks_omega: s.price_greeks_omega,
+            price_sensitivity: s.price_sensitivity,
+            basis: s.basis,
+            category: s.category,
+            currency_base: s.currency_base,
+            currency_profit: s.currency_profit,
+            currency_margin: s.currency_margin,
+            bank: s.bank,
+            description: s.description,
+            exchange: s.exchange,
+            formula: s.formula,
+            isin: s.isin,
+            name: s.name,
+            page: s.page,
+            path: s.path,
         }
     }
 }
@@ -258,6 +1074,8 @@ pub struct PyTick {
     pub volume: u64,
     #[pyo3(get, set)]
     pub flags: u32,
+    #[pyo3(get, set)]
+    pub volume_real: f64,
     #[pyo3(get, set)]
     pub event_seq: u64,
 }
@@ -300,6 +1118,7 @@ impl From<Tick> for PyTick {
             last: t.last,
             volume: t.volume,
             flags: t.flags,
+            volume_real: t.volume_real,
             event_seq: t.event_seq,
         }
     }
@@ -551,6 +1370,17 @@ impl PyHistoryResult {
         rates_to_columns(py, &self.rates)
     }
 
+    /// Convert rates to a PyArrow `Table`. Requires `pyarrow` to be installed.
+    fn to_arrow(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        arrow_out::rates_to_arrow_table(py, &self.rates)
+    }
+
+    /// Convert rates to a pandas `DataFrame`. Requires `pyarrow` and `pandas`.
+    fn to_pandas(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let table = self.to_arrow(py)?;
+        table.call_method0(py, "to_pandas")
+    }
+
     fn __len__(&self) -> usize {
         self.rates.len()
     }
@@ -707,12 +1537,35 @@ pub struct PyTradeResult {
     pub volume: f64,
     #[pyo3(get, set)]
     pub price: f64,
+    #[pyo3(get, set)]
+    pub bid: f64,
+    #[pyo3(get, set)]
+    pub ask: f64,
+    #[pyo3(get, set)]
+    pub comment: String,
+    #[pyo3(get, set)]
+    pub request_id: u64,
+    #[pyo3(get, set)]
+    pub retcode_external: u32,
 }
 
 #[pymethods]
 impl PyTradeResult {
+    #[allow(clippy::too_many_arguments)]
     #[new]
-    fn new(retcode: u32, deal: u64, order: u64, position: u64, volume: f64, price: f64) -> Self {
+    fn new(
+        retcode: u32,
+        deal: u64,
+        order: u64,
+        position: u64,
+        volume: f64,
+        price: f64,
+        bid: f64,
+        ask: f64,
+        comment: String,
+        request_id: u64,
+        retcode_external: u32,
+    ) -> Self {
         Self {
             retcode,
             deal,
@@ -720,6 +1573,11 @@ impl PyTradeResult {
             position,
             volume,
             price,
+            bid,
+            ask,
+            comment,
+            request_id,
+            retcode_external,
         }
     }
 
@@ -731,6 +1589,11 @@ impl PyTradeResult {
             position: self.position,
             volume: self.volume,
             price: self.price,
+            bid: self.bid,
+            ask: self.ask,
+            comment: self.comment.clone(),
+            request_id: self.request_id,
+            retcode_external: self.retcode_external,
         }
         .is_success()
     }
@@ -743,6 +1606,11 @@ impl PyTradeResult {
             position: self.position,
             volume: self.volume,
             price: self.price,
+            bid: self.bid,
+            ask: self.ask,
+            comment: self.comment.clone(),
+            request_id: self.request_id,
+            retcode_external: self.retcode_external,
         }
         .is_filled()
     }
@@ -755,6 +1623,11 @@ impl PyTradeResult {
             position: self.position,
             volume: self.volume,
             price: self.price,
+            bid: self.bid,
+            ask: self.ask,
+            comment: self.comment.clone(),
+            request_id: self.request_id,
+            retcode_external: self.retcode_external,
         }
         .is_placed()
     }
@@ -767,6 +1640,11 @@ impl PyTradeResult {
             position: self.position,
             volume: self.volume,
             price: self.price,
+            bid: self.bid,
+            ask: self.ask,
+            comment: self.comment.clone(),
+            request_id: self.request_id,
+            retcode_external: self.retcode_external,
         }
         .description()
         .to_string()
@@ -774,8 +1652,8 @@ impl PyTradeResult {
 
     fn __repr__(&self) -> String {
         format!(
-            "TradeResult(retcode={}, deal={}, order={}, position={}, volume={}, price={})",
-            self.retcode, self.deal, self.order, self.position, self.volume, self.price
+            "TradeResult(retcode={}, deal={}, order={}, position={}, volume={}, price={}, bid={}, ask={}, comment={:?}, request_id={}, retcode_external={})",
+            self.retcode, self.deal, self.order, self.position, self.volume, self.price, self.bid, self.ask, self.comment, self.request_id, self.retcode_external
         )
     }
 }
@@ -789,6 +1667,11 @@ impl From<TradeResult> for PyTradeResult {
             position: t.position,
             volume: t.volume,
             price: t.price,
+            bid: t.bid,
+            ask: t.ask,
+            comment: t.comment,
+            request_id: t.request_id,
+            retcode_external: t.retcode_external,
         }
     }
 }
@@ -855,6 +1738,16 @@ pub struct PyPosition {
     pub symbol: String,
     #[pyo3(get, set)]
     pub comment: String,
+    #[pyo3(get, set)]
+    pub identifier: u64,
+    #[pyo3(get, set)]
+    pub reason: i32,
+    #[pyo3(get, set)]
+    pub time_msc: i64,
+    #[pyo3(get, set)]
+    pub time_update: i64,
+    #[pyo3(get, set)]
+    pub time_update_msc: i64,
 }
 
 #[pymethods]
@@ -892,6 +1785,11 @@ impl From<Position> for PyPosition {
             swap: p.swap,
             symbol: p.symbol,
             comment: p.comment,
+            identifier: p.identifier,
+            reason: p.reason,
+            time_msc: p.time_msc,
+            time_update: p.time_update,
+            time_update_msc: p.time_update_msc,
         }
     }
 }
@@ -904,9 +1802,29 @@ pub struct PyWorkingOrder {
     #[pyo3(get, set)]
     pub time_setup: i64,
     #[pyo3(get, set)]
+    pub time_setup_msc: i64,
+    #[pyo3(get, set)]
+    pub time_done: i64,
+    #[pyo3(get, set)]
+    pub time_done_msc: i64,
+    #[pyo3(get, set)]
+    pub time_expiration: i64,
+    #[pyo3(get, set)]
     pub order_type: String,
     #[pyo3(get, set)]
+    pub type_time: i32,
+    #[pyo3(get, set)]
+    pub type_filling: i32,
+    #[pyo3(get, set)]
+    pub state: i32,
+    #[pyo3(get, set)]
     pub magic: u64,
+    #[pyo3(get, set)]
+    pub position_id: u64,
+    #[pyo3(get, set)]
+    pub position_by_id: u64,
+    #[pyo3(get, set)]
+    pub reason: i32,
     #[pyo3(get, set)]
     pub volume_initial: f64,
     #[pyo3(get, set)]
@@ -920,9 +1838,13 @@ pub struct PyWorkingOrder {
     #[pyo3(get, set)]
     pub price_current: f64,
     #[pyo3(get, set)]
+    pub price_stoplimit: f64,
+    #[pyo3(get, set)]
     pub symbol: String,
     #[pyo3(get, set)]
     pub comment: String,
+    #[pyo3(get, set)]
+    pub external_id: String,
 }
 
 #[pymethods]
@@ -945,20 +1867,127 @@ impl From<WorkingOrder> for PyWorkingOrder {
         Self {
             ticket: w.ticket,
             time_setup: w.time_setup,
-            order_type: if w.order_type.is_buy() {
-                "buy".to_string()
-            } else {
-                "sell".to_string()
-            },
+            time_setup_msc: w.time_setup_msc,
+            time_done: w.time_done,
+            time_done_msc: w.time_done_msc,
+            time_expiration: w.time_expiration,
+            order_type: order_type_name(w.order_type).to_string(),
+            type_time: w.type_time,
+            type_filling: w.type_filling,
+            state: w.state,
             magic: w.magic,
+            position_id: w.position_id,
+            position_by_id: w.position_by_id,
+            reason: w.reason,
             volume_initial: w.volume_initial,
             volume_current: w.volume_current,
             price_open: w.price_open,
             stop_loss: w.stop_loss,
             take_profit: w.take_profit,
             price_current: w.price_current,
+            price_stoplimit: w.price_stoplimit,
             symbol: w.symbol,
             comment: w.comment,
+            external_id: w.external_id,
+        }
+    }
+}
+
+#[pyclass]
+#[derive(Clone, Default)]
+pub struct PyHistoryOrder {
+    #[pyo3(get, set)]
+    pub ticket: u64,
+    #[pyo3(get, set)]
+    pub time_setup: i64,
+    #[pyo3(get, set)]
+    pub time_setup_msc: i64,
+    #[pyo3(get, set)]
+    pub time_done: i64,
+    #[pyo3(get, set)]
+    pub time_done_msc: i64,
+    #[pyo3(get, set)]
+    pub time_expiration: i64,
+    #[pyo3(get, set)]
+    pub order_type: String,
+    #[pyo3(get, set)]
+    pub type_time: i32,
+    #[pyo3(get, set)]
+    pub type_filling: i32,
+    #[pyo3(get, set)]
+    pub state: i32,
+    #[pyo3(get, set)]
+    pub magic: u64,
+    #[pyo3(get, set)]
+    pub position_id: u64,
+    #[pyo3(get, set)]
+    pub position_by_id: u64,
+    #[pyo3(get, set)]
+    pub reason: i32,
+    #[pyo3(get, set)]
+    pub volume_initial: f64,
+    #[pyo3(get, set)]
+    pub volume_current: f64,
+    #[pyo3(get, set)]
+    pub price_open: f64,
+    #[pyo3(get, set)]
+    pub stop_loss: f64,
+    #[pyo3(get, set)]
+    pub take_profit: f64,
+    #[pyo3(get, set)]
+    pub price_current: f64,
+    #[pyo3(get, set)]
+    pub price_stoplimit: f64,
+    #[pyo3(get, set)]
+    pub symbol: String,
+    #[pyo3(get, set)]
+    pub comment: String,
+    #[pyo3(get, set)]
+    pub external_id: String,
+}
+
+#[pymethods]
+impl PyHistoryOrder {
+    #[new]
+    fn new() -> Self {
+        Self::default()
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "HistoryOrder(ticket={}, symbol={}, type={}, state={})",
+            self.ticket, self.symbol, self.order_type, self.state
+        )
+    }
+}
+
+impl From<HistoryOrder> for PyHistoryOrder {
+    fn from(h: HistoryOrder) -> Self {
+        Self {
+            ticket: h.ticket,
+            time_setup: h.time_setup,
+            time_setup_msc: h.time_setup_msc,
+            time_done: h.time_done,
+            time_done_msc: h.time_done_msc,
+            time_expiration: h.time_expiration,
+            order_type: order_type_name(h.order_type).to_string(),
+            type_time: h.type_time,
+            type_filling: h.type_filling,
+            state: h.state,
+            magic: h.magic,
+            position_id: h.position_id,
+            position_by_id: h.position_by_id,
+            reason: h.reason,
+            volume_initial: h.volume_initial,
+            volume_current: h.volume_current,
+            price_open: h.price_open,
+            stop_loss: h.stop_loss,
+            take_profit: h.take_profit,
+            price_current: h.price_current,
+            price_stoplimit: h.price_stoplimit,
+            symbol: h.symbol,
+            comment: h.comment,
+            external_id: h.external_id,
         }
     }
 }
@@ -974,6 +2003,8 @@ pub struct PyDeal {
     pub position_id: u64,
     #[pyo3(get, set)]
     pub time: i64,
+    #[pyo3(get, set)]
+    pub time_msc: i64,
     #[pyo3(get, set)]
     pub direction: String,
     #[pyo3(get, set)]
@@ -991,9 +2022,15 @@ pub struct PyDeal {
     #[pyo3(get, set)]
     pub profit: f64,
     #[pyo3(get, set)]
+    pub fee: f64,
+    #[pyo3(get, set)]
+    pub reason: i32,
+    #[pyo3(get, set)]
     pub symbol: String,
     #[pyo3(get, set)]
     pub comment: String,
+    #[pyo3(get, set)]
+    pub external_id: String,
 }
 
 #[pymethods]
@@ -1018,6 +2055,7 @@ impl From<Deal> for PyDeal {
             order: d.order,
             position_id: d.position_id,
             time: d.time,
+            time_msc: d.time_msc,
             direction: if d.direction.is_buy() {
                 "buy".to_string()
             } else {
@@ -1036,8 +2074,11 @@ impl From<Deal> for PyDeal {
             commission: d.commission,
             swap: d.swap,
             profit: d.profit,
+            fee: d.fee,
+            reason: d.reason,
             symbol: d.symbol,
             comment: d.comment,
+            external_id: d.external_id,
         }
     }
 }
@@ -1182,6 +2223,18 @@ impl Client {
         Ok(PyAccountInfo::from(info).into_pyobject(py)?.unbind())
     }
 
+    fn terminal_info<'py>(&self, py: Python<'py>) -> PyResult<Py<PyTerminalInfo>> {
+        let info = py
+            .detach(|| self.inner.terminal_info())
+            .map_err(to_py_err)?;
+        Ok(PyTerminalInfo::from(info).into_pyobject(py)?.unbind())
+    }
+
+    fn version<'py>(&self, py: Python<'py>) -> PyResult<Py<PyVersionInfo>> {
+        let info = py.detach(|| self.inner.version()).map_err(to_py_err)?;
+        Ok(PyVersionInfo::from(info).into_pyobject(py)?.unbind())
+    }
+
     fn symbol_info<'py>(&self, py: Python<'py>, symbol: &str) -> PyResult<Py<PySymbolInfo>> {
         let info = py
             .detach(|| self.inner.symbol_info(symbol))
@@ -1267,6 +2320,78 @@ impl Client {
             .detach(|| self.inner.copy_rates_range(symbol, tf, from, to))
             .map_err(to_py_err)?;
         Ok(rates.into_iter().map(PyRate::from).collect())
+    }
+
+    /// Fetch up to `count` historical rates ending at or before `date_from` (UTC seconds).
+    fn copy_rates_from(
+        &self,
+        py: Python<'_>,
+        symbol: &str,
+        timeframe: PyTimeframeArg,
+        date_from: i64,
+        count: usize,
+    ) -> PyResult<Vec<PyRate>> {
+        let tf = parse_timeframe(timeframe)?;
+        let rates = py
+            .detach(|| self.inner.copy_rates_from(symbol, tf, date_from, count))
+            .map_err(to_py_err)?;
+        Ok(rates.into_iter().map(PyRate::from).collect())
+    }
+
+    /// Fetch up to `count` historical rates starting at bar index `start_pos` (`0` = current bar).
+    fn copy_rates_from_pos(
+        &self,
+        py: Python<'_>,
+        symbol: &str,
+        timeframe: PyTimeframeArg,
+        start_pos: usize,
+        count: usize,
+    ) -> PyResult<Vec<PyRate>> {
+        let tf = parse_timeframe(timeframe)?;
+        let rates = py
+            .detach(|| self.inner.copy_rates_from_pos(symbol, tf, start_pos, count))
+            .map_err(to_py_err)?;
+        Ok(rates.into_iter().map(PyRate::from).collect())
+    }
+
+    /// Fetch up to `count` historical ticks starting from `date_from` (UTC seconds).
+    #[pyo3(signature = (symbol, date_from, count, flags=3))]
+    fn copy_ticks_from(
+        &self,
+        py: Python<'_>,
+        symbol: &str,
+        date_from: i64,
+        count: usize,
+        flags: u32,
+    ) -> PyResult<Vec<PyTick>> {
+        let parsed_flags = parse_copy_ticks_flags(flags)?;
+        let ticks = py
+            .detach(|| {
+                self.inner
+                    .copy_ticks_from(symbol, date_from, count, parsed_flags)
+            })
+            .map_err(to_py_err)?;
+        Ok(ticks.into_iter().map(PyTick::from).collect())
+    }
+
+    /// Fetch historical ticks within `[date_from, date_to]` (UTC seconds).
+    #[pyo3(signature = (symbol, date_from, date_to, flags=3))]
+    fn copy_ticks_range(
+        &self,
+        py: Python<'_>,
+        symbol: &str,
+        date_from: i64,
+        date_to: i64,
+        flags: u32,
+    ) -> PyResult<Vec<PyTick>> {
+        let parsed_flags = parse_copy_ticks_flags(flags)?;
+        let ticks = py
+            .detach(|| {
+                self.inner
+                    .copy_ticks_range(symbol, date_from, date_to, parsed_flags)
+            })
+            .map_err(to_py_err)?;
+        Ok(ticks.into_iter().map(PyTick::from).collect())
     }
 
     /// Fetch historical rates in chunks, bypassing the 1M-bar single-call limit.
@@ -1580,7 +2705,10 @@ impl Client {
         Ok(py_list.into_any().unbind())
     }
 
-    #[pyo3(signature = (from, to, magic=None, symbol=None))]
+    /// Query completed deals (MT5 trade history) in `[from, to]` (UTC seconds), optionally
+    /// filtered by magic, symbol, symbol group mask, deal ticket, or position id.
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (from, to, magic=None, symbol=None, group=None, ticket=None, position=None))]
     fn deals<'py>(
         &self,
         py: Python<'py>,
@@ -1588,13 +2716,51 @@ impl Client {
         to: i64,
         magic: Option<u64>,
         symbol: Option<&str>,
+        group: Option<&str>,
+        ticket: Option<u64>,
+        position: Option<u64>,
     ) -> PyResult<Py<PyAny>> {
         let list = py
-            .detach(|| self.inner.deals_filtered(from, to, magic, symbol))
+            .detach(|| {
+                query_deals_filtered(
+                    &self.inner,
+                    from,
+                    to,
+                    magic,
+                    symbol,
+                    group,
+                    ticket,
+                    position,
+                )
+            })
             .map_err(to_py_err)?;
         let py_list = PyList::empty(py);
         for d in list {
             py_list.append(PyDeal::from(d))?;
+        }
+        Ok(py_list.into_any().unbind())
+    }
+
+    /// Query historical orders (filled, canceled, expired, or rejected) in `[from, to]`
+    /// (UTC seconds), optionally filtered by symbol group mask, order ticket, or position id.
+    #[pyo3(signature = (from, to, group=None, ticket=None, position=None))]
+    fn history_orders<'py>(
+        &self,
+        py: Python<'py>,
+        from: i64,
+        to: i64,
+        group: Option<&str>,
+        ticket: Option<u64>,
+        position: Option<u64>,
+    ) -> PyResult<Py<PyAny>> {
+        let list = py
+            .detach(|| {
+                query_history_orders_filtered(&self.inner, from, to, group, ticket, position)
+            })
+            .map_err(to_py_err)?;
+        let py_list = PyList::empty(py);
+        for h in list {
+            py_list.append(PyHistoryOrder::from(h))?;
         }
         Ok(py_list.into_any().unbind())
     }
@@ -1619,6 +2785,12 @@ impl Client {
             .detach(|| self.inner.deals(from, to))
             .map_err(to_py_err)?;
         Ok(list.len())
+    }
+
+    /// Return the number of historical orders in `[from, to]` (UTC seconds).
+    fn history_orders_total(&self, py: Python<'_>, from: i64, to: i64) -> PyResult<u32> {
+        py.detach(|| self.inner.history_orders_total(from, to))
+            .map_err(to_py_err)
     }
 
     fn symbols_total(&self, py: Python<'_>) -> PyResult<u32> {
@@ -1926,6 +3098,20 @@ impl AsyncClient {
         Ok(PyAccountInfo::from(info))
     }
 
+    /// Query MetaTrader 5 terminal status, capabilities, connectivity, and paths.
+    async fn terminal_info(&self) -> PyResult<PyTerminalInfo> {
+        let inner = Arc::clone(&self.inner);
+        let info = self.run_blocking(move || inner.terminal_info()).await?;
+        Ok(PyTerminalInfo::from(info))
+    }
+
+    /// Query MetaTrader 5 terminal and EA version information.
+    async fn version(&self) -> PyResult<PyVersionInfo> {
+        let inner = Arc::clone(&self.inner);
+        let info = self.run_blocking(move || inner.version()).await?;
+        Ok(PyVersionInfo::from(info))
+    }
+
     /// Symbol properties (point size, tick value, tick size, lot limits, digits).
     async fn symbol_info(&self, symbol: &str) -> PyResult<PySymbolInfo> {
         let inner = Arc::clone(&self.inner);
@@ -2019,6 +3205,76 @@ impl AsyncClient {
             .run_blocking(move || inner.copy_rates_range(&symbol, tf, from, to))
             .await?;
         Ok(rates.into_iter().map(PyRate::from).collect())
+    }
+
+    /// Fetch up to `count` historical rates ending at or before `date_from` (UTC seconds).
+    async fn copy_rates_from(
+        &self,
+        symbol: &str,
+        timeframe: PyTimeframeArg,
+        date_from: i64,
+        count: usize,
+    ) -> PyResult<Vec<PyRate>> {
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        let tf = parse_timeframe(timeframe)?;
+        let rates = self
+            .run_blocking(move || inner.copy_rates_from(&symbol, tf, date_from, count))
+            .await?;
+        Ok(rates.into_iter().map(PyRate::from).collect())
+    }
+
+    /// Fetch up to `count` historical rates starting at bar index `start_pos` (`0` = current bar).
+    async fn copy_rates_from_pos(
+        &self,
+        symbol: &str,
+        timeframe: PyTimeframeArg,
+        start_pos: usize,
+        count: usize,
+    ) -> PyResult<Vec<PyRate>> {
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        let tf = parse_timeframe(timeframe)?;
+        let rates = self
+            .run_blocking(move || inner.copy_rates_from_pos(&symbol, tf, start_pos, count))
+            .await?;
+        Ok(rates.into_iter().map(PyRate::from).collect())
+    }
+
+    /// Fetch up to `count` historical ticks starting from `date_from` (UTC seconds).
+    #[pyo3(signature = (symbol, date_from, count, flags=3))]
+    async fn copy_ticks_from(
+        &self,
+        symbol: &str,
+        date_from: i64,
+        count: usize,
+        flags: u32,
+    ) -> PyResult<Vec<PyTick>> {
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        let parsed_flags = parse_copy_ticks_flags(flags)?;
+        let ticks = self
+            .run_blocking(move || inner.copy_ticks_from(&symbol, date_from, count, parsed_flags))
+            .await?;
+        Ok(ticks.into_iter().map(PyTick::from).collect())
+    }
+
+    /// Fetch historical ticks within `[date_from, date_to]` (UTC seconds).
+    #[pyo3(signature = (symbol, date_from, date_to, flags=3))]
+    async fn copy_ticks_range(
+        &self,
+        symbol: &str,
+        date_from: i64,
+        date_to: i64,
+        flags: u32,
+    ) -> PyResult<Vec<PyTick>> {
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        let parsed_flags = parse_copy_ticks_flags(flags)?;
+        let ticks = self
+            .run_blocking(move || inner.copy_ticks_range(&symbol, date_from, date_to, parsed_flags))
+            .await?;
+        Ok(ticks.into_iter().map(PyTick::from).collect())
     }
 
     /// Fetch historical rates in chunks, bypassing the 1M-bar single-call limit.
@@ -2331,20 +3587,56 @@ impl AsyncClient {
         Ok(list.into_iter().map(PyWorkingOrder::from).collect())
     }
 
-    /// Query completed deals in `[from, to]` (UTC seconds), optionally filtered by magic or symbol.
-    #[pyo3(signature = (from, to, magic=None, symbol=None))]
+    /// Query completed deals (MT5 trade history) in `[from, to]` (UTC seconds), optionally
+    /// filtered by magic, symbol, symbol group mask, deal ticket, or position id.
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (from, to, magic=None, symbol=None, group=None, ticket=None, position=None))]
     async fn deals(
         &self,
         from: i64,
         to: i64,
         magic: Option<u64>,
         symbol: Option<String>,
+        group: Option<String>,
+        ticket: Option<u64>,
+        position: Option<u64>,
     ) -> PyResult<Vec<PyDeal>> {
         let inner = Arc::clone(&self.inner);
         let list = self
-            .run_blocking(move || inner.deals_filtered(from, to, magic, symbol.as_deref()))
+            .run_blocking(move || {
+                query_deals_filtered(
+                    &inner,
+                    from,
+                    to,
+                    magic,
+                    symbol.as_deref(),
+                    group.as_deref(),
+                    ticket,
+                    position,
+                )
+            })
             .await?;
         Ok(list.into_iter().map(PyDeal::from).collect())
+    }
+
+    /// Query historical orders (filled, canceled, expired, or rejected) in `[from, to]`
+    /// (UTC seconds), optionally filtered by symbol group mask, order ticket, or position id.
+    #[pyo3(signature = (from, to, group=None, ticket=None, position=None))]
+    async fn history_orders(
+        &self,
+        from: i64,
+        to: i64,
+        group: Option<String>,
+        ticket: Option<u64>,
+        position: Option<u64>,
+    ) -> PyResult<Vec<PyHistoryOrder>> {
+        let inner = Arc::clone(&self.inner);
+        let list = self
+            .run_blocking(move || {
+                query_history_orders_filtered(&inner, from, to, group.as_deref(), ticket, position)
+            })
+            .await?;
+        Ok(list.into_iter().map(PyHistoryOrder::from).collect())
     }
 
     /// Return the number of active pending orders.
@@ -2366,6 +3658,13 @@ impl AsyncClient {
         let inner = Arc::clone(&self.inner);
         let list = self.run_blocking(move || inner.deals(from, to)).await?;
         Ok(list.len())
+    }
+
+    /// Return the number of historical orders in `[from, to]` (UTC seconds).
+    async fn history_orders_total(&self, from: i64, to: i64) -> PyResult<u32> {
+        let inner = Arc::clone(&self.inner);
+        self.run_blocking(move || inner.history_orders_total(from, to))
+            .await
     }
 
     /// Query the total number of symbols in MT5 Market Watch.
@@ -2828,12 +4127,45 @@ fn query_orders_filtered(
     Ok(list)
 }
 
+#[allow(clippy::too_many_arguments)]
+fn query_deals_filtered(
+    inner: &Mt5Client,
+    from: i64,
+    to: i64,
+    magic: Option<u64>,
+    symbol: Option<&str>,
+    group: Option<&str>,
+    ticket: Option<u64>,
+    position: Option<u64>,
+) -> mt5_bridge::error::Result<Vec<Deal>> {
+    let mut list = inner.history_deals_filtered(from, to, magic, symbol, ticket, position)?;
+    if let Some(mask) = group {
+        list.retain(|d| matches_group_mask(&d.symbol, mask));
+    }
+    Ok(list)
+}
+
+fn query_history_orders_filtered(
+    inner: &Mt5Client,
+    from: i64,
+    to: i64,
+    group: Option<&str>,
+    ticket: Option<u64>,
+    position: Option<u64>,
+) -> mt5_bridge::error::Result<Vec<HistoryOrder>> {
+    let mut list = inner.history_orders_filtered(from, to, ticket, position)?;
+    if let Some(mask) = group {
+        list.retain(|h| matches_group_mask(&h.symbol, mask));
+    }
+    Ok(list)
+}
+
 fn query_symbols_filtered(
     inner: &Mt5Client,
     group: Option<&str>,
 ) -> mt5_bridge::error::Result<Vec<SymbolInfo>> {
     match group {
-        Some(mask) => inner.symbols_filtered(|s| matches_group_mask(&s.symbol, mask)),
+        Some(mask) => inner.symbols_filtered(|s| matches_group_mask(&s.name, mask)),
         None => inner.symbols(),
     }
 }
@@ -3465,16 +4797,98 @@ fn connect_fake_async(
     })
 }
 
+#[cfg(feature = "async")]
+#[pyfunction]
+#[pyo3(signature = (
+    *,
+    balance=10000.0,
+    equity=10000.0,
+    currency="USD",
+    reject_retcode=None,
+    disconnect_on_order_send=false,
+    execute_before_disconnect=false,
+    strategy_magic=mt5_bridge::EA_DEFAULT_MAGIC,
+    initial_backoff_ms=100,
+    max_backoff_ms=10000,
+    backoff_factor=2.0,
+    max_reconnect_attempts=None,
+    config=None,
+))]
+#[allow(clippy::too_many_arguments)]
+fn connect_fake_reconnecting(
+    balance: f64,
+    equity: f64,
+    currency: &str,
+    reject_retcode: Option<u32>,
+    disconnect_on_order_send: bool,
+    execute_before_disconnect: bool,
+    strategy_magic: u64,
+    initial_backoff_ms: u64,
+    max_backoff_ms: u64,
+    backoff_factor: f64,
+    max_reconnect_attempts: Option<u32>,
+    config: Option<session_gateway::PySessionConfig>,
+) -> PyResult<session_gateway::PyReconnectingClient> {
+    session_gateway::PyReconnectingClient::connect_fake_with_config(
+        balance,
+        equity,
+        currency,
+        reject_retcode,
+        disconnect_on_order_send,
+        execute_before_disconnect,
+        strategy_magic,
+        initial_backoff_ms,
+        max_backoff_ms,
+        backoff_factor,
+        max_reconnect_attempts,
+        config,
+    )
+}
+
+/// Convert a list of [`PyRate`] objects into a PyArrow `Table`.
+#[pyfunction]
+fn rates_to_arrow(py: Python<'_>, rates: Bound<'_, PyList>) -> PyResult<Py<PyAny>> {
+    let items: PyResult<Vec<PyRate>> = rates
+        .iter()
+        .map(|item| {
+            let item = item.extract::<Py<PyRate>>()?;
+            let borrowed = item.borrow(py);
+            Ok(*borrowed)
+        })
+        .collect();
+    arrow_out::rates_to_arrow_table(py, &items?)
+}
+
+/// Convert a list of [`PyTick`] objects into a PyArrow `Table`.
+#[pyfunction]
+fn ticks_to_arrow(py: Python<'_>, ticks: Bound<'_, PyList>) -> PyResult<Py<PyAny>> {
+    let items: PyResult<Vec<PyTick>> = ticks
+        .iter()
+        .map(|item| {
+            let item = item.extract::<Py<PyTick>>()?;
+            let borrowed = item.borrow(py);
+            Ok(borrowed.clone())
+        })
+        .collect();
+    arrow_out::ticks_to_arrow_table(py, &items?)
+}
+
 #[pymodule]
 fn _mt5_bridge_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
     constants::register(m)?;
     errors::register(m)?;
     order_manager::register(m)?;
+    backend::register(m)?;
+    #[cfg(feature = "wal")]
+    wal::register(m)?;
+    #[cfg(feature = "async")]
+    session_gateway::register(m)?;
     #[cfg(feature = "async")]
     {
         let testing_mod = PyModule::new(m.py(), "testing")?;
         testing_mod.add_function(wrap_pyfunction!(connect_fake, &testing_mod)?)?;
         testing_mod.add_function(wrap_pyfunction!(connect_fake_async, &testing_mod)?)?;
+        testing_mod.add_function(wrap_pyfunction!(connect_fake_reconnecting, &testing_mod)?)?;
         m.add_submodule(&testing_mod)?;
     }
     m.add_class::<Client>()?;
@@ -3489,6 +4903,8 @@ fn _mt5_bridge_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
     #[cfg(feature = "async")]
     m.add_class::<PyAsyncTerminalHandle>()?;
     m.add_class::<PyAccountInfo>()?;
+    m.add_class::<PyTerminalInfo>()?;
+    m.add_class::<PyVersionInfo>()?;
     m.add_class::<PySymbolInfo>()?;
     m.add_class::<PyTick>()?;
     m.add_class::<PyBar>()?;
@@ -3501,9 +4917,12 @@ fn _mt5_bridge_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyTradeResult>()?;
     m.add_class::<PyPosition>()?;
     m.add_class::<PyWorkingOrder>()?;
+    m.add_class::<PyHistoryOrder>()?;
     m.add_class::<PyDeal>()?;
     m.add_class::<PyCalendarEvent>()?;
     streaming::register(m)?;
+    m.add_function(wrap_pyfunction!(rates_to_arrow, m)?)?;
+    m.add_function(wrap_pyfunction!(ticks_to_arrow, m)?)?;
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     Ok(())
 }

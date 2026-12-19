@@ -6,26 +6,101 @@
 
 use static_assertions::{assert_eq_size, const_assert_eq};
 
-/// Wire format for symbol specification (76 bytes).
+/// Wire format for the numeric prefix of a symbol specification (569 bytes).
 ///
-/// Matches the MQL5 wire layout. Fields: seven `f64` price/lot fields, one
-/// `i32` digits, then `bid` and `ask`.
+/// Carries the 84 official MT5 symbol numeric fields in declaration order.
+/// The `CMD_SYM_INFO` / `CMD_SYMBOLS_GET` payload appends twelve
+/// length-prefixed UTF-8 strings (`category`, `currency_base`,
+/// `currency_profit`, `currency_margin`, `bank`, `description`, `exchange`,
+/// `formula`, `isin`, `name`, `page`, `path`) after this prefix.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[repr(C, packed)]
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Mt5SymInfo {
-    pub point: f64,
-    pub tick_value: f64,
-    pub tick_size: f64,
-    pub lot_step: f64,
-    pub min_lot: f64,
-    pub max_lot: f64,
-    pub spread: f64,
+    pub custom: u8,
+    pub chart_mode: i32,
+    pub select: u8,
+    pub visible: u8,
+    pub session_deals: i64,
+    pub session_buy_orders: i64,
+    pub session_sell_orders: i64,
+    pub volume: i64,
+    pub volumehigh: i64,
+    pub volumelow: i64,
+    pub time: i64,
     pub digits: i32,
-    /// The last bid the terminal reported.
+    pub spread: i32,
+    pub spread_float: u8,
+    pub ticks_bookdepth: i32,
+    pub trade_calc_mode: i32,
+    pub trade_mode: i32,
+    pub start_time: i64,
+    pub expiration_time: i64,
+    pub trade_stops_level: i32,
+    pub trade_freeze_level: i32,
+    pub trade_exemode: i32,
+    pub swap_mode: i32,
+    pub swap_rollover3days: i32,
+    pub margin_hedged_use_leg: u8,
+    pub expiration_mode: i32,
+    pub filling_mode: i32,
+    pub order_mode: i32,
+    pub order_gtc_mode: i32,
+    pub option_mode: i32,
+    pub option_right: i32,
     pub bid: f64,
-    /// The last ask the terminal reported.
+    pub bidhigh: f64,
+    pub bidlow: f64,
     pub ask: f64,
+    pub askhigh: f64,
+    pub asklow: f64,
+    pub last: f64,
+    pub lasthigh: f64,
+    pub lastlow: f64,
+    pub volume_real: f64,
+    pub volumehigh_real: f64,
+    pub volumelow_real: f64,
+    pub option_strike: f64,
+    pub point: f64,
+    pub trade_tick_value: f64,
+    pub trade_tick_value_profit: f64,
+    pub trade_tick_value_loss: f64,
+    pub trade_tick_size: f64,
+    pub trade_contract_size: f64,
+    pub trade_accrued_interest: f64,
+    pub trade_face_value: f64,
+    pub trade_liquidity_rate: f64,
+    pub volume_min: f64,
+    pub volume_max: f64,
+    pub volume_step: f64,
+    pub volume_limit: f64,
+    pub swap_long: f64,
+    pub swap_short: f64,
+    pub margin_initial: f64,
+    pub margin_maintenance: f64,
+    pub session_volume: f64,
+    pub session_turnover: f64,
+    pub session_interest: f64,
+    pub session_buy_orders_volume: f64,
+    pub session_sell_orders_volume: f64,
+    pub session_open: f64,
+    pub session_close: f64,
+    pub session_aw: f64,
+    pub session_price_settlement: f64,
+    pub session_price_limit_min: f64,
+    pub session_price_limit_max: f64,
+    pub margin_hedged: f64,
+    pub price_change: f64,
+    pub price_volatility: f64,
+    pub price_theoretical: f64,
+    pub price_greeks_delta: f64,
+    pub price_greeks_theta: f64,
+    pub price_greeks_gamma: f64,
+    pub price_greeks_vega: f64,
+    pub price_greeks_rho: f64,
+    pub price_greeks_omega: f64,
+    pub price_sensitivity: f64,
+    pub basis: f64,
 }
 
 /// Wire format for OHLCV bar rate (60 bytes).
@@ -44,7 +119,7 @@ pub struct Mt5Rate {
     pub _rv: i64, // real_volume
 }
 
-/// Wire format for price tick (44 bytes).
+/// Wire format for price tick (52 bytes).
 /// Corresponds directly to MT5 `MqlTick`.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[repr(C, packed)]
@@ -56,9 +131,10 @@ pub struct Mt5Tick {
     pub last: f64,
     pub volume: u64,
     pub flags: u32,
+    pub volume_real: f64,
 }
 
-/// Wire format for order execution results (44 bytes).
+/// Wire format for order execution results (104 bytes).
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[repr(C, packed)]
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -69,9 +145,14 @@ pub struct Mt5TradeResult {
     pub position: u64,
     pub volume: f64,
     pub price: f64,
+    pub bid: f64,
+    pub ask: f64,
+    pub comment: [u8; 32],
+    pub request_id: u64,
+    pub retcode_external: u32,
 }
 
-/// Wire format for open position (148 bytes).
+/// Wire format for open position (184 bytes).
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[repr(C, packed)]
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -89,6 +170,11 @@ pub struct Mt5Position {
     pub swap: f64,
     pub symbol: [u8; 32],
     pub comment: [u8; 32],
+    pub identifier: u64,
+    pub reason: i32,
+    pub time_msc: i64,
+    pub time_update: i64,
+    pub time_update_msc: i64,
 }
 
 impl Default for Mt5Position {
@@ -107,27 +193,44 @@ impl Default for Mt5Position {
             swap: 0.0,
             symbol: [0u8; 32],
             comment: [0u8; 32],
+            identifier: 0,
+            reason: 0,
+            time_msc: 0,
+            time_update: 0,
+            time_update_msc: 0,
         }
     }
 }
 
-/// Wire format for working pending order (140 bytes).
+/// Wire format for working pending order (244 bytes).
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[repr(C, packed)]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Mt5Order {
     pub ticket: u64,
     pub time_setup: i64,
+    pub time_setup_msc: i64,
+    pub time_done: i64,
+    pub time_done_msc: i64,
+    pub time_expiration: i64,
     pub order_type: i32, // 2 = BuyLimit, 3 = SellLimit, 4 = BuyStop, 5 = SellStop
+    pub type_time: i32,
+    pub type_filling: i32,
+    pub state: i32,
     pub magic: u64,
+    pub position_id: u64,
+    pub position_by_id: u64,
+    pub reason: i32,
     pub volume_initial: f64,
     pub volume_current: f64,
     pub price_open: f64,
     pub sl: f64,
     pub tp: f64,
     pub price_current: f64,
+    pub price_stoplimit: f64,
     pub symbol: [u8; 32],
     pub comment: [u8; 32],
+    pub external_id: [u8; 32],
 }
 
 impl Default for Mt5Order {
@@ -135,21 +238,37 @@ impl Default for Mt5Order {
         Self {
             ticket: 0,
             time_setup: 0,
+            time_setup_msc: 0,
+            time_done: 0,
+            time_done_msc: 0,
+            time_expiration: 0,
             order_type: 0,
+            type_time: 0,
+            type_filling: 0,
+            state: 0,
             magic: 0,
+            position_id: 0,
+            position_by_id: 0,
+            reason: 0,
             volume_initial: 0.0,
             volume_current: 0.0,
             price_open: 0.0,
             sl: 0.0,
             tp: 0.0,
             price_current: 0.0,
+            price_stoplimit: 0.0,
             symbol: [0u8; 32],
             comment: [0u8; 32],
+            external_id: [0u8; 32],
         }
     }
 }
 
-/// Wire format for a completed deal from MT5 history (152 bytes).
+/// Wire format for a completed deal from MT5 history (204 bytes).
+///
+/// Fields beyond `profit` (fee, reason, external_id) apply to all deal types,
+/// including non-trade deals (balance, credit, charge, correction, bonus,
+/// commission, interest, tax, ...).
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[repr(C, packed)]
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -158,7 +277,8 @@ pub struct Mt5Deal {
     pub order: u64,
     pub position_id: u64,
     pub time: i64,
-    pub deal_type: i32, // 0 = Buy, 1 = Sell (non-trade deals are filtered out by the EA)
+    pub time_msc: i64,
+    pub deal_type: i32, // MT5 ENUM_DEAL_TYPE (0=BUY, 1=SELL, plus non-trade types)
     pub entry: i32,     // 0 = In, 1 = Out, 2 = InOut, 3 = OutBy
     pub magic: u64,
     pub volume: f64,
@@ -166,8 +286,11 @@ pub struct Mt5Deal {
     pub commission: f64,
     pub swap: f64,
     pub profit: f64,
+    pub fee: f64,
+    pub reason: i32, // MT5 ENUM_DEAL_REASON
     pub symbol: [u8; 32],
     pub comment: [u8; 32],
+    pub external_id: [u8; 32], // DEAL_EXTERNAL_ID (fixed 32-byte buffer)
 }
 
 impl Default for Mt5Deal {
@@ -177,6 +300,7 @@ impl Default for Mt5Deal {
             order: 0,
             position_id: 0,
             time: 0,
+            time_msc: 0,
             deal_type: 0,
             entry: 0,
             magic: 0,
@@ -185,8 +309,11 @@ impl Default for Mt5Deal {
             commission: 0.0,
             swap: 0.0,
             profit: 0.0,
+            fee: 0.0,
+            reason: 0,
             symbol: [0u8; 32],
             comment: [0u8; 32],
+            external_id: [0u8; 32],
         }
     }
 }
@@ -403,7 +530,7 @@ pub const MT5_MAX_BARS_PER_FETCH: usize =
     (MT5_MAX_FRAME_BYTES - 64) / std::mem::size_of::<Mt5Rate>();
 
 // Wire protocol handshake version matching mt5_bridge.mq5.
-pub const PROTOCOL_VERSION: u32 = 8;
+pub const PROTOCOL_VERSION: u32 = 9;
 
 pub const MT5_OK: i32 = 1;
 pub const MT5_ERR_GENERAL: i32 = 0;
@@ -441,13 +568,13 @@ pub const MAX_EVENT_SIZE: usize = max_event_size(
 );
 
 // Ensure struct memory layouts match C header at compile-time.
-const_assert_eq!(std::mem::size_of::<Mt5SymInfo>(), 76);
+const_assert_eq!(std::mem::size_of::<Mt5SymInfo>(), 569);
 const_assert_eq!(std::mem::size_of::<Mt5Rate>(), 60);
-const_assert_eq!(std::mem::size_of::<Mt5Tick>(), 44);
-const_assert_eq!(std::mem::size_of::<Mt5TradeResult>(), 44);
-const_assert_eq!(std::mem::size_of::<Mt5Position>(), 148);
-const_assert_eq!(std::mem::size_of::<Mt5Order>(), 140);
-const_assert_eq!(std::mem::size_of::<Mt5Deal>(), 152);
+const_assert_eq!(std::mem::size_of::<Mt5Tick>(), 52);
+const_assert_eq!(std::mem::size_of::<Mt5TradeResult>(), 104);
+const_assert_eq!(std::mem::size_of::<Mt5Position>(), 184);
+const_assert_eq!(std::mem::size_of::<Mt5Order>(), 244);
+const_assert_eq!(std::mem::size_of::<Mt5Deal>(), 204);
 const_assert_eq!(std::mem::size_of::<PacketHdr>(), 16);
 const_assert_eq!(std::mem::size_of::<Mt5TickEvent>(), 88);
 const_assert_eq!(std::mem::size_of::<Mt5TradeEvent>(), 176);
@@ -460,13 +587,13 @@ const_assert_eq!(std::mem::size_of::<Mt5Stats>(), 64);
 const_assert_eq!(MAX_EVENT_SIZE, 176);
 
 // Ensure field offsets match expected layout (validates packing).
-assert_eq_size!(Mt5SymInfo, [u8; 76]);
+assert_eq_size!(Mt5SymInfo, [u8; 569]);
 assert_eq_size!(Mt5Rate, [u8; 60]);
-assert_eq_size!(Mt5Tick, [u8; 44]);
-assert_eq_size!(Mt5TradeResult, [u8; 44]);
-assert_eq_size!(Mt5Position, [u8; 148]);
-assert_eq_size!(Mt5Order, [u8; 140]);
-assert_eq_size!(Mt5Deal, [u8; 152]);
+assert_eq_size!(Mt5Tick, [u8; 52]);
+assert_eq_size!(Mt5TradeResult, [u8; 104]);
+assert_eq_size!(Mt5Position, [u8; 184]);
+assert_eq_size!(Mt5Order, [u8; 244]);
+assert_eq_size!(Mt5Deal, [u8; 204]);
 assert_eq_size!(PacketHdr, [u8; 16]);
 assert_eq_size!(Mt5TickEvent, [u8; 88]);
 assert_eq_size!(Mt5TradeEvent, [u8; 176]);
@@ -508,6 +635,14 @@ pub enum ProtocolCmd {
     CalendarEvents = 25,
     CalendarCountries = 26,
     Stats = 27,
+    TerminalInfo = 28,
+    RatesFrom = 29,
+    RatesFromPos = 30,
+    TicksFrom = 31,
+    TicksRange = 32,
+    HistoryOrdersTotal = 33,
+    HistoryOrdersGet = 34,
+    Version = 35,
 }
 
 #[cfg(test)]

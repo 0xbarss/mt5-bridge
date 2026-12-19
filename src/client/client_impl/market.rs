@@ -88,6 +88,167 @@ impl Mt5Client {
         self.copy_rates(symbol, timeframe, from, to)
     }
 
+    /// Fetch up to `count` historical rates (OHLCV plus `spread` and `real_volume`)
+    /// ending at or before `date_from` (UTC seconds), in chronological order.
+    ///
+    /// Matches the official MetaTrader 5 `copy_rates_from` semantics.
+    pub fn copy_rates_from(
+        &self,
+        symbol: &str,
+        timeframe: Timeframe,
+        date_from: i64,
+        count: usize,
+    ) -> Result<Vec<Rate>> {
+        let _ = CString::new(symbol)?;
+        if count == 0 {
+            return Ok(Vec::new());
+        }
+
+        const MAX_SINGLE_FETCH_BARS: usize = 1_000_000;
+        if count > MAX_SINGLE_FETCH_BARS {
+            return Err(Mt5Error::Other(format!(
+                "Requested count ({count} bars) exceeds maximum single fetch limit of {MAX_SINGLE_FETCH_BARS} bars."
+            )));
+        }
+
+        let count_i32 = i32::try_from(count).unwrap_or(i32::MAX);
+        let tf_const = timeframe.to_mt5_const();
+        self.direct
+            .fetch_rates_from_raw(symbol, tf_const, date_from, count_i32)
+            .map_err(|status| Mt5Error::CopyRatesFailed {
+                symbol: symbol.to_string(),
+                status,
+            })
+    }
+
+    /// Fetch up to `count` historical rates (OHLCV plus `spread` and `real_volume`)
+    /// starting at bar index `start_pos` (`0` = current bar, counting backwards),
+    /// returned in chronological order.
+    ///
+    /// Matches the official MetaTrader 5 `copy_rates_from_pos` semantics.
+    pub fn copy_rates_from_pos(
+        &self,
+        symbol: &str,
+        timeframe: Timeframe,
+        start_pos: usize,
+        count: usize,
+    ) -> Result<Vec<Rate>> {
+        let _ = CString::new(symbol)?;
+        if count == 0 {
+            return Ok(Vec::new());
+        }
+
+        let start_pos_i32 = i32::try_from(start_pos).map_err(|_| {
+            Mt5Error::Other(format!(
+                "Requested start_pos ({start_pos}) exceeds maximum supported bar index ({}).",
+                i32::MAX
+            ))
+        })?;
+
+        const MAX_SINGLE_FETCH_BARS: usize = 1_000_000;
+        if count > MAX_SINGLE_FETCH_BARS {
+            return Err(Mt5Error::Other(format!(
+                "Requested count ({count} bars) exceeds maximum single fetch limit of {MAX_SINGLE_FETCH_BARS} bars."
+            )));
+        }
+
+        let count_i32 = i32::try_from(count).unwrap_or(i32::MAX);
+        let tf_const = timeframe.to_mt5_const();
+        self.direct
+            .fetch_rates_from_pos_raw(symbol, tf_const, start_pos_i32, count_i32)
+            .map_err(|status| Mt5Error::CopyRatesFailed {
+                symbol: symbol.to_string(),
+                status,
+            })
+    }
+
+    /// Fetch up to `count` historical ticks starting from `date_from` (UTC seconds),
+    /// filtered by `flags` (`CopyTicksFlags::All`, `Info`, or `Trade`), in chronological order.
+    ///
+    /// Matches the official MetaTrader 5 `copy_ticks_from` semantics.
+    pub fn copy_ticks_from(
+        &self,
+        symbol: &str,
+        date_from: i64,
+        count: usize,
+        flags: CopyTicksFlags,
+    ) -> Result<Vec<Tick>> {
+        let _ = CString::new(symbol)?;
+        if count == 0 {
+            return Ok(Vec::new());
+        }
+
+        const MAX_SINGLE_FETCH_TICKS: usize = 1_000_000;
+        if count > MAX_SINGLE_FETCH_TICKS {
+            return Err(Mt5Error::Other(format!(
+                "Requested count ({count} ticks) exceeds maximum single fetch limit of {MAX_SINGLE_FETCH_TICKS} ticks."
+            )));
+        }
+
+        let count_i32 = i32::try_from(count).unwrap_or(i32::MAX);
+        self.direct
+            .fetch_ticks_from_raw(symbol, date_from, count_i32, flags.to_mt5_const())
+            .map_err(|status| Mt5Error::CopyTicksFailed {
+                symbol: symbol.to_string(),
+                status,
+            })
+    }
+
+    /// Fetch historical ticks within `[date_from, date_to]` (UTC seconds),
+    /// filtered by `flags` (`CopyTicksFlags::All`, `Info`, or `Trade`), in chronological order.
+    ///
+    /// Automatically chunks oversized ranges when a single response exceeds the
+    /// protocol frame limit (`status == -2`), bisecting the time window and
+    /// deduplicating boundary ticks.
+    ///
+    /// Matches the official MetaTrader 5 `copy_ticks_range` semantics.
+    pub fn copy_ticks_range(
+        &self,
+        symbol: &str,
+        date_from: i64,
+        date_to: i64,
+        flags: CopyTicksFlags,
+    ) -> Result<Vec<Tick>> {
+        if date_from > date_to {
+            return Err(Mt5Error::InvalidTimeRange {
+                start: date_from,
+                end: date_to,
+            });
+        }
+        let _ = CString::new(symbol)?;
+        let flags_const = flags.to_mt5_const();
+
+        let mut all_ticks = Vec::new();
+        // Process [start, mid] before [mid, end] via LIFO stack so ticks stay chronological.
+        let mut stack = vec![(date_from, date_to)];
+        while let Some((start, end)) = stack.pop() {
+            match self
+                .direct
+                .fetch_ticks_range_raw(symbol, start, end, flags_const)
+            {
+                Ok(chunk) => {
+                    if let Some(last_msc) = all_ticks.last().map(|t: &Tick| t.time_msc) {
+                        all_ticks.extend(chunk.into_iter().filter(|t| t.time_msc > last_msc));
+                    } else {
+                        all_ticks.extend(chunk);
+                    }
+                }
+                Err(-2) if end.saturating_sub(start) >= 2 => {
+                    let mid = start + (end - start) / 2;
+                    stack.push((mid, end));
+                    stack.push((start, mid));
+                }
+                Err(status) => {
+                    return Err(Mt5Error::CopyTicksFailed {
+                        symbol: symbol.to_string(),
+                        status,
+                    });
+                }
+            }
+        }
+        Ok(all_ticks)
+    }
+
     /// Robust, chunked historical data downloader with completeness and missing range tracking.
     pub fn copy_rates_chunked_detailed(
         &self,

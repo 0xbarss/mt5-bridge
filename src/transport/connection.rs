@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::io::{split, AsyncRead, AsyncWrite};
-use tokio::sync::{mpsc, oneshot, Mutex};
+use tokio::sync::{mpsc, oneshot, watch, Mutex};
 use tokio::task::JoinHandle;
 
 #[cfg(windows)]
@@ -142,6 +142,8 @@ pub struct PipeConnection {
     event_tx: Option<mpsc::Sender<TransportEvent>>,
     /// Priority lane sender (trade and bar events), kept for queue-depth stats.
     priority_tx: Option<mpsc::Sender<TransportEvent>>,
+    /// Flips to `true` when the reader task or local shutdown closes the pipe.
+    closed_tx: watch::Sender<bool>,
 }
 
 #[cfg(windows)]
@@ -209,6 +211,8 @@ impl PipeConnection {
         });
 
         let task_shared = Arc::clone(&shared);
+        let (closed_tx, _closed_rx) = watch::channel(false);
+        let task_closed_tx = closed_tx.clone();
         let reader_task = tokio::spawn(async move {
             while task_shared.alive.load(Ordering::Acquire) {
                 let frame = match read_frame(&mut reader).await {
@@ -281,8 +285,11 @@ impl PipeConnection {
             }
 
             task_shared.alive.store(false, Ordering::Release);
-            let mut guard = task_shared.pending.lock().await;
-            guard.clear();
+            {
+                let mut guard = task_shared.pending.lock().await;
+                guard.clear();
+            }
+            let _ = task_closed_tx.send(true);
         });
 
         Self {
@@ -292,6 +299,7 @@ impl PipeConnection {
             config,
             event_tx: depth_event_tx,
             priority_tx: depth_priority_tx,
+            closed_tx,
         }
     }
 
@@ -301,6 +309,12 @@ impl PipeConnection {
 
     pub fn is_alive(&self) -> bool {
         self.shared.alive.load(Ordering::Acquire)
+    }
+
+    /// Watch receiver that becomes `true` when the connection's reader task exits
+    /// (remote EOF/error) or local shutdown terminates the pipe.
+    pub fn closed_signal(&self) -> watch::Receiver<bool> {
+        self.closed_tx.subscribe()
     }
 
     #[cfg(test)]
@@ -356,6 +370,7 @@ impl PipeConnection {
         if let Some(handle) = self.reader_task.lock().await.take() {
             handle.abort();
         }
+        let _ = self.closed_tx.send(true);
     }
 
     /// Send a request frame and await its correlated response within `timeout`.

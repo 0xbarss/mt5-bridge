@@ -278,6 +278,7 @@ impl fmt::Display for Points {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::constants::EA_DEFAULT_MAGIC;
 
     #[test]
     fn price_round_to_and_ticks() {
@@ -311,9 +312,9 @@ mod tests {
 
     #[test]
     fn magic_eq_u64() {
-        let m: Magic = 20240101.into();
-        assert!(m == 20240101u64);
-        assert!(m != 424242u64);
+        let m: Magic = EA_DEFAULT_MAGIC.into();
+        assert!(m == EA_DEFAULT_MAGIC);
+        assert!(m != 999999u64);
     }
 
     #[test]

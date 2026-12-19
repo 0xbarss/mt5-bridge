@@ -30,6 +30,11 @@ impl TradingBackend for DummyBackend {
             position: t,
             volume: req.volume,
             price: if req.price > 0.0 { req.price } else { 1.08500 },
+            bid: 0.0,
+            ask: 0.0,
+            comment: "".to_string(),
+            request_id: 0,
+            retcode_external: 0,
         })
     }
 
@@ -41,6 +46,11 @@ impl TradingBackend for DummyBackend {
             position: ticket,
             volume: 0.0,
             price: 1.08500,
+            bid: 0.0,
+            ask: 0.0,
+            comment: "".to_string(),
+            request_id: 0,
+            retcode_external: 0,
         })
     }
 
@@ -58,6 +68,11 @@ impl TradingBackend for DummyBackend {
             position: ticket,
             volume: 0.0,
             price: 1.08500,
+            bid: 0.0,
+            ask: 0.0,
+            comment: "".to_string(),
+            request_id: 0,
+            retcode_external: 0,
         })
     }
 
@@ -143,6 +158,7 @@ fn main() {
         order: 20202,
         position_id: 30303,
         time: 1700000000,
+        time_msc: 1700000000000,
         deal_type: 0,
         entry: 0,
         magic: 998877,
@@ -151,6 +167,8 @@ fn main() {
         commission: 1.5,
         swap: 0.0,
         profit: 25.0,
+        fee: 0.0,
+        reason: 0,
         symbol: {
             let mut s = [0u8; 32];
             s[..6].copy_from_slice(b"EURUSD");
@@ -161,8 +179,9 @@ fn main() {
             s[..17].copy_from_slice(b"cid:EZM0ZC2X9JA96");
             s
         },
+        external_id: [0u8; 32],
     };
-    bench("deal_from_raw (152-byte wire decoding)", 500_000, || {
+    bench("deal_from_raw (204-byte wire decoding)", 500_000, || {
         black_box(Deal::from_raw(black_box(raw_deal)));
     });
 
@@ -180,9 +199,14 @@ fn main() {
         swap: 0.0,
         symbol: raw_deal.symbol,
         comment: raw_deal.comment,
+        identifier: 0,
+        reason: 0,
+        time_msc: 0,
+        time_update: 0,
+        time_update_msc: 0,
     };
     bench(
-        "position_from_raw (148-byte wire decoding)",
+        "position_from_raw (184-byte wire decoding)",
         500_000,
         || {
             black_box(Position::from_raw(black_box(raw_pos)));

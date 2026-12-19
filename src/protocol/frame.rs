@@ -6,7 +6,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 const HEADER_SIZE: usize = size_of::<PacketHdr>();
 
-/// A decoded wire-protocol v8 frame consisting of a 16-byte header and raw payload.
+/// A decoded wire-protocol v9 frame consisting of a 16-byte header and raw payload.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Frame {
     pub header: PacketHdr,
@@ -50,7 +50,7 @@ pub fn decode_header(buf: &[u8; HEADER_SIZE]) -> PacketHdr {
     }
 }
 
-/// Write a complete protocol v8 frame to an async stream and flush it.
+/// Write a complete protocol v9 frame to an async stream and flush it.
 pub async fn write_frame<W: AsyncWrite + Unpin>(
     writer: &mut W,
     kind: PacketKind,
@@ -71,7 +71,7 @@ pub async fn write_frame<W: AsyncWrite + Unpin>(
     Ok(())
 }
 
-/// Read a complete protocol v8 frame from an async stream, enforcing `MT5_MAX_FRAME_BYTES`.
+/// Read a complete protocol v9 frame from an async stream, enforcing `MT5_MAX_FRAME_BYTES`.
 pub async fn read_frame<R: AsyncRead + Unpin>(reader: &mut R) -> Result<Frame> {
     let mut hdr_buf = [0u8; HEADER_SIZE];
     reader
@@ -216,6 +216,17 @@ impl<'a> PayloadReader<'a> {
         self.take(len)
     }
 
+    /// Read a length-prefixed UTF-8 string (`[u32 len][bytes]`).
+    ///
+    /// Trailing NUL bytes are stripped and invalid UTF-8 is decoded lossily.
+    pub fn read_str(&mut self) -> Result<String> {
+        let len = self.read_u32()? as usize;
+        let bytes = self.read_bytes(len)?;
+        Ok(String::from_utf8_lossy(bytes)
+            .trim_end_matches('\0')
+            .to_string())
+    }
+
     /// Read a packed `#[repr(C, packed)]` wire struct using unaligned copy.
     ///
     /// # Safety
@@ -299,6 +310,7 @@ mod tests {
             last: 1.1001,
             volume: 50,
             flags: 3,
+            volume_real: 0.0,
         };
         let raw = unsafe {
             std::slice::from_raw_parts((&tick as *const Mt5Tick).cast::<u8>(), size_of::<Mt5Tick>())

@@ -12,8 +12,9 @@
 use crate::client::Mt5Client;
 use crate::error::{Mt5Error, Result};
 use crate::types::{
-    AccountInfo, Deal, DealEntry, HistoryResult, HistoryState, Level, OrderRequest, OrderType,
-    Position, Rate, Timeframe, TradeResult, WorkingOrder,
+    AccountInfo, CopyTicksFlags, Deal, DealEntry, HistoryOrder, HistoryResult, HistoryState, Level,
+    OrderRequest, OrderType, Position, Rate, TerminalInfo, Tick, Timeframe, TradeResult,
+    VersionInfo, WorkingOrder,
 };
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
@@ -83,9 +84,61 @@ pub trait TradingBackend {
         Err(Mt5Error::UnsupportedFeature("DealsGet"))
     }
 
+    /// Completed trade deals optionally filtered by magic number, symbol, deal ticket, and/or
+    /// position identifier.
+    ///
+    /// When `ticket` or `position` is supplied, the complete available deal history is searched
+    /// and the date range is ignored. Backends that only implement [`deals_filtered`](Self::deals_filtered)
+    /// keep this default, which delegates unfiltered lookups and rejects ticket/position filters.
+    fn history_deals_filtered(
+        &self,
+        from: i64,
+        to: i64,
+        magic: Option<u64>,
+        symbol: Option<&str>,
+        ticket: Option<u64>,
+        position: Option<u64>,
+    ) -> Result<Vec<Deal>> {
+        if ticket.is_none() && position.is_none() {
+            self.deals_filtered(from, to, magic, symbol)
+        } else {
+            Err(Mt5Error::UnsupportedFeature("DealsGet"))
+        }
+    }
+
+    /// Number of historical orders in `[from, to]` (UTC seconds).
+    fn history_orders_total(&self, _from: i64, _to: i64) -> Result<u32> {
+        Err(Mt5Error::UnsupportedFeature("HistoryOrdersTotal"))
+    }
+
+    /// Historical orders (filled, canceled, expired, or rejected) in `[from, to]` (UTC
+    /// seconds), optionally filtered by ticket and/or position identifier.
+    ///
+    /// When `ticket` or `position` is supplied, the complete available order history is
+    /// searched and the date range is ignored.
+    fn history_orders_filtered(
+        &self,
+        _from: i64,
+        _to: i64,
+        _ticket: Option<u64>,
+        _position: Option<u64>,
+    ) -> Result<Vec<HistoryOrder>> {
+        Err(Mt5Error::UnsupportedFeature("HistoryOrdersGet"))
+    }
+
     /// Account balance, equity, and margin information.
     fn account_info(&self) -> Result<AccountInfo> {
         Err(Mt5Error::UnsupportedFeature("AccountInfo"))
+    }
+
+    /// Terminal status, capabilities, connectivity, and paths.
+    fn terminal_info(&self) -> Result<TerminalInfo> {
+        Err(Mt5Error::UnsupportedFeature("TerminalInfo"))
+    }
+
+    /// Query MetaTrader 5 terminal and EA version information.
+    fn version(&self) -> Result<VersionInfo> {
+        Err(Mt5Error::UnsupportedFeature("Version"))
     }
 
     /// Fetch historical rates for a symbol and timeframe.
@@ -97,6 +150,50 @@ pub trait TradingBackend {
         _to: i64,
     ) -> Result<Vec<Rate>> {
         Err(Mt5Error::UnsupportedFeature("CopyRates"))
+    }
+
+    /// Fetch up to `count` historical rates ending at or before `date_from` (UTC seconds).
+    fn copy_rates_from(
+        &self,
+        _symbol: &str,
+        _timeframe: Timeframe,
+        _date_from: i64,
+        _count: usize,
+    ) -> Result<Vec<Rate>> {
+        Err(Mt5Error::UnsupportedFeature("CopyRatesFrom"))
+    }
+
+    /// Fetch up to `count` historical rates starting at bar index `start_pos` (`0` = current bar).
+    fn copy_rates_from_pos(
+        &self,
+        _symbol: &str,
+        _timeframe: Timeframe,
+        _start_pos: usize,
+        _count: usize,
+    ) -> Result<Vec<Rate>> {
+        Err(Mt5Error::UnsupportedFeature("CopyRatesFromPos"))
+    }
+
+    /// Fetch up to `count` historical ticks starting from `date_from` (UTC seconds).
+    fn copy_ticks_from(
+        &self,
+        _symbol: &str,
+        _date_from: i64,
+        _count: usize,
+        _flags: CopyTicksFlags,
+    ) -> Result<Vec<Tick>> {
+        Err(Mt5Error::UnsupportedFeature("CopyTicksFrom"))
+    }
+
+    /// Fetch historical ticks within `[date_from, date_to]` (UTC seconds).
+    fn copy_ticks_range(
+        &self,
+        _symbol: &str,
+        _date_from: i64,
+        _date_to: i64,
+        _flags: CopyTicksFlags,
+    ) -> Result<Vec<Tick>> {
+        Err(Mt5Error::UnsupportedFeature("CopyTicksRange"))
     }
 
     /// Chunked historical-rate download with cooperative cancellation.
@@ -204,8 +301,42 @@ impl TradingBackend for Mt5Client {
         Mt5Client::deals_filtered(self, from, to, magic, symbol)
     }
 
+    fn history_deals_filtered(
+        &self,
+        from: i64,
+        to: i64,
+        magic: Option<u64>,
+        symbol: Option<&str>,
+        ticket: Option<u64>,
+        position: Option<u64>,
+    ) -> Result<Vec<Deal>> {
+        Mt5Client::history_deals_filtered(self, from, to, magic, symbol, ticket, position)
+    }
+
+    fn history_orders_total(&self, from: i64, to: i64) -> Result<u32> {
+        Mt5Client::history_orders_total(self, from, to)
+    }
+
+    fn history_orders_filtered(
+        &self,
+        from: i64,
+        to: i64,
+        ticket: Option<u64>,
+        position: Option<u64>,
+    ) -> Result<Vec<HistoryOrder>> {
+        Mt5Client::history_orders_filtered(self, from, to, ticket, position)
+    }
+
     fn account_info(&self) -> Result<AccountInfo> {
         Mt5Client::account_info(self)
+    }
+
+    fn terminal_info(&self) -> Result<TerminalInfo> {
+        Mt5Client::terminal_info(self)
+    }
+
+    fn version(&self) -> Result<VersionInfo> {
+        Mt5Client::version(self)
     }
 
     fn copy_rates(
@@ -216,6 +347,46 @@ impl TradingBackend for Mt5Client {
         to: i64,
     ) -> Result<Vec<Rate>> {
         Mt5Client::copy_rates(self, symbol, timeframe, from, to)
+    }
+
+    fn copy_rates_from(
+        &self,
+        symbol: &str,
+        timeframe: Timeframe,
+        date_from: i64,
+        count: usize,
+    ) -> Result<Vec<Rate>> {
+        Mt5Client::copy_rates_from(self, symbol, timeframe, date_from, count)
+    }
+
+    fn copy_rates_from_pos(
+        &self,
+        symbol: &str,
+        timeframe: Timeframe,
+        start_pos: usize,
+        count: usize,
+    ) -> Result<Vec<Rate>> {
+        Mt5Client::copy_rates_from_pos(self, symbol, timeframe, start_pos, count)
+    }
+
+    fn copy_ticks_from(
+        &self,
+        symbol: &str,
+        date_from: i64,
+        count: usize,
+        flags: CopyTicksFlags,
+    ) -> Result<Vec<Tick>> {
+        Mt5Client::copy_ticks_from(self, symbol, date_from, count, flags)
+    }
+
+    fn copy_ticks_range(
+        &self,
+        symbol: &str,
+        date_from: i64,
+        date_to: i64,
+        flags: CopyTicksFlags,
+    ) -> Result<Vec<Tick>> {
+        Mt5Client::copy_ticks_range(self, symbol, date_from, date_to, flags)
     }
 
     fn copy_rates_chunked(
@@ -344,8 +515,38 @@ impl<T: TradingBackend + ?Sized> TradingBackend for Arc<T> {
     ) -> Result<Vec<Deal>> {
         (**self).deals_filtered(from, to, magic, symbol)
     }
+    fn history_deals_filtered(
+        &self,
+        from: i64,
+        to: i64,
+        magic: Option<u64>,
+        symbol: Option<&str>,
+        ticket: Option<u64>,
+        position: Option<u64>,
+    ) -> Result<Vec<Deal>> {
+        (**self).history_deals_filtered(from, to, magic, symbol, ticket, position)
+    }
+    fn history_orders_total(&self, from: i64, to: i64) -> Result<u32> {
+        (**self).history_orders_total(from, to)
+    }
+    fn history_orders_filtered(
+        &self,
+        from: i64,
+        to: i64,
+        ticket: Option<u64>,
+        position: Option<u64>,
+    ) -> Result<Vec<HistoryOrder>> {
+        (**self).history_orders_filtered(from, to, ticket, position)
+    }
     fn account_info(&self) -> Result<AccountInfo> {
         (**self).account_info()
+    }
+    fn terminal_info(&self) -> Result<TerminalInfo> {
+        (**self).terminal_info()
+    }
+
+    fn version(&self) -> Result<VersionInfo> {
+        (**self).version()
     }
     fn copy_rates(
         &self,
@@ -355,6 +556,42 @@ impl<T: TradingBackend + ?Sized> TradingBackend for Arc<T> {
         to: i64,
     ) -> Result<Vec<Rate>> {
         (**self).copy_rates(symbol, timeframe, from, to)
+    }
+    fn copy_rates_from(
+        &self,
+        symbol: &str,
+        timeframe: Timeframe,
+        date_from: i64,
+        count: usize,
+    ) -> Result<Vec<Rate>> {
+        (**self).copy_rates_from(symbol, timeframe, date_from, count)
+    }
+    fn copy_rates_from_pos(
+        &self,
+        symbol: &str,
+        timeframe: Timeframe,
+        start_pos: usize,
+        count: usize,
+    ) -> Result<Vec<Rate>> {
+        (**self).copy_rates_from_pos(symbol, timeframe, start_pos, count)
+    }
+    fn copy_ticks_from(
+        &self,
+        symbol: &str,
+        date_from: i64,
+        count: usize,
+        flags: CopyTicksFlags,
+    ) -> Result<Vec<Tick>> {
+        (**self).copy_ticks_from(symbol, date_from, count, flags)
+    }
+    fn copy_ticks_range(
+        &self,
+        symbol: &str,
+        date_from: i64,
+        date_to: i64,
+        flags: CopyTicksFlags,
+    ) -> Result<Vec<Tick>> {
+        (**self).copy_ticks_range(symbol, date_from, date_to, flags)
     }
 
     fn copy_rates_chunked(
@@ -437,8 +674,38 @@ impl<T: TradingBackend + ?Sized> TradingBackend for &T {
     ) -> Result<Vec<Deal>> {
         (**self).deals_filtered(from, to, magic, symbol)
     }
+    fn history_deals_filtered(
+        &self,
+        from: i64,
+        to: i64,
+        magic: Option<u64>,
+        symbol: Option<&str>,
+        ticket: Option<u64>,
+        position: Option<u64>,
+    ) -> Result<Vec<Deal>> {
+        (**self).history_deals_filtered(from, to, magic, symbol, ticket, position)
+    }
+    fn history_orders_total(&self, from: i64, to: i64) -> Result<u32> {
+        (**self).history_orders_total(from, to)
+    }
+    fn history_orders_filtered(
+        &self,
+        from: i64,
+        to: i64,
+        ticket: Option<u64>,
+        position: Option<u64>,
+    ) -> Result<Vec<HistoryOrder>> {
+        (**self).history_orders_filtered(from, to, ticket, position)
+    }
     fn account_info(&self) -> Result<AccountInfo> {
         (**self).account_info()
+    }
+    fn terminal_info(&self) -> Result<TerminalInfo> {
+        (**self).terminal_info()
+    }
+
+    fn version(&self) -> Result<VersionInfo> {
+        (**self).version()
     }
     fn copy_rates(
         &self,
@@ -448,6 +715,42 @@ impl<T: TradingBackend + ?Sized> TradingBackend for &T {
         to: i64,
     ) -> Result<Vec<Rate>> {
         (**self).copy_rates(symbol, timeframe, from, to)
+    }
+    fn copy_rates_from(
+        &self,
+        symbol: &str,
+        timeframe: Timeframe,
+        date_from: i64,
+        count: usize,
+    ) -> Result<Vec<Rate>> {
+        (**self).copy_rates_from(symbol, timeframe, date_from, count)
+    }
+    fn copy_rates_from_pos(
+        &self,
+        symbol: &str,
+        timeframe: Timeframe,
+        start_pos: usize,
+        count: usize,
+    ) -> Result<Vec<Rate>> {
+        (**self).copy_rates_from_pos(symbol, timeframe, start_pos, count)
+    }
+    fn copy_ticks_from(
+        &self,
+        symbol: &str,
+        date_from: i64,
+        count: usize,
+        flags: CopyTicksFlags,
+    ) -> Result<Vec<Tick>> {
+        (**self).copy_ticks_from(symbol, date_from, count, flags)
+    }
+    fn copy_ticks_range(
+        &self,
+        symbol: &str,
+        date_from: i64,
+        date_to: i64,
+        flags: CopyTicksFlags,
+    ) -> Result<Vec<Tick>> {
+        (**self).copy_ticks_range(symbol, date_from, date_to, flags)
     }
 
     fn copy_rates_chunked(
@@ -709,9 +1012,8 @@ impl DryRunBackend {
             balance: g.balance,
             equity: g.equity,
             margin: 0.0,
-            free_margin: g.balance,
-            leverage: 0.0,
-            currency: String::new(),
+            margin_free: g.balance,
+            ..Default::default()
         }
     }
 
@@ -734,6 +1036,11 @@ impl DryRunBackend {
                 swap: 0.0,
                 symbol: p.symbol.clone(),
                 comment: String::new(),
+                identifier: 0,
+                reason: 0,
+                time_msc: 0,
+                time_update: 0,
+                time_update_msc: 0,
             })
             .collect()
     }
@@ -806,6 +1113,11 @@ impl TradingBackend for DryRunBackend {
                     position: position_ticket,
                     volume: req.volume,
                     price: fill_price,
+                    bid: 0.0,
+                    ask: 0.0,
+                    comment: "".to_string(),
+                    request_id: 0,
+                    retcode_external: 0,
                 })
             }
             OrderType::BuyLimit
@@ -835,6 +1147,11 @@ impl TradingBackend for DryRunBackend {
                     position: 0,
                     volume: 0.0,
                     price: req.price,
+                    bid: 0.0,
+                    ask: 0.0,
+                    comment: "".to_string(),
+                    request_id: 0,
+                    retcode_external: 0,
                 })
             }
         }
@@ -873,6 +1190,11 @@ impl TradingBackend for DryRunBackend {
             position: ticket,
             volume: p.volume,
             price: p.price_current,
+            bid: 0.0,
+            ask: 0.0,
+            comment: "".to_string(),
+            request_id: 0,
+            retcode_external: 0,
         })
     }
 
@@ -924,6 +1246,11 @@ impl TradingBackend for DryRunBackend {
             position: ticket,
             volume: 0.0,
             price: price_open,
+            bid: 0.0,
+            ask: 0.0,
+            comment: "".to_string(),
+            request_id: 0,
+            retcode_external: 0,
         })
     }
 
@@ -943,19 +1270,34 @@ impl TradingBackend for DryRunBackend {
         let g = self.state.lock().unwrap();
         Ok(g.pending
             .iter()
-            .map(|o| WorkingOrder {
-                ticket: o.ticket,
-                time_setup: Utc::now().timestamp(),
-                order_type: o.order_type,
-                magic: o.magic,
-                volume_initial: o.volume_initial,
-                volume_current: o.volume_current,
-                price_open: o.price_open,
-                stop_loss: o.stop_loss,
-                take_profit: o.take_profit,
-                price_current: o.price_current,
-                symbol: o.symbol.clone(),
-                comment: String::new(),
+            .map(|o| {
+                let now = Utc::now();
+                WorkingOrder {
+                    ticket: o.ticket,
+                    time_setup: now.timestamp(),
+                    time_setup_msc: now.timestamp_millis(),
+                    time_done: 0,
+                    time_done_msc: 0,
+                    time_expiration: 0,
+                    order_type: o.order_type,
+                    type_time: 0,
+                    type_filling: 2,
+                    state: 1,
+                    magic: o.magic,
+                    position_id: 0,
+                    position_by_id: 0,
+                    reason: 3,
+                    volume_initial: o.volume_initial,
+                    volume_current: o.volume_current,
+                    price_open: o.price_open,
+                    stop_loss: o.stop_loss,
+                    take_profit: o.take_profit,
+                    price_current: o.price_current,
+                    price_stoplimit: 0.0,
+                    symbol: o.symbol.clone(),
+                    comment: String::new(),
+                    external_id: String::new(),
+                }
             })
             .collect())
     }
@@ -975,6 +1317,7 @@ impl TradingBackend for DryRunBackend {
                 order: d.order,
                 position_id: d.position_id,
                 time: d.time,
+                time_msc: 0,
                 direction: d.direction,
                 entry: d.entry,
                 magic: d.magic,
@@ -983,8 +1326,11 @@ impl TradingBackend for DryRunBackend {
                 commission: 0.0,
                 swap: 0.0,
                 profit: 0.0,
+                fee: 0.0,
+                reason: 0,
                 symbol: d.symbol.clone(),
                 comment: String::new(),
+                external_id: String::new(),
             })
             .collect())
     }
@@ -1137,6 +1483,11 @@ impl TradingBackend for ReplayBackend {
                 position: position_ticket,
                 volume: recorded.volume,
                 price: recorded.fill_price,
+                bid: 0.0,
+                ask: 0.0,
+                comment: "".to_string(),
+                request_id: 0,
+                retcode_external: 0,
             })
         } else {
             let working_ticket = g.next_ticket;
@@ -1160,6 +1511,11 @@ impl TradingBackend for ReplayBackend {
                 position: 0,
                 volume: 0.0,
                 price: recorded.price,
+                bid: 0.0,
+                ask: 0.0,
+                comment: "".to_string(),
+                request_id: 0,
+                retcode_external: 0,
             })
         }
     }
@@ -1197,6 +1553,11 @@ impl TradingBackend for ReplayBackend {
             position: ticket,
             volume: p.volume,
             price: p.price_current,
+            bid: 0.0,
+            ask: 0.0,
+            comment: "".to_string(),
+            request_id: 0,
+            retcode_external: 0,
         })
     }
 
@@ -1248,6 +1609,11 @@ impl TradingBackend for ReplayBackend {
             position: ticket,
             volume: 0.0,
             price: price_open,
+            bid: 0.0,
+            ask: 0.0,
+            comment: "".to_string(),
+            request_id: 0,
+            retcode_external: 0,
         })
     }
 
@@ -1273,6 +1639,11 @@ impl TradingBackend for ReplayBackend {
                 swap: 0.0,
                 symbol: p.symbol.clone(),
                 comment: String::new(),
+                identifier: 0,
+                reason: 0,
+                time_msc: 0,
+                time_update: 0,
+                time_update_msc: 0,
             })
             .collect())
     }
@@ -1285,19 +1656,34 @@ impl TradingBackend for ReplayBackend {
         let g = self.state.lock().unwrap();
         Ok(g.pending
             .iter()
-            .map(|o| WorkingOrder {
-                ticket: o.ticket,
-                time_setup: Utc::now().timestamp(),
-                order_type: o.order_type,
-                magic: o.magic,
-                volume_initial: o.volume_initial,
-                volume_current: o.volume_current,
-                price_open: o.price_open,
-                stop_loss: o.stop_loss,
-                take_profit: o.take_profit,
-                price_current: o.price_current,
-                symbol: o.symbol.clone(),
-                comment: String::new(),
+            .map(|o| {
+                let now = Utc::now();
+                WorkingOrder {
+                    ticket: o.ticket,
+                    time_setup: now.timestamp(),
+                    time_setup_msc: now.timestamp_millis(),
+                    time_done: 0,
+                    time_done_msc: 0,
+                    time_expiration: 0,
+                    order_type: o.order_type,
+                    type_time: 0,
+                    type_filling: 2,
+                    state: 1,
+                    magic: o.magic,
+                    position_id: 0,
+                    position_by_id: 0,
+                    reason: 3,
+                    volume_initial: o.volume_initial,
+                    volume_current: o.volume_current,
+                    price_open: o.price_open,
+                    stop_loss: o.stop_loss,
+                    take_profit: o.take_profit,
+                    price_current: o.price_current,
+                    price_stoplimit: 0.0,
+                    symbol: o.symbol.clone(),
+                    comment: String::new(),
+                    external_id: String::new(),
+                }
             })
             .collect())
     }
@@ -1317,6 +1703,7 @@ impl TradingBackend for ReplayBackend {
                 order: d.order,
                 position_id: d.position_id,
                 time: d.time,
+                time_msc: 0,
                 direction: d.direction,
                 entry: d.entry,
                 magic: d.magic,
@@ -1325,8 +1712,11 @@ impl TradingBackend for ReplayBackend {
                 commission: 0.0,
                 swap: 0.0,
                 profit: 0.0,
+                fee: 0.0,
+                reason: 0,
                 symbol: d.symbol.clone(),
                 comment: String::new(),
+                external_id: String::new(),
             })
             .collect())
     }
@@ -1337,9 +1727,8 @@ impl TradingBackend for ReplayBackend {
             balance: g.balance,
             equity: g.equity,
             margin: 0.0,
-            free_margin: g.balance,
-            leverage: 0.0,
-            currency: String::new(),
+            margin_free: g.balance,
+            ..Default::default()
         })
     }
 }

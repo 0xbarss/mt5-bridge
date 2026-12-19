@@ -656,6 +656,59 @@ impl PositionBook {
     }
 }
 
+impl BookPosition {
+    /// Volume-weighted average entry price across all entry deals
+    /// (weighted-average fill). Equal to [`BookPosition::entry_price`];
+    /// exposed as a named read-only view.
+    pub fn average_entry_price(&self) -> f64 {
+        self.entry_price
+    }
+
+    /// Realized profit/loss in price-units x volume, computed from the
+    /// position's deal history using first-in first-out lot matching.
+    ///
+    /// Each exit deal closes the earliest open lots; realized P&L for a
+    /// closed lot is `(exit_price - lot_entry_price) * closed_volume` for a
+    /// buy position and the inverse for a sell position. Exit volume that
+    /// cannot be matched to an open lot (e.g. a reversal larger than the open
+    /// volume) contributes nothing beyond the matched portion.
+    ///
+    /// Returns `0.0` when there are no exit deals. This is price-units x
+    /// volume, not deposit currency; converting to the account's deposit
+    /// currency requires the symbol's tick value / contract size, which is
+    /// not stored on the position.
+    pub fn realized_profit(&self) -> f64 {
+        let mut lots: Vec<(f64, f64)> = Vec::new(); // (entry_price, remaining_volume)
+        let mut realized = 0.0;
+        let sign = if self.direction.is_buy() { 1.0 } else { -1.0 };
+
+        for deal in &self.deals {
+            match deal.entry {
+                DealEntry::In => {
+                    lots.push((deal.price, deal.volume));
+                }
+                DealEntry::Out | DealEntry::InOut | DealEntry::OutBy => {
+                    let mut remaining = deal.volume;
+                    while remaining > 1e-12 && !lots.is_empty() {
+                        let lot_vol = lots[0].1;
+                        let close_vol = remaining.min(lot_vol);
+                        realized += sign * (deal.price - lots[0].0) * close_vol;
+                        remaining -= close_vol;
+                        let new_vol = lot_vol - close_vol;
+                        if new_vol > 1e-12 {
+                            lots[0] = (lots[0].0, new_vol);
+                        } else {
+                            lots.remove(0);
+                        }
+                    }
+                }
+                DealEntry::Other => {}
+            }
+        }
+        realized
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -794,6 +847,11 @@ mod tests {
             profit: 5.0,
             symbol: "EURUSD".to_string(),
             comment: "sync".to_string(),
+            identifier: 0,
+            reason: 0,
+            time_msc: 0,
+            time_update: 0,
+            time_update_msc: 0,
         }];
 
         let transitions = book.apply_snapshot(&broker_positions);
@@ -820,5 +878,212 @@ mod tests {
         foreign_event.deal_magic = 11111;
         assert!(book.apply_trade_event(&foreign_event).is_none());
         assert!(book.get(1007).is_none());
+    }
+
+    #[test]
+    fn test_average_entry_price() {
+        let mut book = PositionBook::new(None);
+
+        // Open 1.0 lot @ 1.0800, then add 1.0 lot @ 1.0900 -> weighted avg 1.0850.
+        book.apply_trade_event(&test_deal_event(
+            510,
+            1008,
+            OrderType::Buy,
+            0,
+            3,
+            1.0,
+            1.0800,
+        ));
+        book.apply_trade_event(&test_deal_event(
+            511,
+            1008,
+            OrderType::Buy,
+            0,
+            3,
+            1.0,
+            1.0900,
+        ));
+
+        let pos = book.get(1008).unwrap();
+        assert!((pos.average_entry_price() - 1.0850).abs() < 1e-9);
+        assert!((pos.entry_price - 1.0850).abs() < 1e-9);
+        assert_eq!(pos.average_entry_price(), pos.entry_price);
+    }
+
+    #[test]
+    fn test_realized_profit_no_exit_deals() {
+        let mut book = PositionBook::new(None);
+        book.apply_trade_event(&test_deal_event(
+            512,
+            1009,
+            OrderType::Buy,
+            0,
+            3,
+            1.0,
+            1.0800,
+        ));
+
+        let pos = book.get(1009).unwrap();
+        assert_eq!(pos.realized_profit(), 0.0);
+    }
+
+    #[test]
+    fn test_realized_profit_buy_partial_close() {
+        let mut book = PositionBook::new(None);
+
+        // Open 2.0 lots Buy @ 1.0800, partially close 1.0 lot @ 1.0900.
+        book.apply_trade_event(&test_deal_event(
+            513,
+            1010,
+            OrderType::Buy,
+            0,
+            3,
+            2.0,
+            1.0800,
+        ));
+        book.apply_trade_event(&test_deal_event(
+            514,
+            1010,
+            OrderType::Sell,
+            1,
+            5,
+            1.0,
+            1.0900,
+        ));
+
+        let pos = book.get(1010).unwrap();
+        // (1.0900 - 1.0800) * 1.0 = 0.0100
+        assert!((pos.realized_profit() - 0.0100).abs() < 1e-9);
+        assert_eq!(pos.volume, 1.0);
+    }
+
+    #[test]
+    fn test_realized_profit_buy_full_close() {
+        let mut book = PositionBook::new(None);
+
+        // Open 1.0 lot Buy @ 1.0800, fully close @ 1.0850.
+        book.apply_trade_event(&test_deal_event(
+            515,
+            1011,
+            OrderType::Buy,
+            0,
+            3,
+            1.0,
+            1.0800,
+        ));
+        book.apply_trade_event(&test_deal_event(
+            516,
+            1011,
+            OrderType::Sell,
+            1,
+            5,
+            1.0,
+            1.0850,
+        ));
+
+        assert!(book.get(1011).is_none());
+        let closed = book.get_closed(1011).unwrap();
+        // (1.0850 - 1.0800) * 1.0 = 0.0050
+        assert!((closed.realized_profit() - 0.0050).abs() < 1e-9);
+    }
+
+    #[test]
+    fn test_realized_profit_scale_in_fifo_partial() {
+        let mut book = PositionBook::new(None);
+
+        // 1.0 lot @ 1.0800, then 1.0 lot @ 1.0900 -> volume 2.0, avg entry 1.0850.
+        book.apply_trade_event(&test_deal_event(
+            517,
+            1012,
+            OrderType::Buy,
+            0,
+            3,
+            1.0,
+            1.0800,
+        ));
+        book.apply_trade_event(&test_deal_event(
+            518,
+            1012,
+            OrderType::Buy,
+            0,
+            3,
+            1.0,
+            1.0900,
+        ));
+
+        // Close 1.0 lot @ 1.0950 -> FIFO closes the 1.0800 lot: 0.0150.
+        book.apply_trade_event(&test_deal_event(
+            519,
+            1012,
+            OrderType::Sell,
+            1,
+            5,
+            1.0,
+            1.0950,
+        ));
+
+        let pos = book.get(1012).unwrap();
+        assert!((pos.realized_profit() - 0.0150).abs() < 1e-9);
+        assert_eq!(pos.volume, 1.0);
+    }
+
+    #[test]
+    fn test_realized_profit_sell_position() {
+        let mut book = PositionBook::new(None);
+
+        // Open 1.0 lot Sell @ 1.0900, close with Buy @ 1.0850.
+        book.apply_trade_event(&test_deal_event(
+            520,
+            1013,
+            OrderType::Sell,
+            0,
+            3,
+            1.0,
+            1.0900,
+        ));
+        book.apply_trade_event(&test_deal_event(
+            521,
+            1013,
+            OrderType::Buy,
+            1,
+            5,
+            1.0,
+            1.0850,
+        ));
+
+        assert!(book.get(1013).is_none());
+        let closed = book.get_closed(1013).unwrap();
+        // (1.0900 - 1.0850) * 1.0 = 0.0050
+        assert!((closed.realized_profit() - 0.0050).abs() < 1e-9);
+    }
+
+    #[test]
+    fn test_realized_profit_exit_exceeds_open_volume() {
+        let mut book = PositionBook::new(None);
+
+        // Open 1.0 lot Buy @ 1.0800, exit deal for 2.0 lots (reversal-sized).
+        book.apply_trade_event(&test_deal_event(
+            522,
+            1014,
+            OrderType::Buy,
+            0,
+            3,
+            1.0,
+            1.0800,
+        ));
+        book.apply_trade_event(&test_deal_event(
+            523,
+            1014,
+            OrderType::Sell,
+            1,
+            5,
+            2.0,
+            1.0900,
+        ));
+
+        assert!(book.get(1014).is_none());
+        let closed = book.get_closed(1014).unwrap();
+        // Only the 1.0 open lot is matched: (1.0900 - 1.0800) * 1.0 = 0.0100.
+        assert!((closed.realized_profit() - 0.0100).abs() < 1e-9);
     }
 }

@@ -9,7 +9,7 @@ use crate::ffi::{
     Mt5BarEvent, Mt5BookEvent, Mt5Deal, Mt5Order, Mt5Position, Mt5Rate, Mt5SymInfo, Mt5Tick,
     Mt5TickEvent, Mt5TradeEvent, Mt5TradeResult, PacketKind, ProtocolCmd, PROTOCOL_VERSION,
 };
-use crate::protocol::{read_frame, write_frame, PayloadReader, PayloadWriter};
+use crate::protocol::{read_frame, write_frame, PayloadReader};
 use crate::transport::ConnectionConfig;
 use crate::types::parse_wire_id;
 
@@ -48,6 +48,7 @@ struct ServerState {
     positions: Vec<Mt5Position>,
     pending_orders: Vec<Mt5Order>,
     deals: Vec<Mt5Deal>,
+    history_orders: Vec<Mt5Order>,
     ea_cache: HashMap<String, Mt5TradeResult>,
     disconnected_once: bool,
 }
@@ -59,6 +60,7 @@ impl ServerState {
             positions: Vec::new(),
             pending_orders: Vec::new(),
             deals: Vec::new(),
+            history_orders: Vec::new(),
             ea_cache: HashMap::new(),
             disconnected_once: false,
         }
@@ -70,10 +72,165 @@ fn as_bytes<T: Copy>(val: &T) -> &[u8] {
     unsafe { std::slice::from_raw_parts((val as *const T) as *const u8, size_of::<T>()) }
 }
 
+fn push_wire_str(out: &mut Vec<u8>, value: &str) {
+    out.extend_from_slice(&(value.len() as u32).to_le_bytes());
+    out.extend_from_slice(value.as_bytes());
+}
+
+fn fake_symbol_info() -> Mt5SymInfo {
+    Mt5SymInfo {
+        custom: 0,
+        chart_mode: 1,
+        select: 1,
+        visible: 1,
+        session_deals: 42,
+        session_buy_orders: 3,
+        session_sell_orders: 4,
+        volume: 100,
+        volumehigh: 200,
+        volumelow: 50,
+        time: 1_700_000_000,
+        digits: 5,
+        spread: 2,
+        spread_float: 1,
+        ticks_bookdepth: 10,
+        trade_calc_mode: 0,
+        trade_mode: 4,
+        start_time: 0,
+        expiration_time: 0,
+        trade_stops_level: 10,
+        trade_freeze_level: 5,
+        trade_exemode: 2,
+        swap_mode: 1,
+        swap_rollover3days: 3,
+        margin_hedged_use_leg: 1,
+        expiration_mode: 1,
+        filling_mode: 1,
+        order_mode: 127,
+        order_gtc_mode: 0,
+        option_mode: 0,
+        option_right: 0,
+        bid: 1.0850,
+        bidhigh: 1.0900,
+        bidlow: 1.0800,
+        ask: 1.0852,
+        askhigh: 1.0900,
+        asklow: 1.0800,
+        last: 1.0851,
+        lasthigh: 1.0900,
+        lastlow: 1.0800,
+        volume_real: 100.25,
+        volumehigh_real: 200.5,
+        volumelow_real: 50.25,
+        option_strike: 1.1,
+        point: 0.00001,
+        trade_tick_value: 1.0,
+        trade_tick_value_profit: 1.1,
+        trade_tick_value_loss: 0.9,
+        trade_tick_size: 0.00001,
+        trade_contract_size: 100_000.0,
+        trade_accrued_interest: 0.01,
+        trade_face_value: 1_000.0,
+        trade_liquidity_rate: 0.02,
+        volume_min: 0.01,
+        volume_max: 100.0,
+        volume_step: 0.01,
+        volume_limit: 200.0,
+        swap_long: -0.5,
+        swap_short: -0.3,
+        margin_initial: 1.0,
+        margin_maintenance: 0.5,
+        session_volume: 100.0,
+        session_turnover: 1000.0,
+        session_interest: 0.5,
+        session_buy_orders_volume: 60.0,
+        session_sell_orders_volume: 40.0,
+        session_open: 1.0840,
+        session_close: 1.0845,
+        session_aw: 1.0851,
+        session_price_settlement: 1.0850,
+        session_price_limit_min: 1.0700,
+        session_price_limit_max: 1.1000,
+        margin_hedged: 1.0,
+        price_change: 0.0010,
+        price_volatility: 0.0020,
+        price_theoretical: 0.0,
+        price_greeks_delta: 0.0,
+        price_greeks_theta: 0.0,
+        price_greeks_gamma: 0.0,
+        price_greeks_vega: 0.0,
+        price_greeks_rho: 0.0,
+        price_greeks_omega: 0.0,
+        price_sensitivity: 0.0,
+        basis: 0.0,
+    }
+}
+
+fn push_symbol_payload(out: &mut Vec<u8>, info: &Mt5SymInfo, name: &str) {
+    out.extend_from_slice(as_bytes(info));
+    for value in [
+        "Forex",
+        "EUR",
+        "USD",
+        "EUR",
+        "Fake Bank",
+        "Euro vs US Dollar",
+        "FX",
+        name,
+        "US0000000000",
+        name,
+        "overview",
+        "Forex\\Majors",
+    ] {
+        push_wire_str(out, value);
+    }
+}
+
 fn write_fixed_cstr(dst: &mut [u8], s: &str) {
     let bytes = s.as_bytes();
     let n = bytes.len().min(dst.len().saturating_sub(1));
     dst[..n].copy_from_slice(&bytes[..n]);
+}
+
+fn fake_tf_step_secs(tf_const: i32) -> i64 {
+    match tf_const {
+        1 => 60,
+        2 => 120,
+        3 => 180,
+        4 => 240,
+        5 => 300,
+        6 => 360,
+        10 => 600,
+        12 => 720,
+        15 => 900,
+        20 => 1200,
+        30 => 1800,
+        16385 => 3600,
+        16386 => 7200,
+        16387 => 10800,
+        16388 => 14400,
+        16390 => 21600,
+        16392 => 28800,
+        16396 => 43200,
+        16408 => 86400,
+        32769 => 604800,
+        49153 => 2592000,
+        _ => 60,
+    }
+}
+
+fn make_fake_rate(time: i64, idx: i64) -> Mt5Rate {
+    let base = 1.0850 + (idx % 10) as f64 * 0.0001;
+    Mt5Rate {
+        time,
+        open: base,
+        high: base + 0.0010,
+        low: base - 0.0005,
+        close: base + 0.0005,
+        volume: 100 + idx,
+        spread: 12,
+        _rv: 500 + idx * 10,
+    }
 }
 
 fn read_wire_str(reader: &mut PayloadReader<'_>) -> Option<String> {
@@ -104,6 +261,13 @@ pub struct FakeEaServer;
 impl FakeEaServer {
     /// Spawn a fake EA server on a background thread and return a connected [`Mt5Client`].
     pub fn connect(config: FakeEaConfig) -> Result<Mt5Client> {
+        Self::connect_seeded(config, |_| {})
+    }
+
+    fn connect_seeded<F>(config: FakeEaConfig, seed: F) -> Result<Mt5Client>
+    where
+        F: FnOnce(&mut ServerState) + Send + 'static,
+    {
         let (client_stream, mut server_stream) = tokio::io::duplex(64 * 1024);
 
         std::thread::spawn(move || {
@@ -117,6 +281,7 @@ impl FakeEaServer {
 
             rt.block_on(async move {
                 let mut state = ServerState::new();
+                seed(&mut state);
                 while let Ok(frame) = read_frame(&mut server_stream).await {
                     let cmd_id = frame.header.id;
                     let req_id = frame.header.request_id;
@@ -164,14 +329,104 @@ impl FakeEaServer {
                             false
                         }
                         x if x == ProtocolCmd::Account as u16 => {
-                            let mut p = Vec::with_capacity(48);
+                            let mut p = Vec::new();
+                            p.extend_from_slice(&101i64.to_le_bytes());
+                            p.extend_from_slice(&2i32.to_le_bytes());
+                            p.extend_from_slice(&100.0f64.to_le_bytes());
+                            p.extend_from_slice(&50i32.to_le_bytes());
+                            p.extend_from_slice(&1i32.to_le_bytes());
+                            p.push(1);
+                            p.push(1);
+                            p.extend_from_slice(&2i32.to_le_bytes());
+                            p.extend_from_slice(&2i32.to_le_bytes());
+                            p.push(1);
                             p.extend_from_slice(&config.balance.to_le_bytes());
+                            p.extend_from_slice(&0.0f64.to_le_bytes());
+                            p.extend_from_slice(&(config.equity - config.balance).to_le_bytes());
                             p.extend_from_slice(&config.equity.to_le_bytes());
                             p.extend_from_slice(&0.0f64.to_le_bytes());
                             p.extend_from_slice(&config.equity.to_le_bytes());
+                            p.extend_from_slice(&0.0f64.to_le_bytes());
+                            p.extend_from_slice(&50.0f64.to_le_bytes());
+                            p.extend_from_slice(&30.0f64.to_le_bytes());
                             p.extend_from_slice(&100.0f64.to_le_bytes());
-                            p.extend_from_slice(config.currency.as_bytes());
-                            p.push(0);
+                            p.extend_from_slice(&50.0f64.to_le_bytes());
+                            p.extend_from_slice(&(config.balance + 200.0).to_le_bytes());
+                            p.extend_from_slice(&200.0f64.to_le_bytes());
+                            p.extend_from_slice(&0.0f64.to_le_bytes());
+                            for s in [
+                                "Fake Account",
+                                "Demo-Server",
+                                config.currency.as_str(),
+                                "Fake Broker",
+                            ] {
+                                p.extend_from_slice(&(s.len() as u32).to_le_bytes());
+                                p.extend_from_slice(s.as_bytes());
+                            }
+                            let _ = write_frame(
+                                &mut server_stream,
+                                PacketKind::Response,
+                                cmd_id,
+                                1,
+                                req_id,
+                                &p,
+                            )
+                            .await;
+                            false
+                        }
+                        x if x == ProtocolCmd::TerminalInfo as u16 => {
+                            let mut p = Vec::new();
+                            p.extend_from_slice(&[
+                                1, // community_account
+                                1, // community_connection
+                                1, // connected
+                                0, // dlls_allowed
+                                1, // trade_allowed
+                                0, // tradeapi_disabled
+                                0, // email_enabled
+                                0, // ftp_enabled
+                                1, // notifications_enabled
+                                1, // mqid
+                            ]);
+                            p.extend_from_slice(&4620i32.to_le_bytes()); // build
+                            p.extend_from_slice(&100_000i32.to_le_bytes()); // maxbars
+                            p.extend_from_slice(&1252i32.to_le_bytes()); // codepage
+                            p.extend_from_slice(&15_250i64.to_le_bytes()); // ping_last
+                            p.extend_from_slice(&42.5f64.to_le_bytes()); // community_balance
+                            p.extend_from_slice(&0.25f64.to_le_bytes()); // retransmission
+                            for s in [
+                                "Fake Broker",
+                                "MetaTrader 5 Fake Terminal",
+                                "English",
+                                r"C:\Program Files\MetaTrader 5",
+                                r"C:\Users\Trader\AppData\Roaming\MetaQuotes\Terminal\FAKE",
+                                r"C:\Users\Trader\AppData\Roaming\MetaQuotes\Terminal\Common",
+                            ] {
+                                p.extend_from_slice(&(s.len() as u32).to_le_bytes());
+                                p.extend_from_slice(s.as_bytes());
+                            }
+                            p.extend_from_slice(&(b"new_york_dst".len() as u32).to_le_bytes());
+                            p.extend_from_slice(b"new_york_dst");
+                            p.extend_from_slice(&(3 * 3600i32).to_le_bytes()); // server_utc_offset_seconds
+                            p.extend_from_slice(&[1]); // convert_to_utc
+                            let _ = write_frame(
+                                &mut server_stream,
+                                PacketKind::Response,
+                                cmd_id,
+                                1,
+                                req_id,
+                                &p,
+                            )
+                            .await;
+                            false
+                        }
+                        x if x == ProtocolCmd::Version as u16 => {
+                            let mut p = Vec::new();
+                            p.extend_from_slice(&4620i32.to_le_bytes()); // build
+                            p.extend_from_slice(&4620i32.to_le_bytes()); // mql_build
+                            let date = b"Dec 19 2026";
+                            p.extend_from_slice(&(date.len() as u32).to_le_bytes());
+                            p.extend_from_slice(date);
                             let _ = write_frame(
                                 &mut server_stream,
                                 PacketKind::Response,
@@ -192,6 +447,7 @@ impl FakeEaServer {
                                 last: 1.0851,
                                 volume: 10,
                                 flags: 0,
+                                volume_real: 0.0,
                             };
                             let _ = write_frame(
                                 &mut server_stream,
@@ -206,25 +462,16 @@ impl FakeEaServer {
                         }
                         x if x == ProtocolCmd::SymInfo as u16 => {
                             let _sym = read_wire_str(&mut reader);
-                            let info = Mt5SymInfo {
-                                point: 0.00001,
-                                digits: 5,
-                                spread: 2.0,
-                                bid: 1.0850,
-                                ask: 1.0852,
-                                min_lot: 0.01,
-                                max_lot: 100.0,
-                                lot_step: 0.01,
-                                tick_value: 1.0,
-                                tick_size: 0.00001,
-                            };
+                            let info = fake_symbol_info();
+                            let mut p = Vec::new();
+                            push_symbol_payload(&mut p, &info, "EURUSD");
                             let _ = write_frame(
                                 &mut server_stream,
                                 PacketKind::Response,
                                 cmd_id,
                                 1,
                                 req_id,
-                                as_bytes(&info),
+                                &p,
                             )
                             .await;
                             false
@@ -235,30 +482,7 @@ impl FakeEaServer {
                             let from = reader.read_i64().unwrap_or(0);
                             let to = reader.read_i64().unwrap_or(0);
                             let cap = reader.read_i32().unwrap_or(1000).max(0) as usize;
-                            let step_secs: i64 = match tf_const {
-                                1 => 60,
-                                2 => 120,
-                                3 => 180,
-                                4 => 240,
-                                5 => 300,
-                                6 => 360,
-                                10 => 600,
-                                12 => 720,
-                                15 => 900,
-                                20 => 1200,
-                                30 => 1800,
-                                16385 => 3600,
-                                16386 => 7200,
-                                16387 => 10800,
-                                16388 => 14400,
-                                16390 => 21600,
-                                16392 => 28800,
-                                16396 => 43200,
-                                16408 => 86400,
-                                32769 => 604800,
-                                49153 => 2592000,
-                                _ => 60,
-                            };
+                            let step_secs = fake_tf_step_secs(tf_const);
                             let mut rates = Vec::new();
                             let mut t = if from % step_secs == 0 {
                                 from
@@ -267,17 +491,7 @@ impl FakeEaServer {
                             };
                             let mut idx = 0i64;
                             while t <= to && rates.len() < cap {
-                                let base = 1.0850 + (idx % 10) as f64 * 0.0001;
-                                rates.push(Mt5Rate {
-                                    time: t,
-                                    open: base,
-                                    high: base + 0.0010,
-                                    low: base - 0.0005,
-                                    close: base + 0.0005,
-                                    volume: 100 + idx,
-                                    spread: 12,
-                                    _rv: 500 + idx * 10,
-                                });
+                                rates.push(make_fake_rate(t, idx));
                                 t += step_secs;
                                 idx += 1;
                             }
@@ -293,6 +507,219 @@ impl FakeEaServer {
                             .await;
                             false
                         }
+                        x if x == ProtocolCmd::TicksFrom as u16 => {
+                            let _symbol = read_wire_str(&mut reader).unwrap_or_default();
+                            let date_from = reader.read_i64().unwrap_or(1_700_000_000);
+                            let count = reader.read_i32().unwrap_or(0).max(0) as usize;
+                            let flags = reader.read_u32().unwrap_or(3);
+                            let base_msc = if date_from > 0 {
+                                date_from * 1000
+                            } else {
+                                1_700_000_000_000
+                            };
+                            let tick_flags = if flags == 2 { 8 | 16 } else { 2 | 4 };
+                            let mut ticks = Vec::with_capacity(count);
+                            for idx in 0..count {
+                                let bid = 1.0950 + idx as f64 * 0.0001;
+                                ticks.push(Mt5Tick {
+                                    time: base_msc + idx as i64 * 1000,
+                                    bid,
+                                    ask: bid + 0.0002,
+                                    last: bid,
+                                    volume: 10 + idx as u64,
+                                    flags: tick_flags,
+                                    volume_real: (10 + idx as u64) as f64,
+                                });
+                            }
+                            let p = push_list_bytes(&ticks);
+                            let _ = write_frame(
+                                &mut server_stream,
+                                PacketKind::Response,
+                                cmd_id,
+                                ticks.len() as i32,
+                                req_id,
+                                &p,
+                            )
+                            .await;
+                            false
+                        }
+                        x if x == ProtocolCmd::TicksRange as u16 => {
+                            let _symbol = read_wire_str(&mut reader).unwrap_or_default();
+                            let date_from = reader.read_i64().unwrap_or(1_700_000_000);
+                            let date_to = reader.read_i64().unwrap_or(date_from);
+                            let flags = reader.read_u32().unwrap_or(3);
+                            if date_from < 0 || date_to < 0 || date_from > date_to {
+                                let _ = write_frame(
+                                    &mut server_stream,
+                                    PacketKind::Response,
+                                    cmd_id,
+                                    -1,
+                                    req_id,
+                                    &[],
+                                )
+                                .await;
+                            } else if date_to - date_from > 3_600 {
+                                let _ = write_frame(
+                                    &mut server_stream,
+                                    PacketKind::Response,
+                                    cmd_id,
+                                    -2,
+                                    req_id,
+                                    &[],
+                                )
+                                .await;
+                            } else {
+                                let tick_flags = if flags == 2 { 8 | 16 } else { 2 | 4 };
+                                let count = (date_to - date_from + 1) as usize;
+                                let mut ticks = Vec::with_capacity(count);
+                                for idx in 0..count {
+                                    let sec = date_from + idx as i64;
+                                    let bid = 1.0950 + (idx % 100) as f64 * 0.0001;
+                                    ticks.push(Mt5Tick {
+                                        time: sec * 1000,
+                                        bid,
+                                        ask: bid + 0.0002,
+                                        last: bid,
+                                        volume: 10 + idx as u64,
+                                        flags: tick_flags,
+                                        volume_real: (10 + idx as u64) as f64,
+                                    });
+                                }
+                                let p = push_list_bytes(&ticks);
+                                let _ = write_frame(
+                                    &mut server_stream,
+                                    PacketKind::Response,
+                                    cmd_id,
+                                    ticks.len() as i32,
+                                    req_id,
+                                    &p,
+                                )
+                                .await;
+                            }
+                            false
+                        }
+                        x if x == ProtocolCmd::RatesFrom as u16 => {
+                            let _symbol = read_wire_str(&mut reader).unwrap_or_default();
+                            let tf_const = reader.read_i32().unwrap_or(1);
+                            let date_from = reader.read_i64().unwrap_or(0);
+                            let count = reader.read_i32().unwrap_or(0).max(0) as usize;
+                            let step_secs = fake_tf_step_secs(tf_const);
+                            let end_t = date_from - date_from.rem_euclid(step_secs);
+                            let mut rates = Vec::with_capacity(count);
+                            for idx in 0..count {
+                                let offset = (count - 1 - idx) as i64;
+                                let t = end_t - offset * step_secs;
+                                rates.push(make_fake_rate(t, idx as i64));
+                            }
+                            let p = push_list_bytes(&rates);
+                            let _ = write_frame(
+                                &mut server_stream,
+                                PacketKind::Response,
+                                cmd_id,
+                                rates.len() as i32,
+                                req_id,
+                                &p,
+                            )
+                            .await;
+                            false
+                        }
+                        x if x == ProtocolCmd::TicksFrom as u16 => {
+                            let _symbol = read_wire_str(&mut reader).unwrap_or_default();
+                            let date_from = reader.read_i64().unwrap_or(1_700_000_000);
+                            let count = reader.read_i32().unwrap_or(0).max(0) as usize;
+                            let flags = reader.read_u32().unwrap_or(3);
+                            let base_msc = if date_from > 0 {
+                                date_from * 1000
+                            } else {
+                                1_700_000_000_000
+                            };
+                            let tick_flags = if flags == 2 { 8 | 16 } else { 2 | 4 };
+                            let mut ticks = Vec::with_capacity(count);
+                            for idx in 0..count {
+                                let bid = 1.0950 + idx as f64 * 0.0001;
+                                ticks.push(Mt5Tick {
+                                    time: base_msc + idx as i64 * 1000,
+                                    bid,
+                                    ask: bid + 0.0002,
+                                    last: bid,
+                                    volume: 10 + idx as u64,
+                                    flags: tick_flags,
+                                    volume_real: (10 + idx as u64) as f64,
+                                });
+                            }
+                            let p = push_list_bytes(&ticks);
+                            let _ = write_frame(
+                                &mut server_stream,
+                                PacketKind::Response,
+                                cmd_id,
+                                ticks.len() as i32,
+                                req_id,
+                                &p,
+                            )
+                            .await;
+                            false
+                        }
+                        x if x == ProtocolCmd::RatesFromPos as u16 => {
+                            let _symbol = read_wire_str(&mut reader).unwrap_or_default();
+                            let tf_const = reader.read_i32().unwrap_or(1);
+                            let start_pos = reader.read_i32().unwrap_or(0).max(0) as i64;
+                            let count = reader.read_i32().unwrap_or(0).max(0) as usize;
+                            let step_secs = fake_tf_step_secs(tf_const);
+                            let end_t = 1_700_000_000 - start_pos * step_secs;
+                            let mut rates = Vec::with_capacity(count);
+                            for idx in 0..count {
+                                let offset = (count - 1 - idx) as i64;
+                                let t = end_t - offset * step_secs;
+                                rates.push(make_fake_rate(t, idx as i64));
+                            }
+                            let p = push_list_bytes(&rates);
+                            let _ = write_frame(
+                                &mut server_stream,
+                                PacketKind::Response,
+                                cmd_id,
+                                rates.len() as i32,
+                                req_id,
+                                &p,
+                            )
+                            .await;
+                            false
+                        }
+                        x if x == ProtocolCmd::TicksFrom as u16 => {
+                            let _symbol = read_wire_str(&mut reader).unwrap_or_default();
+                            let date_from = reader.read_i64().unwrap_or(1_700_000_000);
+                            let count = reader.read_i32().unwrap_or(0).max(0) as usize;
+                            let flags = reader.read_u32().unwrap_or(3);
+                            let base_msc = if date_from > 0 {
+                                date_from * 1000
+                            } else {
+                                1_700_000_000_000
+                            };
+                            let tick_flags = if flags == 2 { 8 | 16 } else { 2 | 4 };
+                            let mut ticks = Vec::with_capacity(count);
+                            for idx in 0..count {
+                                let bid = 1.0950 + idx as f64 * 0.0001;
+                                ticks.push(Mt5Tick {
+                                    time: base_msc + idx as i64 * 1000,
+                                    bid,
+                                    ask: bid + 0.0002,
+                                    last: bid,
+                                    volume: 10 + idx as u64,
+                                    flags: tick_flags,
+                                    volume_real: (10 + idx as u64) as f64,
+                                });
+                            }
+                            let p = push_list_bytes(&ticks);
+                            let _ = write_frame(
+                                &mut server_stream,
+                                PacketKind::Response,
+                                cmd_id,
+                                ticks.len() as i32,
+                                req_id,
+                                &p,
+                            )
+                            .await;
+                            false
+                        }
                         x if x == ProtocolCmd::OrderSend as u16 => {
                             let sym = read_wire_str(&mut reader).unwrap_or_default();
                             let otype = reader.read_i32().unwrap_or(0);
@@ -302,15 +729,15 @@ impl FakeEaServer {
                             let tp = reader.read_f64().unwrap_or(0.0);
                             let comment = read_wire_str(&mut reader).unwrap_or_default();
                             let _dev = reader.read_u32().unwrap_or(10);
-                            let _exp = reader.read_i64().unwrap_or(0);
+                            let exp = reader.read_i64().unwrap_or(0);
                             let magic = reader.read_u64().unwrap_or(0);
 
                             if config.disconnect_on_order_send && !state.disconnected_once {
                                 state.disconnected_once = true;
                                 if config.execute_before_disconnect {
-                                    record_execution(
+                                    record_order(
                                         &mut state, &sym, otype, vol, price, sl, tp, &comment,
-                                        magic,
+                                        magic, exp,
                                     );
                                 }
                                 break;
@@ -338,9 +765,9 @@ impl FakeEaServer {
                                 {
                                     *cached
                                 } else {
-                                    let executed = record_execution(
+                                    let executed = record_order(
                                         &mut state, &sym, otype, vol, price, sl, tp, &comment,
-                                        magic,
+                                        magic, exp,
                                     );
                                     if let Some(k) = wire_key {
                                         state.ea_cache.insert(k, executed);
@@ -479,27 +906,125 @@ impl FakeEaServer {
                             let to = reader.read_i64().unwrap_or(i64::MAX);
                             let magic = reader.read_u64().unwrap_or(0);
                             let sym = read_wire_str(&mut reader).unwrap_or_default();
-                            let filtered: Vec<Mt5Deal> = state
-                                .deals
-                                .iter()
-                                .copied()
-                                .filter(|d| {
-                                    d.time >= from
-                                        && d.time <= to
-                                        && (magic == 0 || d.magic == magic)
-                                        && matches_cstr_filter(&d.symbol, &sym)
-                                })
-                                .collect();
-                            let payload = push_list_bytes(&filtered);
+                            let ticket = reader.read_u64().unwrap_or(0);
+                            let position = reader.read_u64().unwrap_or(0);
+                            let offset = reader.read_i32().unwrap_or(0);
+                            let max_items = reader.read_i32().unwrap_or(0);
+                            let (status, payload) = if from > to || offset < 0 {
+                                (-1, Vec::new())
+                            } else {
+                                let by_filter = ticket > 0 || position > 0;
+                                let filtered: Vec<Mt5Deal> = state
+                                    .deals
+                                    .iter()
+                                    .copied()
+                                    .filter(|d| {
+                                        let deal_time = d.time;
+                                        let deal_ticket = d.ticket;
+                                        let position_id = d.position_id;
+                                        (by_filter || (deal_time >= from && deal_time <= to))
+                                            && (magic == 0 || d.magic == magic)
+                                            && matches_cstr_filter(&d.symbol, &sym)
+                                            && (ticket == 0 || deal_ticket == ticket)
+                                            && (position == 0 || position_id == position)
+                                    })
+                                    .collect();
+                                let total = i32::try_from(filtered.len()).unwrap_or(i32::MAX);
+                                let limit = if max_items <= 0 {
+                                    1000usize
+                                } else {
+                                    max_items as usize
+                                };
+                                let start = (offset as usize).min(filtered.len());
+                                let end = start.saturating_add(limit).min(filtered.len());
+                                (total, push_list_bytes(&filtered[start..end]))
+                            };
                             let _ = write_frame(
                                 &mut server_stream,
                                 PacketKind::Response,
                                 cmd_id,
-                                1,
+                                status,
                                 req_id,
                                 &payload,
                             )
                             .await;
+                            false
+                        }
+                        x if x == ProtocolCmd::HistoryOrdersTotal as u16 => {
+                            let from = reader.read_i64().unwrap_or(i64::MIN);
+                            let to = reader.read_i64().unwrap_or(i64::MAX);
+                            let status = if from > to {
+                                -1
+                            } else {
+                                state
+                                    .history_orders
+                                    .iter()
+                                    .filter(|o| {
+                                        let time_setup = o.time_setup;
+                                        time_setup >= from && time_setup <= to
+                                    })
+                                    .count() as i32
+                            };
+                            let _ = write_frame(
+                                &mut server_stream,
+                                PacketKind::Response,
+                                cmd_id,
+                                status,
+                                req_id,
+                                &[],
+                            )
+                            .await;
+                            false
+                        }
+                        x if x == ProtocolCmd::HistoryOrdersGet as u16 => {
+                            let from = reader.read_i64().unwrap_or(i64::MIN);
+                            let to = reader.read_i64().unwrap_or(i64::MAX);
+                            let ticket = reader.read_u64().unwrap_or(0);
+                            let position = reader.read_u64().unwrap_or(0);
+                            let max_items = reader.read_i32().unwrap_or(0);
+                            if from > to {
+                                let _ = write_frame(
+                                    &mut server_stream,
+                                    PacketKind::Response,
+                                    cmd_id,
+                                    -1,
+                                    req_id,
+                                    &[],
+                                )
+                                .await;
+                            } else {
+                                let by_filter = ticket > 0 || position > 0;
+                                let filtered: Vec<Mt5Order> = state
+                                    .history_orders
+                                    .iter()
+                                    .copied()
+                                    .filter(|o| {
+                                        let time_setup = o.time_setup;
+                                        let order_ticket = o.ticket;
+                                        let position_id = o.position_id;
+                                        (by_filter || (time_setup >= from && time_setup <= to))
+                                            && (ticket == 0 || order_ticket == ticket)
+                                            && (position == 0 || position_id == position)
+                                    })
+                                    .collect();
+                                let total = filtered.len() as i32;
+                                let limit = if max_items <= 0 {
+                                    1000usize
+                                } else {
+                                    max_items as usize
+                                };
+                                let payload =
+                                    push_list_bytes(&filtered[..filtered.len().min(limit)]);
+                                let _ = write_frame(
+                                    &mut server_stream,
+                                    PacketKind::Response,
+                                    cmd_id,
+                                    total,
+                                    req_id,
+                                    &payload,
+                                )
+                                .await;
+                            }
                             false
                         }
                         x if x == ProtocolCmd::SymbolsTotal as u16 => {
@@ -515,16 +1040,13 @@ impl FakeEaServer {
                             false
                         }
                         x if x == ProtocolCmd::SymbolsGet as u16 => {
-                            let info = Mt5SymInfo {
-                                digits: 5,
-                                ..Default::default()
-                            };
+                            let info = fake_symbol_info();
                             let mut p = Vec::new();
                             for sym in ["EURUSD", "GBPUSD"] {
-                                let mut w = PayloadWriter::new();
-                                w.push_str(sym);
-                                p.extend_from_slice(&w.into_bytes());
-                                p.extend_from_slice(as_bytes(&info));
+                                let mut entry = Vec::new();
+                                push_symbol_payload(&mut entry, &info, sym);
+                                p.extend_from_slice(&(entry.len() as u32).to_le_bytes());
+                                p.extend_from_slice(&entry);
                             }
                             let _ = write_frame(
                                 &mut server_stream,
@@ -743,6 +1265,74 @@ impl FakeEaServer {
 }
 
 #[allow(clippy::too_many_arguments)]
+fn record_order(
+    state: &mut ServerState,
+    sym: &str,
+    otype: i32,
+    vol: f64,
+    price: f64,
+    sl: f64,
+    tp: f64,
+    comment: &str,
+    magic: u64,
+    expiration: i64,
+) -> Mt5TradeResult {
+    if (2..=5).contains(&otype) {
+        return record_pending_order(
+            state, sym, otype, vol, price, sl, tp, comment, magic, expiration,
+        );
+    }
+    record_execution(state, sym, otype, vol, price, sl, tp, comment, magic)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn record_pending_order(
+    state: &mut ServerState,
+    sym: &str,
+    otype: i32,
+    vol: f64,
+    price: f64,
+    sl: f64,
+    tp: f64,
+    comment: &str,
+    magic: u64,
+    expiration: i64,
+) -> Mt5TradeResult {
+    let order_ticket = state.next_ticket;
+    state.next_ticket += 1;
+    let time_setup = 1_700_000_200i64;
+    let mut ord = Mt5Order {
+        ticket: order_ticket,
+        time_setup,
+        time_setup_msc: time_setup * 1000,
+        time_expiration: expiration,
+        order_type: otype,
+        type_time: if expiration > 0 { 2 } else { 0 },
+        type_filling: 2,
+        state: 1,
+        magic,
+        reason: 3,
+        volume_initial: vol,
+        volume_current: vol,
+        price_open: if price > 0.0 { price } else { 1.0850 },
+        sl,
+        tp,
+        price_current: 1.0852,
+        ..Default::default()
+    };
+    write_fixed_cstr(&mut ord.symbol, sym);
+    write_fixed_cstr(&mut ord.comment, comment);
+    state.pending_orders.push(ord);
+    state.history_orders.push(ord);
+    Mt5TradeResult {
+        retcode: 10008,
+        order: order_ticket,
+        price,
+        ..Default::default()
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn record_execution(
     state: &mut ServerState,
     sym: &str,
@@ -780,16 +1370,42 @@ fn record_execution(
         order: order_ticket,
         position_id: order_ticket,
         time: 1_700_000_200,
+        time_msc: 1_700_000_200_000,
         deal_type: otype,
         entry: 0,
         volume: vol,
         price: exec_price,
         magic,
+        fee: 0.0,
+        reason: 0,
         ..Default::default()
     };
     write_fixed_cstr(&mut deal.symbol, sym);
     write_fixed_cstr(&mut deal.comment, comment);
     state.deals.push(deal);
+    let mut history_order = Mt5Order {
+        ticket: order_ticket,
+        time_setup: 1_700_000_200,
+        time_setup_msc: 1_700_000_200_000,
+        time_done: 1_700_000_200,
+        time_done_msc: 1_700_000_200_000,
+        order_type: otype,
+        type_filling: 2,
+        state: 3,
+        magic,
+        position_id: order_ticket,
+        reason: 3,
+        volume_initial: vol,
+        volume_current: 0.0,
+        price_open: exec_price,
+        sl,
+        tp,
+        price_current: exec_price,
+        ..Default::default()
+    };
+    write_fixed_cstr(&mut history_order.symbol, sym);
+    write_fixed_cstr(&mut history_order.comment, comment);
+    state.history_orders.push(history_order);
 
     Mt5TradeResult {
         retcode: 10009,
@@ -827,21 +1443,361 @@ mod tests {
     }
 
     #[test]
+    fn fake_ea_server_copy_rates_from_returns_count_bars() {
+        let client = FakeEaServer::connect(FakeEaConfig::default()).unwrap();
+        let date_from = 1_700_000_280;
+        let rates = client
+            .copy_rates_from("EURUSD", crate::Timeframe::M1, date_from, 5)
+            .unwrap();
+        assert_eq!(rates.len(), 5);
+        assert_eq!(rates[0].time, date_from - 4 * 60);
+        assert_eq!(rates[4].time, date_from);
+        assert_eq!(rates[0].spread, 12);
+        assert_eq!(rates[0].real_volume, 500);
+        assert!(client
+            .copy_rates_from("EURUSD", crate::Timeframe::M1, date_from, 0)
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn fake_ea_server_copy_rates_from_pos_returns_count_bars() {
+        let client = FakeEaServer::connect(FakeEaConfig::default()).unwrap();
+        let rates = client
+            .copy_rates_from_pos("EURUSD", crate::Timeframe::M1, 2, 5)
+            .unwrap();
+        assert_eq!(rates.len(), 5);
+        assert_eq!(rates[4].time, 1_700_000_000 - 2 * 60);
+        assert_eq!(rates[0].time, 1_700_000_000 - 6 * 60);
+        assert_eq!(rates[0].spread, 12);
+        assert_eq!(rates[0].real_volume, 500);
+        assert!(client
+            .copy_rates_from_pos("EURUSD", crate::Timeframe::M1, 0, 0)
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn fake_ea_server_copy_ticks_from_returns_count_ticks() {
+        let client = FakeEaServer::connect(FakeEaConfig::default()).unwrap();
+        let date_from = 1_700_000_100;
+        let ticks = client
+            .copy_ticks_from("EURUSD", date_from, 5, crate::CopyTicksFlags::All)
+            .unwrap();
+        assert_eq!(ticks.len(), 5);
+        assert_eq!(ticks[0].symbol, "EURUSD");
+        assert_eq!(ticks[0].time, date_from);
+        assert_eq!(ticks[0].time_msc, date_from * 1000);
+        assert_eq!(ticks[4].time, date_from + 4);
+        assert_eq!(ticks[4].time_msc, (date_from + 4) * 1000);
+        assert_eq!(ticks[0].flags, 2 | 4);
+        let trade_ticks = client
+            .copy_ticks_from("EURUSD", date_from, 2, crate::CopyTicksFlags::Trade)
+            .unwrap();
+        assert_eq!(trade_ticks.len(), 2);
+        assert_eq!(trade_ticks[0].flags, 8 | 16);
+        assert!(client
+            .copy_ticks_from("EURUSD", date_from, 0, crate::CopyTicksFlags::All)
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn fake_ea_server_copy_ticks_range_returns_ticks_and_chunks() {
+        let client = FakeEaServer::connect(FakeEaConfig::default()).unwrap();
+        let date_from = 1_700_000_100;
+        let date_to = date_from + 4;
+        let ticks = client
+            .copy_ticks_range("EURUSD", date_from, date_to, crate::CopyTicksFlags::All)
+            .unwrap();
+        assert_eq!(ticks.len(), 5);
+        assert_eq!(ticks[0].symbol, "EURUSD");
+        assert_eq!(ticks[0].time, date_from);
+        assert_eq!(ticks[0].time_msc, date_from * 1000);
+        assert_eq!(ticks[4].time, date_to);
+        assert_eq!(ticks[4].time_msc, date_to * 1000);
+        assert_eq!(ticks[0].flags, 2 | 4);
+
+        let trade_ticks = client
+            .copy_ticks_range(
+                "EURUSD",
+                date_from,
+                date_from + 1,
+                crate::CopyTicksFlags::Trade,
+            )
+            .unwrap();
+        assert_eq!(trade_ticks.len(), 2);
+        assert_eq!(trade_ticks[0].flags, 8 | 16);
+
+        // Trigger adaptive bisection (> 3600s) and verify boundary dedup.
+        let chunked_end = date_from + 4_000;
+        let chunked = client
+            .copy_ticks_range("EURUSD", date_from, chunked_end, crate::CopyTicksFlags::All)
+            .unwrap();
+        assert_eq!(chunked.len(), 4_001);
+        assert_eq!(chunked.first().unwrap().time, date_from);
+        assert_eq!(chunked.last().unwrap().time, chunked_end);
+        assert!(chunked.windows(2).all(|w| w[0].time_msc < w[1].time_msc));
+
+        assert!(matches!(
+            client.copy_ticks_range("EURUSD", date_to, date_from, crate::CopyTicksFlags::All),
+            Err(crate::Mt5Error::InvalidTimeRange { .. })
+        ));
+    }
+
+    #[test]
+    fn fake_ea_server_history_orders_total_filters_range() {
+        let client = FakeEaServer::connect(FakeEaConfig::default()).unwrap();
+        assert_eq!(client.history_orders_total(0, 2_000_000_000).unwrap(), 0);
+
+        let res = client
+            .order_send(&OrderRequest::buy("EURUSD", 0.1).stop_loss(1.0800).magic(42))
+            .unwrap();
+        assert_eq!(res.retcode, 10009);
+        let pending = client
+            .order_send(
+                &OrderRequest::pending("EURUSD", crate::OrderType::BuyLimit, 0.1, 1.0800)
+                    .stop_loss(1.0700)
+                    .magic(42),
+            )
+            .unwrap();
+        assert_eq!(pending.retcode, 10008);
+        assert_eq!(client.history_orders_total(0, 2_000_000_000).unwrap(), 2);
+        assert_eq!(
+            client
+                .history_orders_total(1_700_000_200, 1_700_000_200)
+                .unwrap(),
+            2
+        );
+        assert_eq!(
+            client
+                .history_orders_total(1_700_000_201, 2_000_000_000)
+                .unwrap(),
+            0
+        );
+        assert!(matches!(
+            client.history_orders_total(2_000_000_000, 1_700_000_000),
+            Err(crate::Mt5Error::InvalidTimeRange { .. })
+        ));
+    }
+
+    #[test]
+    fn fake_ea_server_history_orders_get_returns_full_records_and_filters() {
+        let client = FakeEaServer::connect(FakeEaConfig::default()).unwrap();
+        assert!(client.history_orders(0, 2_000_000_000).unwrap().is_empty());
+
+        let filled = client
+            .order_send(&OrderRequest::buy("EURUSD", 0.1).stop_loss(1.0800).magic(42))
+            .unwrap();
+        let pending = client
+            .order_send(
+                &OrderRequest::pending("GBPUSD", crate::OrderType::BuyLimit, 0.2, 1.2500)
+                    .stop_loss(1.0700)
+                    .take_profit(1.2600)
+                    .magic(43),
+            )
+            .unwrap();
+        assert_eq!(filled.retcode, 10009);
+        assert_eq!(pending.retcode, 10008);
+
+        let orders = client.history_orders(0, 2_000_000_000).unwrap();
+        assert_eq!(orders.len(), 2);
+        let filled_history = orders
+            .iter()
+            .find(|o| o.ticket == filled.order)
+            .expect("filled order in history");
+        assert_eq!(filled_history.state, 3);
+        assert_eq!(filled_history.magic, 42);
+        assert_eq!(filled_history.position_id, filled.order);
+        assert_eq!(filled_history.time_setup, 1_700_000_200);
+        assert_eq!(filled_history.time_setup_msc, 1_700_000_200_000);
+        assert_eq!(filled_history.time_done, 1_700_000_200);
+        assert_eq!(filled_history.time_done_msc, 1_700_000_200_000);
+        assert_eq!(filled_history.volume_initial, 0.1);
+        assert_eq!(filled_history.volume_current, 0.0);
+        assert_eq!(filled_history.price_open, 1.0852);
+        assert_eq!(filled_history.symbol, "EURUSD");
+
+        let pending_history = orders
+            .iter()
+            .find(|o| o.ticket == pending.order)
+            .expect("pending order in history");
+        assert_eq!(pending_history.state, 1);
+        assert_eq!(pending_history.magic, 43);
+        assert_eq!(pending_history.order_type, crate::OrderType::BuyLimit);
+        assert_eq!(pending_history.take_profit, 1.2600);
+        assert_eq!(pending_history.symbol, "GBPUSD");
+
+        assert_eq!(
+            client
+                .history_orders_filtered(0, 0, Some(filled.order), None)
+                .unwrap()
+                .len(),
+            1
+        );
+        let by_position = client
+            .history_orders_filtered(0, 0, None, Some(filled.order))
+            .unwrap();
+        assert_eq!(by_position.len(), 1);
+        assert_eq!(by_position[0].ticket, filled.order);
+        assert_eq!(
+            client
+                .history_orders_filtered(1_700_000_201, 2_000_000_000, None, None)
+                .unwrap()
+                .len(),
+            0
+        );
+        assert!(matches!(
+            client.history_orders(2_000_000_000, 1_700_000_000),
+            Err(crate::Mt5Error::InvalidTimeRange { .. })
+        ));
+    }
+
+    #[test]
+    fn fake_ea_server_deals_get_filters_and_ignores_range_for_identity_filters() {
+        let client = FakeEaServer::connect(FakeEaConfig::default()).unwrap();
+        assert!(client.deals(0, 2_000_000_000).unwrap().is_empty());
+
+        let first = client
+            .order_send(
+                &OrderRequest::buy("EURUSD", 0.1)
+                    .stop_loss(1.0800)
+                    .magic(101),
+            )
+            .unwrap();
+        let second = client
+            .order_send(
+                &OrderRequest::buy("GBPUSD", 0.2)
+                    .stop_loss(1.2500)
+                    .magic(202),
+            )
+            .unwrap();
+        assert_eq!(first.retcode, 10009);
+        assert_eq!(second.retcode, 10009);
+
+        let all = client.deals(0, 2_000_000_000).unwrap();
+        assert_eq!(all.len(), 2);
+        assert_eq!(
+            client
+                .deals_filtered(0, 2_000_000_000, Some(202), None)
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            client
+                .deals_filtered(0, 2_000_000_000, None, Some("EURUSD"))
+                .unwrap()
+                .len(),
+            1
+        );
+        assert!(client
+            .deals_filtered(0, 1_700_000_199, None, None)
+            .unwrap()
+            .is_empty());
+
+        let by_ticket = client
+            .history_deals_filtered(0, 0, None, None, Some(first.deal), None)
+            .unwrap();
+        assert_eq!(by_ticket.len(), 1);
+        assert_eq!(by_ticket[0].ticket, first.deal);
+        assert_eq!(by_ticket[0].symbol, "EURUSD");
+        assert_eq!(by_ticket[0].magic, 101);
+
+        let by_position = client
+            .history_deals_filtered(0, 0, None, None, None, Some(second.order))
+            .unwrap();
+        assert_eq!(by_position.len(), 1);
+        assert_eq!(by_position[0].ticket, second.deal);
+        assert_eq!(by_position[0].position_id, second.order);
+        assert_eq!(by_position[0].symbol, "GBPUSD");
+
+        assert!(client
+            .history_deals_filtered(0, 0, None, None, Some(first.order), None)
+            .unwrap()
+            .is_empty());
+        assert_eq!(
+            client
+                .history_deals_filtered(0, 0, Some(101), Some("EURUSD"), None, Some(first.order))
+                .unwrap()
+                .len(),
+            1
+        );
+        assert!(matches!(
+            client.history_deals_filtered(2_000_000_000, 0, None, None, None, None),
+            Err(crate::Mt5Error::InvalidTimeRange { .. })
+        ));
+    }
+
+    #[test]
+    fn fake_ea_server_deals_get_pages_histories_above_capacity() {
+        let client = FakeEaServer::connect_seeded(FakeEaConfig::default(), |state| {
+            for i in 1..=4100u64 {
+                let mut deal = Mt5Deal {
+                    ticket: i,
+                    order: i + 10_000,
+                    position_id: i + 20_000,
+                    time: 1_700_000_000 + i as i64,
+                    time_msc: (1_700_000_000 + i as i64) * 1000,
+                    deal_type: if i % 2 == 0 { 1 } else { 0 },
+                    entry: 0,
+                    magic: if i % 2 == 0 { 777 } else { 888 },
+                    volume: 0.1,
+                    price: 1.0850,
+                    fee: 0.0,
+                    reason: 0,
+                    ..Default::default()
+                };
+                write_fixed_cstr(
+                    &mut deal.symbol,
+                    if i % 2 == 0 { "EURUSD" } else { "GBPUSD" },
+                );
+                state.deals.push(deal);
+            }
+        })
+        .unwrap();
+
+        let all = client.deals(0, 2_000_000_000).unwrap();
+        assert_eq!(all.len(), 4100);
+        assert_eq!(all.first().unwrap().ticket, 1);
+        assert_eq!(all[4095].ticket, 4096);
+        assert_eq!(all[4096].ticket, 4097);
+        assert_eq!(all.last().unwrap().ticket, 4100);
+
+        let filtered = client
+            .deals_filtered(0, 2_000_000_000, Some(777), Some("EURUSD"))
+            .unwrap();
+        assert_eq!(filtered.len(), 2050);
+        assert!(filtered
+            .iter()
+            .all(|d| d.ticket % 2 == 0 && d.symbol == "EURUSD"));
+        assert_eq!(filtered.last().unwrap().ticket, 4100);
+
+        let by_ticket = client
+            .history_deals_filtered(0, 0, None, None, Some(4100), None)
+            .unwrap();
+        assert_eq!(by_ticket.len(), 1);
+        assert_eq!(by_ticket[0].ticket, 4100);
+        let by_position = client
+            .history_deals_filtered(0, 0, None, None, None, Some(20_001))
+            .unwrap();
+        assert_eq!(by_position.len(), 1);
+        assert_eq!(by_position[0].ticket, 1);
+    }
+
+    #[test]
     fn fake_ea_server_symbols_and_filtered_list() {
         let client = FakeEaServer::connect(FakeEaConfig::default()).unwrap();
         let symbols = client.symbols().unwrap();
         assert_eq!(
-            symbols
-                .iter()
-                .map(|s| s.symbol.as_str())
-                .collect::<Vec<_>>(),
+            symbols.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(),
             vec!["EURUSD", "GBPUSD"]
         );
         let filtered = client
-            .symbols_filtered(|s| s.symbol.starts_with("EUR"))
+            .symbols_filtered(|s| s.name.starts_with("EUR"))
             .unwrap();
         assert_eq!(filtered.len(), 1);
-        assert_eq!(filtered[0].symbol, "EURUSD");
+        assert_eq!(filtered[0].name, "EURUSD");
     }
 
     #[test]
@@ -850,6 +1806,31 @@ mod tests {
         let acct = client.account_info().unwrap();
         assert_eq!(acct.balance, 10_000.0);
         assert_eq!(acct.currency, "USD");
+        assert_eq!(acct.login, 101);
+        assert_eq!(acct.name, "Fake Account");
+        assert_eq!(acct.server, "Demo-Server");
+        assert_eq!(acct.company, "Fake Broker");
+        assert_eq!(acct.profit, 0.0);
+        assert_eq!(acct.margin_free, 10_000.0);
+        assert!(acct.trade_allowed);
+        assert!(acct.fifo_close);
+
+        let term = client.terminal_info().unwrap();
+        assert!(term.community_account);
+        assert!(term.community_connection);
+        assert!(term.connected);
+        assert!(!term.dlls_allowed);
+        assert!(term.trade_allowed);
+        assert!(!term.tradeapi_disabled);
+        assert_eq!(term.build, 4620);
+        assert_eq!(term.maxbars, 100_000);
+        assert_eq!(term.codepage, 1252);
+        assert_eq!(term.ping_last, 15_250);
+        assert_eq!(term.community_balance, 42.5);
+        assert_eq!(term.retransmission, 0.25);
+        assert_eq!(term.company, "Fake Broker");
+        assert_eq!(term.name, "MetaTrader 5 Fake Terminal");
+        assert_eq!(term.language, "English");
 
         let ping = client.ping().unwrap();
         assert_eq!(ping.protocol, PROTOCOL_VERSION);

@@ -83,12 +83,21 @@ fn test_live_account_info() {
     let (client, _guard) = require_client_or_skip!("test_live_account_info");
 
     let acct = client.account_info().expect("account_info failed");
+    assert!(acct.login > 0, "Login should be positive");
+    assert!(acct.leverage > 0.0, "Leverage should be positive");
+    assert!(
+        acct.currency_digits > 0,
+        "Currency digits should be positive"
+    );
     assert!(acct.balance > 0.0, "Balance should be positive");
     assert!(acct.equity > 0.0, "Equity should be positive");
     assert!(
-        acct.free_margin >= 0.0,
+        acct.margin_free >= 0.0,
         "Free margin should be non-negative"
     );
+    assert!(!acct.currency.is_empty(), "Currency should be non-empty");
+    assert!(!acct.server.is_empty(), "Server should be non-empty");
+    assert!(!acct.company.is_empty(), "Company should be non-empty");
 }
 
 #[test]
@@ -96,18 +105,58 @@ fn test_live_symbol_info() {
     let (client, _guard) = require_client_or_skip!("test_live_symbol_info");
 
     let info = client.symbol_info("EURUSD").expect("symbol_info failed");
-    assert_eq!(info.symbol, "EURUSD");
+    assert_eq!(info.name, "EURUSD");
     assert!(info.digits >= 3);
     assert!(info.point > 0.0);
-    assert!(info.tick_size > 0.0);
-    assert!(info.min_lot > 0.0);
-    assert!(info.max_lot >= info.min_lot);
+    assert!(info.trade_tick_size > 0.0);
+    assert!(info.trade_contract_size > 0.0);
+    assert!(info.volume_min > 0.0);
+    assert!(info.volume_max >= info.volume_min);
+    assert!(info.bid > 0.0);
+    assert!(info.ask >= info.bid);
+    assert!(!info.currency_base.is_empty());
+    assert!(!info.currency_profit.is_empty());
+    assert!(!info.currency_margin.is_empty());
+    assert!(!info.description.is_empty());
+    assert!(!info.path.is_empty());
 
     // Verify lot and price helper behavior on live symbol data
     let rounded_lot = info.round_lot(0.12345);
     assert!(info.is_valid_lot(rounded_lot));
     let rounded_price = info.round_price(1.0854321);
     assert!((rounded_price - 1.08543).abs() < 1e-4);
+}
+
+#[test]
+fn test_live_terminal_info() {
+    let (client, _guard) = require_client_or_skip!("test_live_terminal_info");
+
+    let term = client.terminal_info().expect("terminal_info failed");
+    assert!(term.connected, "Terminal should be connected");
+    assert!(term.dlls_allowed, "DLLs must be allowed for bridge EA");
+    assert!(term.build > 0, "Terminal build should be positive");
+    assert!(term.maxbars > 0, "Terminal maxbars should be positive");
+    assert!(!term.company.is_empty(), "Company should be non-empty");
+    assert!(!term.name.is_empty(), "Name should be non-empty");
+    assert!(!term.path.is_empty(), "Path should be non-empty");
+    assert!(!term.data_path.is_empty(), "Data path should be non-empty");
+    assert!(
+        !term.commondata_path.is_empty(),
+        "Common data path should be non-empty"
+    );
+}
+
+#[test]
+fn test_live_version() {
+    let (client, _guard) = require_client_or_skip!("test_live_version");
+
+    let ver = client.version().expect("version failed");
+    assert!(ver.build > 0, "Terminal build should be positive");
+    assert!(ver.mql_build > 0, "MQL5 build should be positive");
+    assert!(
+        !ver.release_date.is_empty(),
+        "Release date should be non-empty"
+    );
 }
 
 #[test]
@@ -132,6 +181,53 @@ fn test_live_copy_rates_and_bars() {
 }
 
 #[test]
+fn test_live_copy_rates_from() {
+    let (client, _guard) = require_client_or_skip!("test_live_copy_rates_from");
+
+    let now = Utc::now().timestamp();
+    let rates = client
+        .copy_rates_from("EURUSD", Timeframe::M15, now, 10)
+        .expect("copy_rates_from failed");
+    assert_eq!(rates.len(), 10, "Should fetch exact requested count");
+    for w in rates.windows(2) {
+        assert!(
+            w[0].time < w[1].time,
+            "Rates should be chronologically ordered"
+        );
+    }
+    for bar in &rates {
+        assert!(bar.high >= bar.low);
+        assert!(bar.open > 0.0 && bar.close > 0.0);
+    }
+}
+
+#[test]
+fn test_live_copy_rates_from_pos() {
+    let (client, _guard) = require_client_or_skip!("test_live_copy_rates_from_pos");
+
+    let latest = client
+        .copy_rates_from_pos("EURUSD", Timeframe::M15, 0, 5)
+        .expect("copy_rates_from_pos(0, 5) failed");
+    assert_eq!(latest.len(), 5, "Should fetch exact requested count");
+    for w in latest.windows(2) {
+        assert!(
+            w[0].time < w[1].time,
+            "Rates should be chronologically ordered"
+        );
+    }
+    for bar in &latest {
+        assert!(bar.high >= bar.low);
+        assert!(bar.open > 0.0 && bar.close > 0.0);
+    }
+
+    let shifted = client
+        .copy_rates_from_pos("EURUSD", Timeframe::M15, 1, 4)
+        .expect("copy_rates_from_pos(1, 4) failed");
+    assert_eq!(shifted.len(), 4);
+    assert_eq!(shifted[3].time, latest[3].time);
+}
+
+#[test]
 fn test_live_symbol_tick() {
     let (client, _guard) = require_client_or_skip!("test_live_symbol_tick");
 
@@ -140,6 +236,58 @@ fn test_live_symbol_tick() {
     assert!(tick.ask > 0.0);
     assert!(tick.ask >= tick.bid);
     assert!(tick.time_msc > 0);
+}
+
+#[test]
+fn test_live_copy_ticks_from() {
+    let (client, _guard) = require_client_or_skip!("test_live_copy_ticks_from");
+
+    let latest = client.symbol_tick("EURUSD").expect("symbol_tick failed");
+    let from = (latest.time - 3600).max(0);
+    let ticks = client
+        .copy_ticks_from("EURUSD", from, 10, mt5_bridge::CopyTicksFlags::All)
+        .expect("copy_ticks_from failed");
+    assert!(
+        !ticks.is_empty() && ticks.len() <= 10,
+        "Expected 1..=10 ticks, got {}",
+        ticks.len()
+    );
+    for w in ticks.windows(2) {
+        assert!(
+            w[0].time_msc <= w[1].time_msc,
+            "Ticks should be chronologically ordered"
+        );
+    }
+    for t in &ticks {
+        assert!(t.time_msc > 0);
+        assert!(t.bid > 0.0 || t.ask > 0.0 || t.last > 0.0);
+    }
+}
+
+#[test]
+fn test_live_copy_ticks_range() {
+    let (client, _guard) = require_client_or_skip!("test_live_copy_ticks_range");
+
+    let latest = client.symbol_tick("EURUSD").expect("symbol_tick failed");
+    let to = latest.time;
+    let from = (to - 300).max(0);
+    let ticks = client
+        .copy_ticks_range("EURUSD", from, to, mt5_bridge::CopyTicksFlags::All)
+        .expect("copy_ticks_range failed");
+    assert!(
+        !ticks.is_empty(),
+        "Expected ticks in recent 5-minute window"
+    );
+    for w in ticks.windows(2) {
+        assert!(
+            w[0].time_msc <= w[1].time_msc,
+            "Ticks should be chronologically ordered"
+        );
+    }
+    for t in &ticks {
+        assert!(t.time >= from && t.time <= to + 1);
+        assert!(t.bid > 0.0 || t.ask > 0.0 || t.last > 0.0);
+    }
 }
 
 struct OrderGuard<'a> {
@@ -184,7 +332,7 @@ fn test_live_pending_order_lifecycle() {
     let limit_price = info.round_price(tick.bid - (200.0 * info.point));
     let initial_sl = info.round_price(limit_price - (100.0 * info.point));
     let initial_tp = info.round_price(limit_price + (100.0 * info.point));
-    let req = OrderRequest::pending("EURUSD", OrderType::BuyLimit, info.min_lot, limit_price)
+    let req = OrderRequest::pending("EURUSD", OrderType::BuyLimit, info.volume_min, limit_price)
         .stop_loss(initial_sl)
         .take_profit(initial_tp)
         .comment("live_test_suite")
@@ -228,6 +376,89 @@ fn test_live_pending_order_lifecycle() {
 }
 
 #[test]
+fn test_live_working_order_official_fields() {
+    if !is_demo_confirmed() {
+        eprintln!(
+            "SKIPPING test_live_working_order_official_fields: Demo account guard is active. \
+             Set MT5_DEMO_ACCOUNT=1 to confirm you are using a demo account before running order tests."
+        );
+        return;
+    }
+
+    let (client, _guard) = require_client_or_skip!("test_live_working_order_official_fields");
+
+    let tick = client.symbol_tick("EURUSD").expect("tick failed");
+    let info = client.symbol_info("EURUSD").expect("info failed");
+
+    let limit_price = info.round_price(tick.bid - (200.0 * info.point));
+    let sl = info.round_price(limit_price - (100.0 * info.point));
+    let tp = info.round_price(limit_price + (100.0 * info.point));
+    let expiration = Utc::now().timestamp() + 7 * 24 * 3600;
+    let req = OrderRequest::pending("EURUSD", OrderType::BuyLimit, info.volume_min, limit_price)
+        .stop_loss(sl)
+        .take_profit(tp)
+        .comment("live_order_fields")
+        .expiration(expiration)
+        .deviation(10);
+
+    let trade_res = match client.order_send(&req) {
+        Ok(r) => r,
+        Err(Mt5Error::OrderSendFailed { retcode: 10018, .. }) => {
+            println!(
+                "Market is closed (weekend) for EURUSD; live order field check skipped gracefully"
+            );
+            return;
+        }
+        Err(e) => panic!("order_send failed: {:?}", e),
+    };
+    assert!(trade_res.is_success());
+    assert!(trade_res.is_placed());
+    let ticket = trade_res.order;
+    assert!(ticket > 0);
+
+    let _order_guard = OrderGuard {
+        client: &client,
+        ticket,
+    };
+
+    let order = client
+        .pending_orders()
+        .expect("client.pending_orders failed")
+        .into_iter()
+        .find(|o| o.ticket == ticket)
+        .expect("placed pending order not returned by pending_orders");
+    println!("Live working order: {order:?}");
+
+    assert_eq!(order.ticket, ticket);
+    assert_eq!(order.order_type, OrderType::BuyLimit);
+    assert_eq!(order.symbol, "EURUSD");
+    assert_eq!(order.comment, "live_order_fields");
+    assert!(order.magic > 0);
+    assert_eq!(order.volume_initial, info.volume_min);
+    assert_eq!(order.volume_current, info.volume_min);
+    assert!((order.price_open - limit_price).abs() < info.point * 5.0);
+    assert!((order.stop_loss - sl).abs() < info.point * 5.0);
+    assert!((order.take_profit - tp).abs() < info.point * 5.0);
+    assert!(order.price_current > 0.0);
+    assert_eq!(order.price_stoplimit, 0.0);
+    assert_eq!(order.time_done, 0);
+    assert_eq!(order.time_done_msc, 0);
+    let now = Utc::now().timestamp();
+    assert!((order.time_setup - now).abs() <= 30);
+    assert!(order.time_setup_msc > 0);
+    assert_eq!(order.time_setup_msc / 1000, order.time_setup);
+    assert!(order.time_expiration > now);
+    assert!(order.time_expiration <= expiration + 86_400);
+    assert_eq!(order.type_time, 2);
+    assert!(order.type_filling >= 0);
+    assert_eq!(order.state, 1);
+    assert_eq!(order.reason, 3);
+    assert_eq!(order.position_id, 0);
+    assert_eq!(order.position_by_id, 0);
+    assert_eq!(order.external_id, "");
+}
+
+#[test]
 fn test_live_chunked_history() {
     let (client, _guard) = require_client_or_skip!("test_live_chunked_history");
 
@@ -255,7 +486,7 @@ fn test_live_market_order_lifecycle() {
     let (client, _guard) = require_client_or_skip!("test_live_market_order_lifecycle");
 
     let info = client.symbol_info("EURUSD").expect("info failed");
-    let req = OrderRequest::buy("EURUSD", info.min_lot).comment("live_market_test");
+    let req = OrderRequest::buy("EURUSD", info.volume_min).comment("live_market_test");
 
     let trade_res = match client.order_send(&req) {
         Ok(r) => r,
@@ -341,8 +572,142 @@ fn test_live_deal_history() {
     println!("Live deals retrieved from history: {}", deals.len());
     for deal in &deals {
         assert!(deal.ticket > 0);
-        assert!(!deal.symbol.is_empty());
     }
+    // At least one trade-type deal should carry a symbol; non-trade deals
+    // (balance, credit, charge, ...) may legitimately have an empty symbol.
+    assert!(
+        deals.iter().any(|d| !d.symbol.is_empty()),
+        "expected at least one deal with a symbol"
+    );
+}
+
+#[test]
+fn test_live_deal_history_filters() {
+    let (client, _guard) = require_client_or_skip!("test_live_deal_history_filters");
+
+    let now = Utc::now().timestamp();
+    let from = now - (30 * 86400);
+    let deals = client
+        .deals(from, now)
+        .expect("client.deals failed for filter test");
+    let future = now + 86400;
+    assert!(client
+        .deals(future, future + 3600)
+        .expect("future deals failed")
+        .is_empty());
+    assert!(matches!(
+        client.history_deals_filtered(now, from, None, None, None, None),
+        Err(Mt5Error::InvalidTimeRange { .. })
+    ));
+
+    if let Some(first) = deals.first() {
+        let by_ticket = client
+            .history_deals_filtered(0, 0, None, None, Some(first.ticket), None)
+            .expect("deal ticket lookup failed");
+        assert_eq!(by_ticket.len(), 1);
+        assert_eq!(by_ticket[0].ticket, first.ticket);
+        if first.position_id > 0 {
+            let by_position = client
+                .history_deals_filtered(0, 0, None, None, None, Some(first.position_id))
+                .expect("deal position lookup failed");
+            assert!(by_position.iter().any(|d| d.ticket == first.ticket));
+        }
+        if first.magic > 0 {
+            let by_magic = client
+                .deals_filtered(from, now, Some(first.magic), None)
+                .expect("deal magic filter failed");
+            assert!(by_magic.iter().all(|d| d.magic == first.magic));
+            assert!(by_magic.iter().any(|d| d.ticket == first.ticket));
+        }
+        if !first.symbol.is_empty() {
+            let by_symbol = client
+                .deals_filtered(from, now, None, Some(&first.symbol))
+                .expect("deal symbol filter failed");
+            assert!(by_symbol.iter().all(|d| d.symbol == first.symbol));
+            assert!(by_symbol.iter().any(|d| d.ticket == first.ticket));
+        }
+    }
+}
+
+#[test]
+fn test_live_history_orders_total() {
+    let (client, _guard) = require_client_or_skip!("test_live_history_orders_total");
+
+    let now = Utc::now().timestamp();
+    let from = now - (30 * 86400);
+    let total = client
+        .history_orders_total(from, now)
+        .expect("client.history_orders_total failed");
+    let deals = client.deals(from, now).expect("client.deals failed");
+    println!(
+        "Live history orders total: {}, deals: {}",
+        total,
+        deals.len()
+    );
+    if !deals.is_empty() {
+        assert!(
+            total > 0,
+            "History with deals should also contain at least one historical order"
+        );
+    }
+    let future = now + (86400);
+    assert_eq!(
+        client
+            .history_orders_total(future, future + 3600)
+            .expect("future history orders total failed"),
+        0
+    );
+    assert!(matches!(
+        client.history_orders_total(now, from),
+        Err(Mt5Error::InvalidTimeRange { .. })
+    ));
+}
+
+#[test]
+fn test_live_history_orders_get() {
+    let (client, _guard) = require_client_or_skip!("test_live_history_orders_get");
+
+    let now = Utc::now().timestamp();
+    let from = now - (30 * 86400);
+    let orders = client
+        .history_orders(from, now)
+        .expect("client.history_orders failed");
+    let total = client
+        .history_orders_total(from, now)
+        .expect("client.history_orders_total failed");
+    println!(
+        "Live history orders retrieved: {} (total {})",
+        orders.len(),
+        total
+    );
+    assert_eq!(orders.len() as u32, total);
+    for order in &orders {
+        assert!(order.ticket > 0);
+        assert!(!order.symbol.is_empty());
+        assert!(order.state >= 0);
+    }
+    if let Some(first) = orders.first() {
+        let by_ticket = client
+            .history_orders_filtered(0, 0, Some(first.ticket), None)
+            .expect("history order ticket lookup failed");
+        assert_eq!(by_ticket.len(), 1);
+        assert_eq!(by_ticket[0].ticket, first.ticket);
+        if first.position_id > 0 {
+            let by_position = client
+                .history_orders_filtered(0, 0, None, Some(first.position_id))
+                .expect("history order position lookup failed");
+            assert!(by_position.iter().any(|o| o.ticket == first.ticket));
+        }
+    }
+    let future = now + 86400;
+    assert!(client
+        .history_orders(future, future + 3600)
+        .expect("future history orders failed")
+        .is_empty());
+    assert!(matches!(
+        client.history_orders(now, from),
+        Err(Mt5Error::InvalidTimeRange { .. })
+    ));
 }
 
 #[test]

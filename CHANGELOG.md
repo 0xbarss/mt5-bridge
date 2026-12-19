@@ -7,6 +7,53 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+### Changed
+
+### Fixed
+
+## [0.8.0] - 2026-12-19
+
+### Added
+
+- **Wide symbol info (protocol v9):** `symbol_info()`, `symbols_page()`, `SymbolInfo`, and `PySymbolInfo` now expose all 96 official MetaTrader 5 `symbol_info()` fields (trading modes, stops/freeze levels, volume limits, swaps, margins, sessions, quotes, descriptive strings, and more). `CMD_SYM_INFO` returns a 569-byte packed `Mt5SymInfo` numeric prefix followed by 12 length-prefixed UTF-8 strings (minimum payload 617 bytes); `CMD_SYMBOLS_GET` entries use `[u32 payload_len][wide symbol payload]` framing.
+- **Wide working order info (protocol v9):** `pending_orders()` / `WorkingOrder` / `PyWorkingOrder` now expose all 24 official MT5 order fields, adding setup/completion timestamps in milliseconds, expiration, `type_time`, `type_filling`, `state`, `position_id`, `position_by_id`, `reason`, `price_stoplimit`, and `external_id`. Each `CMD_ORDERS_GET` entry is now a 244-byte packed `Mt5Order` (previously 140 bytes).
+- **Wide account info (protocol v9):** `account_info()` / `AccountInfo` / `PyAccountInfo` now expose the full official MT5 account data set (login, trade mode, leverage, limit orders, margin modes, trade permissions, FIFO/currency digits, balances, credit, broker-reported `profit` and `margin_level`, margin levels, assets/liabilities, blocked commission, and `name`/`server`/`currency`/`company`). The `CMD_ACCOUNT` response is now a 151-byte packed numeric prefix followed by four length-prefixed UTF-8 strings; the minimum payload is 167 bytes.
+- **Protocol consistency coverage:** Added tests verifying the EA account response pack order matches the Rust field layout, plus full account payload decode, truncation, and trailing-byte tests.
+- **Expanded deal history (protocol v9):** `Mt5Deal` now includes `time_msc` (execution time in milliseconds), `fee` (deal fee), `reason` (`ENUM_DEAL_REASON`), and `external_id` (external deal reference, 32-byte fixed buffer). All deal types are returned (BUY/SELL plus balance, credit, charge, correction, bonus, commission, interest, tax, ...); the EA no longer filters out non-trade deals. Wire record size grows from 152 to 204 bytes (`CMD_DEALS_GET` on protocol v9). `PyDeal`, `Deal`, and `Mt5Deal` expose the new fields.
+- **Expanded trade result (protocol v9):** `Mt5TradeResult` now includes `bid` (bid price at execution), `ask` (ask price at execution), `comment` (broker execution comment, 32-byte fixed buffer), `request_id` (echoed trade request ID), and `retcode_external` (external broker/server return code). Wire record size grows from 44 to 104 bytes (`CMD_TRADE_RESULT` / `CMD_ORDER_SEND` / `CMD_ORDER_CLOSE` / `CMD_ORDER_MODIFY` on protocol v9). `PyTradeResult`, `TradeResult`, and `Mt5TradeResult` expose the new fields.
+- **Time semantics documentation:** Clarified that `ping()` returns raw broker server time (`TimeTradeServer()`), not UTC-converted; `terminal_info()` exposes `server_time_convention`, `server_utc_offset_seconds`, and `convert_to_utc` so clients can verify how history and event timestamps are interpreted. This is a documented design difference from official MT5's raw server time.
+- **Depth of book snapshots:** Exposed `BookLevel`, `BookSnapshot`, and `BookStream` to Python. `BookStream` assembles pushed `BookEvent`s into a `BookSnapshot` with `imbalance(levels)` and `weighted_mid()` metrics; `BookSnapshot` carries per-side `bids`/`asks` level lists. No wire protocol changes (`PROTOCOL_VERSION = 9`).
+- **Position book read-only views:** `BookPosition` now exposes `average_entry_price` (volume-weighted average entry price / weighted-average fill) and `realized_profit` (price-units x volume computed from the position's deal history via first-in first-out lot matching; `0.0` with no exit deals). No wire protocol changes (`PROTOCOL_VERSION = 9`).
+- **Persistent WAL order store (Python bindings):** Exposed `WalConfig`, `WalOrderStore`, and `WalVerifyReport` to Python (requires the `wal` feature). `WalOrderStore` provides restart-safe reconciliation via append-only write-ahead logging with `fsync`'d intents, atomic snapshots, pruning, and integrity verification. Also exposed `migrate_json_to_wal` and `wal_to_json` for legacy `orders.json` migration (requires `json-journal`). No wire protocol changes (`PROTOCOL_VERSION = 9`).
+- **Bounded jittered backoff retry policy (Python bindings):** Exposed `RetryPolicy` to Python. `RetryPolicy.should_retry(err)` classifies errors as retryable only for transmission failures and retcodes classified as definitively not executed; unknown execution outcomes (`ExecutionUnknown`), unresolved unknown orders, risk rejections (`RiskRejected`), and preflight rejections (`PreflightRejected`) are never retried. `RetryPolicy.backoff_delay_ms(retry_no)` returns a deterministic capped exponential backoff delay. No wire protocol changes (`PROTOCOL_VERSION = 9`).
+- **Paper trading and replay backends (Python bindings):** Exposed `DryRunBackend`, `DryRunConfig`, `FillModel`, `ReplayBackend`, `ReplayInput`, and `ReplayOrder` to Python. `DryRunBackend` runs an in-memory order book with synthetic fills for paper trading without touching MT5. `ReplayBackend` replays recorded orders through the same `TradingBackend` trait for offline incident reproduction. Both expose `order_send`, `order_close_with_magic`, `order_modify_with_magic`, `positions`, `pending_orders`, `deals`, and `account`. No wire protocol changes (`PROTOCOL_VERSION = 9`).
+- **Arrow / pandas export (Python bindings):** Exposed `HistoryResult.to_arrow()` and `HistoryResult.to_pandas()`, plus module-level `rates_to_arrow()` and `ticks_to_arrow()`, to convert historical rates and ticks into Apache Arrow tables and pandas DataFrames via PyArrow. Requires `pyarrow` (and `pandas` for `to_pandas()`). No wire protocol changes (`PROTOCOL_VERSION = 9`).
+- **Last-tick real volume (protocol v9):** `symbol_tick()` / `SymbolInfoTick` now returns `volume_real` (the last tick's real volume) in addition to `time`, `time_msc`, `bid`, `ask`, `last`, `volume`, and `flags`. The `Mt5Tick` wire record grows from 44 to 52 bytes (`CMD_SYM_TICK` on protocol v9). `Tick`, `PyTick`, the Arrow/pandas tick converter, and the namedtuple output expose `volume_real`. No other wire protocol changes (`PROTOCOL_VERSION = 9`).
+
+### Changed
+
+- **Breaking (Rust):** `SymbolInfo` uses official MT5 field names (`symbol` → `name`, `tick_value` → `trade_tick_value`, `tick_size` → `trade_tick_size`, `lot_step` → `volume_step`, `min_lot` → `volume_min`, `max_lot` → `volume_max`); `spread` and `digits` are now `i32`, and all remaining official numeric and string fields are exposed.
+- **Breaking (Python):** `PyWorkingOrder.order_type` now returns the full order type name (`buy_limit`, `sell_limit`, `buy_stop`, `sell_stop`) instead of collapsing pending orders to `buy`/`sell`.
+- **Breaking (Python):** `PySymbolInfo` exposes all 96 official fields; legacy read/write aliases `symbol`, `tick_value`, `tick_size`, `lot_step`, `min_lot`, and `max_lot` are retained.
+- **Breaking:** `PROTOCOL_VERSION` bumped from `8` to `9` across Rust and MQL5 for the widened `CMD_ACCOUNT`, `CMD_SYM_INFO`, `CMD_ORDERS_GET`, and re-framed `CMD_SYMBOLS_GET` payloads.
+- **Breaking (Rust):** `AccountInfo.free_margin` renamed to `margin_free`; the derived `profit()` and `margin_level()` helper methods were replaced by broker-reported `profit` and `margin_level` fields. `AccountInfo` now implements `Default`.
+- **Breaking (Python):** `PyAccountInfo.profit()` and `PyAccountInfo.margin_level()` methods were replaced by broker-reported `profit` and `margin_level` fields. `free_margin` remains a read/write alias for `margin_free`. The first six constructor arguments keep their positional order, with the remaining account fields accepted as keyword-only arguments.
+- **Version bump:** Bumped crate version from `0.7.0` to `0.8.0` across `Cargo.toml`, `Cargo.lock`, `crates/mt5-bridge-py/{Cargo.toml,Cargo.lock,pyproject.toml}`, `fuzz/{Cargo.toml,Cargo.lock}`, and `docs/api-reference.md`.
+
+### Changed
+
+- **Magic number constants:** `EA_DEFAULT_MAGIC` (`20240101`) is now the single canonical definition for the default EA magic number across Rust source, Python bindings, and documentation; hardcoded `20240101` literals have been replaced everywhere else.
+- **EA authentication state:** Replaced the bare boolean `g_authenticated` with an explicit authentication state enum across MQL5 files.
+- **MQL5 file organization:** `Orders.mqh` split into send, close, modify, and cache modules; `MarketData.mqh` split into terminal, ticks, rates, account, symbols, positions, orders, history, calendar, and dispatch modules.
+
+### Fixed
+
+- **`copy_ticks` volume_real packing:** The tick wire record now correctly packs `volume_real` in `copy_ticks*` responses (record grows from 44 to 52 bytes).
+- **EA Experts tab prints:** Added structural context to EA diagnostic prints on the Experts tab.
+- **Code reference:** Updated remaining `MarketData.mqh` reference to `MarketData_Terminal.mqh`.
+
 ## [0.7.0] - 2026-12-16
 
 ### Added

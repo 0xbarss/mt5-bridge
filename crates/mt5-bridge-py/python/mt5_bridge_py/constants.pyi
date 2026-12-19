@@ -39,6 +39,19 @@ class DealEntry(IntEnum):
     INOUT = 2
     OUT_BY = 3
 
+class CopyTicks(IntEnum):
+    INFO = 1
+    TRADE = 2
+    ALL = 3
+
+class TickFlag(IntEnum):
+    BID = 2
+    ASK = 4
+    LAST = 8
+    VOLUME = 16
+    BUY = 32
+    SELL = 64
+
 class TradeRetcode(IntEnum):
     REQUOTE = 10004
     REJECT = 10006
@@ -147,3 +160,14 @@ TRADE_RETCODE_POSITION_CLOSED: TradeRetcode
 TRADE_RETCODE_INVALID_CLOSE_VOLUME: TradeRetcode
 TRADE_RETCODE_CLOSE_ORDER_EXIST: TradeRetcode
 TRADE_RETCODE_LIMIT_POSITIONS: TradeRetcode
+
+COPY_TICKS_INFO: CopyTicks
+COPY_TICKS_TRADE: CopyTicks
+COPY_TICKS_ALL: CopyTicks
+
+TICK_FLAG_BID: TickFlag
+TICK_FLAG_ASK: TickFlag
+TICK_FLAG_LAST: TickFlag
+TICK_FLAG_VOLUME: TickFlag
+TICK_FLAG_BUY: TickFlag
+TICK_FLAG_SELL: TickFlag

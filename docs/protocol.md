@@ -1,6 +1,6 @@
 # MetaTrader 5 Binary IPC Protocol Specification
 
-**Current Protocol Version:** `8` (`MT5_BRIDGE_PROTOCOL_VERSION`)
+**Current Protocol Version:** `9` (`PROTOCOL_VERSION`)
 
 This document defines the authoritative binary wire protocol, packet framing, command table, and packed struct memory layouts for `mt5-bridge`.
 
@@ -56,9 +56,9 @@ The `status` field is command-specific:
 | `< 0` | Error; see the error-code table below. |
 | `0` | Success with an empty payload (for example, no rates or no data). |
 | `1` | Success with a payload (`SendOk` / `SendOkData`). |
-| `> 1` | `CMD_RATES` only: number of `Mt5Rate` records in the payload (bar count). |
+| `> 1` | `CMD_RATES` bar count, list-return record counts, or count-response command totals (`CMD_SYMBOLS_TOTAL`, `CMD_HISTORY_ORDERS_TOTAL`, `CMD_HISTORY_ORDERS_GET`, `CMD_DEALS_GET`). |
 
-> **Note:** For `CMD_RATES`, any non-negative `status` is the number of returned bars, so `0` means “no bars” and `1` means “one bar”. For every other command, `1` is the generic success value and `0` means success with no data.
+> **Note:** For `CMD_RATES`, any non-negative `status` is the number of returned bars, so `0` means “no bars” and `1` means “one bar”. For count-response commands (`CMD_SYMBOLS_TOTAL`, `CMD_HISTORY_ORDERS_TOTAL`), any non-negative `status` is the returned count, so `0` means no matching items. For list-return queries such as `CMD_HISTORY_ORDERS_GET` and `CMD_DEALS_GET`, `status` is the total number of matching records while the payload contains up to the requested item limit (starting at the requested offset for `CMD_DEALS_GET`). For every other command, `1` is the generic success value and `0` means success with no data.
 
 Error codes (`status < 0`):
 
@@ -78,18 +78,18 @@ Error codes (`status < 0`):
 
 | ID | Constant | Direction | Payload Description |
 | :---: | :--- | :---: | :--- |
-| `1` | `CMD_INIT` | Req → Resp | Handshake: login (`int64`), secret (`string`), server (`string`), protocol version (`int32 = 8`). |
+| `1` | `CMD_INIT` | Req → Resp | Handshake: login (`int64`), secret (`string`), server (`string`), protocol version (`int32 = 9`). |
 | `2` | `CMD_SHUTDOWN` | Req → Resp | Clean disconnect and pipe teardown. |
 | `3` | `CMD_RATES` | Req → Resp | Historical OHLCV query: symbol, timeframe, from UTC, to UTC, max bars. |
-| `4` | `CMD_ACCOUNT` | Req → Resp | Query account balance, equity, margin, free margin. |
+| `4` | `CMD_ACCOUNT` | Req → Resp | Query full account info: settings, balances, margin, and broker details (151-byte fixed prefix + 4 length-prefixed strings). |
 | `5` | `CMD_ORDER_SEND` | Req → Resp | Send market or pending trade order with idempotency cache. |
 | `6` | `CMD_ORDER_CLOSE` | Req → Resp | Close position or delete pending order by ticket ID. |
 | `7` | `CMD_ORDER_MODIFY` | Req → Resp | Modify SL and TP levels on an open ticket. |
 | `8` | `CMD_SYM_TICK` | Req → Resp | Query current bid/ask quote tick for a symbol. |
-| `9` | `CMD_SYM_INFO` | Req → Resp | Query contract specifications and trading limits. |
+| `9` | `CMD_SYM_INFO` | Req → Resp | Query full contract specifications: 84-field `Mt5SymInfo` numeric prefix (569 bytes) + 12 length-prefixed UTF-8 strings (minimum 617 bytes). |
 | `10` | `CMD_POSITIONS_GET` | Req → Resp | Query all active open positions matching optional magic filter. |
 | `11` | `CMD_ORDERS_GET` | Req → Resp | Query all working pending orders matching optional magic filter. |
-| `12` | `CMD_DEALS_GET` | Req → Resp | Query completed trade deal history matching time window and filters. |
+| `12` | `CMD_DEALS_GET` | Req → Resp | Completed deal history (all types): `from` (`int64`), `to` (`int64`), `magic_filter` (`uint64`, `0` = unset), `symbol_filter` (`string`), `ticket_filter` (`uint64`, `0` = unset), `position_filter` (`uint64`, `0` = unset), `offset` (`int32`), `max_items` (`int32`). A non-zero ticket or position filter searches all available deal history and ignores the date range. Response status is the total matching count and payload contains up to `max_items` 204-byte `Mt5Deal` records starting at `offset`; all deal types are returned (BUY/SELL plus balance, credit, charge, correction, bonus, commission, interest, tax, ...). |
 | `13` | `CMD_SUBSCRIBE_TICKS` | Req → Resp | Subscribe to real-time pushed price quotes for symbol. |
 | `14` | `CMD_UNSUBSCRIBE_TICKS`| Req → Resp | Unsubscribe from price quotes for symbol. |
 | `15` | `CMD_SUBSCRIBE_TRADE` | Req → Resp | Subscribe to real-time broker trade transaction events (`OnTradeTransaction`). |
@@ -98,13 +98,21 @@ Error codes (`status < 0`):
 | `18` | `CMD_UNSUBSCRIBE_BOOK` | Req → Resp | Unsubscribe from Level II Market Depth DOM updates. |
 | `19` | `CMD_SUBSCRIBE_BARS` | Req → Resp | Subscribe to closed-bar notifications for symbol and timeframe. |
 | `20` | `CMD_UNSUBSCRIBE_BARS`| Req → Resp | Unsubscribe from closed-bar notifications. |
-| `21` | `CMD_PING` | Req → Resp | Heartbeat ping returning server_time_secs (`int64`) and protocol (`uint32`). |
+| `21` | `CMD_PING` | Req → Resp | Heartbeat ping returning raw broker server time (`server_time_secs`, `int64`) and protocol (`uint32`). |
 | `22` | `CMD_SYMBOLS_TOTAL` | Req → Resp | Return total number of symbols available. |
-| `23` | `CMD_SYMBOLS_GET` | Req → Resp | Paged symbol list (`[u32 name_len][name][Mt5SymInfo]` entries). |
+| `23` | `CMD_SYMBOLS_GET` | Req → Resp | Paged symbol list: repeated `[u32 payload_len][wide symbol payload]` entries, where each payload matches the `CMD_SYM_INFO` response. |
 | `24` | `CMD_SYMBOL_SELECT` | Req → Resp | Select/deselect a symbol in Market Watch. |
 | `25` | `CMD_CALENDAR_EVENTS` | Req → Resp | Economic calendar events in a UTC time window. |
 | `26` | `CMD_CALENDAR_COUNTRIES` | Req → Resp | Countries that have calendar events. |
 | `27` | `CMD_STATS` | Req → Resp | Bridge statistics snapshot (`Mt5Stats`, 64 bytes packed). |
+| `28` | `CMD_TERMINAL_INFO` | Req → Resp | Query terminal status, capabilities, connectivity, and paths (46-byte fixed prefix + 6 length-prefixed strings). |
+| `29` | `CMD_RATES_FROM` | Req → Resp | Count-based historical OHLCV query: symbol, timeframe, `date_from` UTC, `count` bars. |
+| `30` | `CMD_RATES_FROM_POS` | Req → Resp | Index-based historical OHLCV query: symbol, timeframe, `start_pos` bar index (`0` = current), `count` bars. |
+| `31` | `CMD_TICKS_FROM` | Req → Resp | Historical tick query: symbol, `date_from` (UTC seconds), `count` ticks, `flags` (`COPY_TICKS_INFO=1`, `COPY_TICKS_TRADE=2`, `COPY_TICKS_ALL=3`). |
+| `32` | `CMD_TICKS_RANGE` | Req → Resp | Historical tick range query: symbol, `date_from` (UTC seconds), `date_to` (UTC seconds), `flags`; returns status `-2` when over single-frame cap (client bisects). |
+| `33` | `CMD_HISTORY_ORDERS_TOTAL` | Req → Resp | Historical order count in a UTC range: `from` (`int64`), `to` (`int64`); response status is the number of historical orders and has no payload. |
+| `34` | `CMD_HISTORY_ORDERS_GET` | Req → Resp | Historical orders (filled, canceled, expired, rejected): `from` (`int64`), `to` (`int64`), `ticket_filter` (`uint64`, `0` = unset), `position_filter` (`uint64`, `0` = unset), `max_items` (`int32`). A non-zero ticket or position filter searches all available history and ignores the date range. Response status is the total matching count and payload contains up to `max_items` 244-byte `Mt5Order` records. |
+| `35` | `CMD_VERSION` | Req → Resp | Terminal and EA version: `build` (`int32`, `TERMINAL_BUILD`), `mql_build` (`int32`, `MQL_BUILD_NUMBER`), `release_date` (length-prefixed string, `__DATE__`). |
 
 ---
 
@@ -145,6 +153,174 @@ typedef struct {
     int32_t  status;      // [8..11] <0 error, 0 empty success, 1 success, >1 rates count
     uint32_t request_id;  // [12..15] Request correlation ID
 } PacketHdr;
+```
+
+### `CMD_ACCOUNT` response payload (protocol v9+, minimum 167 bytes)
+
+The account response starts with a packed 151-byte numeric prefix, followed by
+four length-prefixed UTF-8 strings (`[u32 len][bytes]`, no NUL terminator):
+`name`, `server`, `currency`, `company`. Booleans are one byte (`0` or `1`).
+All offsets are byte offsets from the start of the payload; multi-byte values
+are little-endian and unaligned.
+
+```text
+offset  size  field                type
+  0      8    login                int64
+  8      4    trade_mode           int32   ENUM_ACCOUNT_TRADE_MODE
+ 12      8    leverage             double  ACCOUNT_LEVERAGE
+ 20      4    limit_orders         int32
+ 24      4    margin_so_mode       int32   ENUM_ACCOUNT_STOPOUT_MODE
+ 28      1    trade_allowed        uint8
+ 29      1    trade_expert         uint8
+ 30      4    margin_mode          int32   ENUM_ACCOUNT_MARGIN_MODE
+ 34      4    currency_digits      int32
+ 38      1    fifo_close           uint8
+ 39      8    balance              double
+ 47      8    credit               double
+ 55      8    profit               double  broker-reported floating P/L
+ 63      8    equity               double
+ 71      8    margin               double
+ 79      8    margin_free          double
+ 87      8    margin_level         double  broker-reported margin level %
+ 95      8    margin_so_call       double
+103      8    margin_so_so          double
+111      8    margin_initial        double
+119      8    margin_maintenance    double
+127      8    assets               double
+135      8    liabilities          double
+143      8    commission_blocked   double
+151     ...  name                 string  [u32 len][UTF-8 bytes]
+ ...    ...  server               string  [u32 len][UTF-8 bytes]
+ ...    ...  currency             string  [u32 len][UTF-8 bytes]
+ ...    ...  company              string  [u32 len][UTF-8 bytes]
+```
+
+The minimum payload size is 167 bytes (151-byte prefix + four 4-byte string
+lengths); clients must reject truncated payloads and payloads with trailing
+bytes. `profit` and `margin_level` are the direct broker/terminal values and
+may be zero when the broker does not report a value.
+
+### `CMD_SYM_INFO` response payload (protocol v9+, minimum 617 bytes)
+
+The symbol response starts with the packed 569-byte `Mt5SymInfo` numeric prefix
+(84 official MT5 symbol fields in declaration order), followed by twelve
+length-prefixed UTF-8 strings (`[u32 len][bytes]`, no NUL terminator) in this
+order: `category`, `currency_base`, `currency_profit`, `currency_margin`,
+`bank`, `description`, `exchange`, `formula`, `isin`, `name`, `page`, `path`.
+Booleans are one byte (`0` or `1`); all multi-byte values are little-endian and
+unaligned. The minimum payload size is 617 bytes (569-byte prefix + twelve
+4-byte string lengths). Clients must reject truncated payloads and payloads
+with trailing bytes.
+
+### `CMD_SYMBOLS_GET` response payload (protocol v9+)
+
+The request payload is `u32 page`, `u32 page_size`; the response `status` is
+the total symbol count. The response payload is a sequence of entries:
+
+```text
+repeat until payload exhausted:
+    u32 payload_len              // 617 <= payload_len
+    byte payload[payload_len]    // identical layout to CMD_SYM_INFO response
+```
+
+Each entry payload must itself be a complete wide symbol payload; truncated
+frames and trailing bytes are rejected.
+
+### `Mt5SymInfo` (569-byte numeric prefix, protocol v9+)
+
+The numeric prefix is followed by the twelve length-prefixed strings described
+above. It replaces the 76-byte v7 layout; all 84 official symbol numeric
+properties are packed in official MetaTrader 5 `symbol_info()` order:
+
+```text
+offset  size  field                             type
+  0   1   custom                           uint8
+  1   4   chart_mode                       int32
+  5   1   select                           uint8
+  6   1   visible                          uint8
+  7   8   session_deals                    int64
+ 15   8   session_buy_orders               int64
+ 23   8   session_sell_orders              int64
+ 31   8   volume                           int64
+ 39   8   volumehigh                       int64
+ 47   8   volumelow                        int64
+ 55   8   time                             int64
+ 63   4   digits                           int32
+ 67   4   spread                           int32
+ 71   1   spread_float                     uint8
+ 72   4   ticks_bookdepth                  int32
+ 76   4   trade_calc_mode                  int32
+ 80   4   trade_mode                       int32
+ 84   8   start_time                       int64
+ 92   8   expiration_time                  int64
+100   4   trade_stops_level                int32
+104   4   trade_freeze_level               int32
+108   4   trade_exemode                    int32
+112   4   swap_mode                        int32
+116   4   swap_rollover3days               int32
+120   1   margin_hedged_use_leg            uint8
+121   4   expiration_mode                  int32
+125   4   filling_mode                     int32
+129   4   order_mode                       int32
+133   4   order_gtc_mode                   int32
+137   4   option_mode                      int32
+141   4   option_right                     int32
+145   8   bid                              double
+153   8   bidhigh                          double
+161   8   bidlow                           double
+169   8   ask                              double
+177   8   askhigh                          double
+185   8   asklow                           double
+193   8   last                             double
+201   8   lasthigh                         double
+209   8   lastlow                          double
+217   8   volume_real                      double
+225   8   volumehigh_real                  double
+233   8   volumelow_real                   double
+241   8   option_strike                    double
+249   8   point                            double
+257   8   trade_tick_value                 double
+265   8   trade_tick_value_profit          double
+273   8   trade_tick_value_loss            double
+281   8   trade_tick_size                  double
+289   8   trade_contract_size              double
+297   8   trade_accrued_interest           double
+305   8   trade_face_value                 double
+313   8   trade_liquidity_rate             double
+321   8   volume_min                       double
+329   8   volume_max                       double
+337   8   volume_step                      double
+345   8   volume_limit                     double
+353   8   swap_long                        double
+361   8   swap_short                       double
+369   8   margin_initial                   double
+377   8   margin_maintenance               double
+385   8   session_volume                   double
+393   8   session_turnover                 double
+401   8   session_interest                 double
+409   8   session_buy_orders_volume        double
+417   8   session_sell_orders_volume       double
+425   8   session_open                     double
+433   8   session_close                    double
+441   8   session_aw                       double
+449   8   session_price_settlement         double
+457   8   session_price_limit_min          double
+465   8   session_price_limit_max          double
+473   8   margin_hedged                    double
+481   8   price_change                     double
+489   8   price_volatility                 double
+497   8   price_theoretical                double
+505   8   price_greeks_delta               double
+513   8   price_greeks_theta               double
+521   8   price_greeks_gamma               double
+529   8   price_greeks_vega                double
+537   8   price_greeks_rho                 double
+545   8   price_greeks_omega               double
+553   8   price_sensitivity                double
+561   8   basis                            double
+569+      strings (12 x [u32 len][UTF-8 bytes]): category, currency_base,
+          currency_profit, currency_margin, bank, description, exchange,
+          formula, isin, name, page, path
 ```
 
 ### `Mt5TickEvent` (88 bytes)
@@ -216,22 +392,6 @@ typedef struct {
 } Mt5BarEvent;
 ```
 
-### `Mt5SymInfo` (76 bytes)
-```c
-typedef struct {
-    double  point;       // [0..7]   Smallest price increment
-    double  tick_value;  // [8..15]  Monetary value of 1 tick per 1.0 lot
-    double  tick_size;   // [16..23] Minimum price tick size
-    double  lot_step;    // [24..31] Lot step increment
-    double  min_lot;     // [32..39] Minimum allowable volume
-    double  max_lot;     // [40..47] Maximum allowable volume
-    double  spread;      // [48..55] Current spread in points
-    int32_t digits;      // [56..59] Decimal precision
-    double  bid;         // [60..67] Latest terminal bid (Protocol v7+)
-    double  ask;         // [68..75] Latest terminal ask (Protocol v7+)
-} Mt5SymInfo;
-```
-
 ### `Mt5Rate` (60 bytes)
 ```c
 typedef struct {
@@ -246,31 +406,38 @@ typedef struct {
 } Mt5Rate;
 ```
 
-### `Mt5Tick` (44 bytes)
+### `Mt5Tick` (52 bytes)
 ```c
 typedef struct {
-    int64_t  time;    // [0..7]   Timestamp in seconds (UTC)
-    double   bid;     // [8..15]  Bid price
-    double   ask;     // [16..23] Ask price
-    double   last;    // [24..31] Last deal price
-    uint64_t volume;  // [32..39] Last deal volume
-    uint32_t flags;   // [40..43] Tick flags
+    int64_t   time;     // [0..7]   Timestamp in seconds (UTC)
+    int64_t   time_msc; // [8..15]  Timestamp in milliseconds (UTC)
+    double    bid;      // [16..23] Bid price
+    double    ask;      // [24..31] Ask price
+    double    last;     // [32..39] Last deal price
+    uint64_t  volume;   // [40..47] Last deal volume
+    uint32_t  flags;    // [48..51] Tick flags
+    double    volume_real; // [52..59] Last tick real volume
 } Mt5Tick;
 ```
 
-### `Mt5TradeResult` (44 bytes)
+### `Mt5TradeResult` (104 bytes)
 ```c
 typedef struct {
-    uint32_t retcode;   // [0..3]   MT5 trade retcode (e.g. 10009 = TRADE_RETCODE_DONE)
-    uint64_t deal;      // [4..11]  Deal ticket (0 if pending)
-    uint64_t order;     // [12..19] Order ticket
-    uint64_t position;  // [20..27] Position ticket (resolved via DEAL_POSITION_ID)
-    double   volume;    // [28..35] Executed volume
-    double   price;     // [36..43] Execution price
+    uint32_t retcode;          // [0..3]    MT5 trade retcode (e.g. 10009 = TRADE_RETCODE_DONE)
+    uint64_t deal;             // [4..11]   Deal ticket (0 if pending)
+    uint64_t order;            // [12..19]  Order ticket
+    uint64_t position;         // [20..27]  Position ticket (resolved via DEAL_POSITION_ID)
+    double   volume;           // [28..35]  Executed volume
+    double   price;            // [36..43]  Execution price
+    double   bid;              // [44..51]  Bid price at execution time
+    double   ask;              // [52..59]  Ask price at execution time
+    char     comment[32];      // [60..91]  Execution comment from broker (NUL-padded)
+    uint64_t request_id;       // [92..99]  Request ID echoed from trade request
+    uint32_t retcode_external; // [100..103] External return code from broker/server
 } Mt5TradeResult;
 ```
 
-### `Mt5Position` (148 bytes)
+### `Mt5Position` (184 bytes)
 ```c
 typedef struct {
     uint64_t ticket;         // [0..7]   Position ticket
@@ -289,41 +456,57 @@ typedef struct {
 } Mt5Position;
 ```
 
-### `Mt5Order` (140 bytes)
+### `Mt5Order` (244 bytes)
 ```c
 typedef struct {
-    uint64_t ticket;          // [0..7]   Order ticket
-    int64_t  time_setup;      // [8..15]  Setup time (UTC seconds)
-    int32_t  order_type;      // [16..19] ENUM_ORDER_TYPE (BuyLimit, etc.)
-    uint64_t magic;           // [20..27] Magic number
-    double   volume_initial;  // [28..35] Requested initial volume
-    double   volume_current;  // [36..43] Remaining active volume
-    double   price_open;      // [44..51] Desired trigger price
-    double   sl;              // [52..59] Stop Loss price
-    double   tp;              // [60..67] Take Profit price
-    double   price_current;   // [68..75] Current market price
-    char     symbol[32];      // [76..107] Symbol name
-    char     comment[32];     // [108..139] Order comment
+    uint64_t ticket;          // [0..7]     Order ticket
+    int64_t  time_setup;      // [8..15]    Setup time (UTC seconds)
+    int64_t  time_setup_msc;  // [16..23]   Setup time (UTC milliseconds)
+    int64_t  time_done;       // [24..31]   Completion time (UTC seconds, 0 while working)
+    int64_t  time_done_msc;   // [32..39]   Completion time (UTC milliseconds)
+    int64_t  time_expiration; // [40..47]   Expiration time (UTC seconds, 0 for GTC)
+    int32_t  order_type;      // [48..51]   ENUM_ORDER_TYPE (BuyLimit, etc.)
+    int32_t  type_time;       // [52..55]   ENUM_ORDER_TYPE_TIME
+    int32_t  type_filling;    // [56..59]   ENUM_ORDER_TYPE_FILLING
+    int32_t  state;           // [60..63]   ENUM_ORDER_STATE
+    uint64_t magic;           // [64..71]   Magic number
+    uint64_t position_id;     // [72..79]   Linked position identifier
+    uint64_t position_by_id;  // [80..87]   Opposite position identifier
+    int32_t  reason;          // [88..91]   ENUM_ORDER_REASON
+    double   volume_initial;  // [92..99]   Requested initial volume
+    double   volume_current;  // [100..107] Remaining active volume
+    double   price_open;      // [108..115] Desired trigger price
+    double   sl;              // [116..123] Stop Loss price
+    double   tp;              // [124..131] Take Profit price
+    double   price_current;   // [132..139] Current market price
+    double   price_stoplimit; // [140..147] Stop-limit trigger price
+    char     symbol[32];      // [148..179] Symbol name
+    char     comment[32];     // [180..211] Order comment
+    char     external_id[32]; // [212..243] External system identifier
 } Mt5Order;
 ```
 
-### `Mt5Deal` (152 bytes)
+### `Mt5Deal` (204 bytes)
 ```c
 typedef struct {
     uint64_t ticket;       // [0..7]   Deal ticket
     uint64_t order;        // [8..15]  Order ticket that generated this deal
     uint64_t position_id;  // [16..23] Position identifier
     int64_t  time;         // [24..31] Deal execution timestamp (UTC seconds)
-    int32_t  deal_type;    // [32..35] 0 = Buy, 1 = Sell
-    int32_t  entry;        // [36..39] 0 = In, 1 = Out, 2 = InOut, 3 = OutBy
-    uint64_t magic;        // [40..47] Magic number
-    double   volume;       // [48..55] Deal volume
-    double   price;        // [56..63] Execution price
-    double   commission;   // [64..71] Broker commission
-    double   swap;         // [72..79] Overnight swap
-    double   profit;       // [80..87] Closed trade profit
-    char     symbol[32];   // [88..119] Symbol name
-    char     comment[32];  // [120..151] Deal comment
+    int64_t  time_msc;     // [32..39] Deal execution timestamp (UTC milliseconds)
+    int32_t  deal_type;    // [40..43] 0 = Buy, 1 = Sell
+    int32_t  entry;        // [44..47] 0 = In, 1 = Out, 2 = InOut, 3 = OutBy
+    uint64_t magic;        // [48..55] Magic number
+    double   volume;       // [56..63] Deal volume
+    double   price;        // [64..71] Execution price
+    double   commission;   // [72..79] Broker commission
+    double   swap;         // [80..87] Overnight swap
+    double   profit;       // [88..95] Closed trade profit
+    double   fee;          // [96..103] Deal fee
+    int32_t  reason;       // [104..107] ENUM_DEAL_REASON
+    char     symbol[32];   // [108..139] Symbol name
+    char     comment[32];  // [140..171] Deal comment
+    char     external_id[32]; // [172..203] External deal reference
 } Mt5Deal;
 ```
 

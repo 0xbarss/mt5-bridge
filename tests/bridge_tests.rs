@@ -70,17 +70,19 @@ fn test_timeframe_parsing() {
 #[test]
 fn test_round_lot_edge_cases() {
     let sym = SymbolInfo {
-        symbol: "EURUSD".to_string(),
+        name: "EURUSD".to_string(),
         point: 0.00001,
-        tick_value: 1.0,
-        tick_size: 0.00001,
-        lot_step: 0.01,
-        min_lot: 0.01,
-        max_lot: 100.0,
-        spread: 1.0,
+        trade_tick_value: 1.0,
+        trade_tick_size: 0.00001,
+        volume_step: 0.01,
+        volume_min: 0.01,
+        volume_max: 100.0,
+        spread: 1,
         digits: 5,
         ask: 0.0,
         bid: 0.0,
+
+        ..Default::default()
     };
 
     // Below min_lot or invalid should return 0.0 to prevent risk inflation
@@ -96,17 +98,19 @@ fn test_round_lot_edge_cases() {
 #[test]
 fn test_is_valid_lot() {
     let sym = SymbolInfo {
-        symbol: "EURUSD".to_string(),
+        name: "EURUSD".to_string(),
         point: 0.00001,
-        tick_value: 1.0,
-        tick_size: 0.00001,
-        lot_step: 0.01,
-        min_lot: 0.01,
-        max_lot: 10.0,
-        spread: 1.0,
+        trade_tick_value: 1.0,
+        trade_tick_size: 0.00001,
+        volume_step: 0.01,
+        volume_min: 0.01,
+        volume_max: 10.0,
+        spread: 1,
         digits: 5,
         ask: 0.0,
         bid: 0.0,
+
+        ..Default::default()
     };
 
     assert!(sym.is_valid_lot(0.01));
@@ -124,17 +128,19 @@ fn test_is_valid_lot() {
 #[test]
 fn test_floor_and_ceil_lot() {
     let sym = SymbolInfo {
-        symbol: "EURUSD".to_string(),
+        name: "EURUSD".to_string(),
         point: 0.00001,
-        tick_value: 1.0,
-        tick_size: 0.00001,
-        lot_step: 0.01,
-        min_lot: 0.01,
-        max_lot: 10.0,
-        spread: 1.0,
+        trade_tick_value: 1.0,
+        trade_tick_size: 0.00001,
+        volume_step: 0.01,
+        volume_min: 0.01,
+        volume_max: 10.0,
+        spread: 1,
         digits: 5,
         ask: 0.0,
         bid: 0.0,
+
+        ..Default::default()
     };
 
     // floor_lot never rounds up (preserves max risk constraints)
@@ -152,17 +158,19 @@ fn test_floor_and_ceil_lot() {
 fn test_min_lot_offset_and_unbounded_max() {
     // Symbol with min_lot offset from lot_step (e.g. min 0.05, step 0.02)
     let sym_offset = SymbolInfo {
-        symbol: "US30".to_string(),
+        name: "US30".to_string(),
         point: 0.01,
-        tick_value: 1.0,
-        tick_size: 0.01,
-        lot_step: 0.02,
-        min_lot: 0.05,
-        max_lot: 0.0, // unbounded broker max
-        spread: 1.0,
+        trade_tick_value: 1.0,
+        trade_tick_size: 0.01,
+        volume_step: 0.02,
+        volume_min: 0.05,
+        volume_max: 0.0, // unbounded broker max
+        spread: 1,
         digits: 2,
         ask: 0.0,
         bid: 0.0,
+
+        ..Default::default()
     };
 
     assert!(!sym_offset.is_min_lot_zero_aligned());
@@ -180,48 +188,54 @@ fn test_min_lot_offset_and_unbounded_max() {
 #[test]
 fn test_round_price() {
     let sym_5d = SymbolInfo {
-        symbol: "EURUSD".to_string(),
+        name: "EURUSD".to_string(),
         point: 0.00001,
-        tick_value: 1.0,
-        tick_size: 0.00001,
-        lot_step: 0.01,
-        min_lot: 0.01,
-        max_lot: 100.0,
-        spread: 1.0,
+        trade_tick_value: 1.0,
+        trade_tick_size: 0.00001,
+        volume_step: 0.01,
+        volume_min: 0.01,
+        volume_max: 100.0,
+        spread: 1,
         digits: 5,
         ask: 0.0,
         bid: 0.0,
+
+        ..Default::default()
     };
     assert_eq!(sym_5d.round_price(1.0854321), 1.08543);
     assert_eq!(sym_5d.round_price(1.085437), 1.08544);
 
     let sym_3d = SymbolInfo {
-        symbol: "USDJPY".to_string(),
+        name: "USDJPY".to_string(),
         point: 0.001,
-        tick_value: 0.65,
-        tick_size: 0.001,
-        lot_step: 0.01,
-        min_lot: 0.01,
-        max_lot: 100.0,
-        spread: 1.0,
+        trade_tick_value: 0.65,
+        trade_tick_size: 0.001,
+        volume_step: 0.01,
+        volume_min: 0.01,
+        volume_max: 100.0,
+        spread: 1,
         digits: 3,
         ask: 0.0,
         bid: 0.0,
+
+        ..Default::default()
     };
     assert_eq!(sym_3d.round_price(154.1238), 154.124);
 
     let sym_0d = SymbolInfo {
-        symbol: "INDEX".to_string(),
+        name: "INDEX".to_string(),
         point: 1.0,
-        tick_value: 1.0,
-        tick_size: 1.0,
-        lot_step: 0.1,
-        min_lot: 0.1,
-        max_lot: 100.0,
-        spread: 1.0,
+        trade_tick_value: 1.0,
+        trade_tick_size: 1.0,
+        volume_step: 0.1,
+        volume_min: 0.1,
+        volume_max: 100.0,
+        spread: 1,
         digits: 0,
         ask: 0.0,
         bid: 0.0,
+
+        ..Default::default()
     };
     assert_eq!(sym_0d.round_price(45123.6), 45124.0);
 }
@@ -230,17 +244,19 @@ fn test_round_price() {
 fn test_point_value_scaling() {
     // 1. Standard EURUSD (point == tick_size)
     let eurusd = SymbolInfo {
-        symbol: "EURUSD".to_string(),
+        name: "EURUSD".to_string(),
         point: 0.00001,
-        tick_value: 1.0,
-        tick_size: 0.00001,
-        lot_step: 0.01,
-        min_lot: 0.01,
-        max_lot: 100.0,
-        spread: 1.0,
+        trade_tick_value: 1.0,
+        trade_tick_size: 0.00001,
+        volume_step: 0.01,
+        volume_min: 0.01,
+        volume_max: 100.0,
+        spread: 1,
         digits: 5,
         ask: 0.0,
         bid: 0.0,
+
+        ..Default::default()
     };
     // 1-point move with 1 lot = (0.00001 / 0.00001) * 1.0 * 1.0 = $1.00
     assert!((eurusd.point_value(1.0) - 1.0).abs() < 1e-6);
@@ -249,34 +265,38 @@ fn test_point_value_scaling() {
 
     // 2. Instrument where tick_size != point (e.g. tick_size = 0.00005, point = 0.00001)
     let exotic = SymbolInfo {
-        symbol: "EXOTIC".to_string(),
+        name: "EXOTIC".to_string(),
         point: 0.00001,
-        tick_value: 5.0,
-        tick_size: 0.00005,
-        lot_step: 0.01,
-        min_lot: 0.01,
-        max_lot: 100.0,
-        spread: 2.0,
+        trade_tick_value: 5.0,
+        trade_tick_size: 0.00005,
+        volume_step: 0.01,
+        volume_min: 0.01,
+        volume_max: 100.0,
+        spread: 2,
         digits: 5,
         ask: 0.0,
         bid: 0.0,
+
+        ..Default::default()
     };
     // (0.00001 / 0.00005) * 5.0 * 1.0 = 0.2 * 5.0 = 1.0
     assert!((exotic.point_value(1.0) - 1.0).abs() < 1e-6);
 
     // 3. Fallback when tick_size is 0.0
     let zero_tick = SymbolInfo {
-        symbol: "ZERO".to_string(),
+        name: "ZERO".to_string(),
         point: 0.01,
-        tick_value: 2.0,
-        tick_size: 0.0,
-        lot_step: 0.01,
-        min_lot: 0.01,
-        max_lot: 100.0,
-        spread: 1.0,
+        trade_tick_value: 2.0,
+        trade_tick_size: 0.0,
+        volume_step: 0.01,
+        volume_min: 0.01,
+        volume_max: 100.0,
+        spread: 1,
         digits: 2,
         ask: 0.0,
         bid: 0.0,
+
+        ..Default::default()
     };
     assert!((zero_tick.point_value(1.0) - 2.0).abs() < 1e-6);
 }
@@ -319,6 +339,11 @@ fn test_trade_result_success_retcodes() {
         position: 3001,
         volume: 0.1,
         price: 1.1000,
+        bid: 0.0,
+        ask: 0.0,
+        comment: "".to_string(),
+        request_id: 0,
+        retcode_external: 0,
     };
     assert!(res_filled.is_success());
     assert_eq!(res_filled.position, 3001);
@@ -339,6 +364,11 @@ fn test_trade_result_success_retcodes() {
         position: 0,
         volume: 0.1,
         price: 1.1000,
+        bid: 0.0,
+        ask: 0.0,
+        comment: "".to_string(),
+        request_id: 0,
+        retcode_external: 0,
     };
     assert!(res_done_pending.is_success());
     assert_eq!(res_done_pending.status(), TradeStatus::Placed);
@@ -356,6 +386,11 @@ fn test_trade_result_success_retcodes() {
         position: 0,
         volume: 0.1,
         price: 1.1000,
+        bid: 0.0,
+        ask: 0.0,
+        comment: "".to_string(),
+        request_id: 0,
+        retcode_external: 0,
     };
     assert!(res_placed.is_success());
     assert_eq!(res_placed.status(), TradeStatus::Placed);
@@ -372,6 +407,11 @@ fn test_trade_result_success_retcodes() {
         position: 3004,
         volume: 0.05,
         price: 1.1000,
+        bid: 0.0,
+        ask: 0.0,
+        comment: "".to_string(),
+        request_id: 0,
+        retcode_external: 0,
     };
     assert!(res_partial.is_success());
     assert_eq!(res_partial.status(), TradeStatus::PartiallyFilled);
@@ -389,6 +429,11 @@ fn test_trade_result_success_retcodes() {
         position: 0,
         volume: 0.0,
         price: 0.0,
+        bid: 0.0,
+        ask: 0.0,
+        comment: "".to_string(),
+        request_id: 0,
+        retcode_external: 0,
     };
     assert!(!res_err.is_success());
     assert_eq!(res_err.status(), TradeStatus::Rejected);
@@ -401,17 +446,19 @@ fn test_trade_result_success_retcodes() {
 #[test]
 fn test_order_request_validate_with_symbol() {
     let sym = SymbolInfo {
-        symbol: "EURUSD".to_string(),
+        name: "EURUSD".to_string(),
         point: 0.00001,
-        tick_value: 1.0,
-        tick_size: 0.00005,
-        lot_step: 0.01,
-        min_lot: 0.01,
-        max_lot: 100.0,
-        spread: 1.2,
+        trade_tick_value: 1.0,
+        trade_tick_size: 0.00005,
+        volume_step: 0.01,
+        volume_min: 0.01,
+        volume_max: 100.0,
+        spread: 1,
         digits: 5,
         ask: 0.0,
         bid: 0.0,
+
+        ..Default::default()
     };
 
     // Valid request
@@ -485,6 +532,7 @@ fn test_tick_spread() {
         ask: 1.14825,
         last: 0.0,
         volume: 0,
+        volume_real: 0.0,
         time_msc: 1780000000000,
         flags: 0,
         event_seq: 0,
@@ -498,37 +546,17 @@ fn test_account_info_helpers() {
         balance: 10000.0,
         equity: 10500.0,
         margin: 500.0,
-        free_margin: 10000.0,
+        margin_free: 10000.0,
         leverage: 100.0,
-        currency: "USD".to_string(),
+        ..Default::default()
     };
-    assert_eq!(acct.profit(), 500.0);
-    assert_eq!(acct.margin_level(), Some(2100.0));
-
-    let no_margin = AccountInfo {
-        balance: 10000.0,
-        equity: 10000.0,
-        margin: 0.0,
-        free_margin: 10000.0,
-        leverage: 100.0,
-        currency: "USD".to_string(),
-    };
-    assert_eq!(no_margin.margin_level(), None);
-
-    let neg_margin = AccountInfo {
-        balance: 10000.0,
-        equity: 10000.0,
-        margin: -5.0,
-        free_margin: 10000.0,
-        leverage: 100.0,
-        currency: "USD".to_string(),
-    };
-    assert_eq!(neg_margin.margin_level(), None);
+    assert_eq!(acct.equity - acct.balance, 500.0);
+    assert_eq!(acct.margin_free, 10000.0);
 }
 
 #[test]
 fn test_protocol_version() {
-    assert_eq!(PROTOCOL_VERSION, 8);
+    assert_eq!(PROTOCOL_VERSION, 9);
 }
 
 #[test]
@@ -542,6 +570,11 @@ fn test_trade_result_from_raw() {
         position: 112233,
         volume: 0.5,
         price: 1.0850,
+        bid: 0.0,
+        ask: 0.0,
+        comment: [0u8; 32],
+        request_id: 0,
+        retcode_external: 0,
     };
     let res = TradeResult::from_raw(raw);
     assert_eq!(res.retcode, 10009);
@@ -556,17 +589,24 @@ fn test_trade_result_from_raw() {
 fn test_trade_result_wire_abi_layout() {
     use mt5_bridge::ffi::Mt5TradeResult;
 
-    // Simulate the exact 44-byte binary stream generated by MQL5 serialization:
-    // retcode (u32, 4) + deal (u64, 8) + order (u64, 8) + position (u64, 8) + volume (f64, 8) + price (f64, 8)
-    let mut bytes = Vec::with_capacity(44);
+    // Simulate the exact 104-byte binary stream generated by MQL5 serialization:
+    // retcode (u32, 4) + deal (u64, 8) + order (u64, 8) + position (u64, 8) +
+    // volume (f64, 8) + price (f64, 8) + bid (f64, 8) + ask (f64, 8) +
+    // comment ([u8; 32]) + request_id (u64, 8) + retcode_external (u32, 4)
+    let mut bytes = Vec::with_capacity(104);
     bytes.extend_from_slice(&10009u32.to_le_bytes());
     bytes.extend_from_slice(&111111u64.to_le_bytes());
     bytes.extend_from_slice(&222222u64.to_le_bytes());
     bytes.extend_from_slice(&333333u64.to_le_bytes());
     bytes.extend_from_slice(&0.37f64.to_le_bytes());
     bytes.extend_from_slice(&1.23456f64.to_le_bytes());
+    bytes.extend_from_slice(&0.55f64.to_le_bytes());
+    bytes.extend_from_slice(&0.66f64.to_le_bytes());
+    bytes.extend_from_slice(&[0u8; 32]);
+    bytes.extend_from_slice(&999999u64.to_le_bytes());
+    bytes.extend_from_slice(&42u32.to_le_bytes());
 
-    assert_eq!(bytes.len(), 44);
+    assert_eq!(bytes.len(), 104);
 
     let raw: Mt5TradeResult =
         unsafe { std::ptr::read_unaligned(bytes.as_ptr() as *const Mt5TradeResult) };
@@ -578,12 +618,18 @@ fn test_trade_result_wire_abi_layout() {
         raw.volume,
         raw.price,
     );
+    let (raw_bid, raw_ask, raw_request_id, raw_retcode_external) =
+        (raw.bid, raw.ask, raw.request_id, raw.retcode_external);
     assert_eq!(raw_retcode, 10009);
     assert_eq!(raw_deal, 111111);
     assert_eq!(raw_order, 222222);
     assert_eq!(raw_position, 333333);
     assert!((raw_volume - 0.37).abs() < 1e-6);
     assert!((raw_price - 1.23456).abs() < 1e-6);
+    assert!((raw_bid - 0.55).abs() < 1e-6);
+    assert!((raw_ask - 0.66).abs() < 1e-6);
+    assert_eq!(raw_request_id, 999999);
+    assert_eq!(raw_retcode_external, 42);
 
     let res = TradeResult::from_raw(raw);
     assert_eq!(res.retcode, 10009);
@@ -592,6 +638,10 @@ fn test_trade_result_wire_abi_layout() {
     assert_eq!(res.position, 333333);
     assert!((res.volume - 0.37).abs() < 1e-6);
     assert!((res.price - 1.23456).abs() < 1e-6);
+    assert!((res.bid - 0.55).abs() < 1e-6);
+    assert!((res.ask - 0.66).abs() < 1e-6);
+    assert_eq!(res.request_id, 999999);
+    assert_eq!(res.retcode_external, 42);
     assert_eq!(res.status(), mt5_bridge::types::TradeStatus::Filled);
     assert!(res.is_success());
     assert!(res.is_filled());
@@ -659,6 +709,11 @@ fn test_position_wire_decoding_and_helpers() {
         swap: -2.30,
         symbol,
         comment,
+        identifier: 5555,
+        reason: 3,
+        time_msc: 1700000000123,
+        time_update: 1700000100,
+        time_update_msc: 1700000100456,
     };
 
     let pos = Position::from_raw(raw);
@@ -678,6 +733,11 @@ fn test_position_wire_decoding_and_helpers() {
     assert_eq!(pos.swap, -2.30);
     assert_eq!(pos.symbol, "EURUSD");
     assert_eq!(pos.comment, "cid:ord-1234");
+    assert_eq!(pos.identifier, 5555);
+    assert_eq!(pos.reason, 3);
+    assert_eq!(pos.time_msc, 1700000000123);
+    assert_eq!(pos.time_update, 1700000100);
+    assert_eq!(pos.time_update_msc, 1700000100456);
 
     // Test Sell position
     raw.position_type = 1;
@@ -694,25 +754,51 @@ fn test_working_order_wire_decoding_and_helpers() {
     let mut comment = [0u8; 32];
     comment[..17].copy_from_slice(b"cid:ord-5678:test");
 
+    let mut external_id = [0u8; 32];
+    external_id[..8].copy_from_slice(b"EXT-2002");
+
     let mut raw = mt5_bridge::ffi::Mt5Order {
         ticket: 2002,
         time_setup: 1700000010,
+        time_setup_msc: 1700000010123,
+        time_done: 1700000020,
+        time_done_msc: 1700000020456,
+        time_expiration: 1700003600,
         order_type: 2, // BuyLimit
+        type_time: 2,
+        type_filling: 1,
+        state: 4,
         magic: 998877,
+        position_id: 3002,
+        position_by_id: 4002,
+        reason: 3,
         volume_initial: 1.0,
         volume_current: 0.4,
         price_open: 1.08000,
         sl: 1.07500,
         tp: 1.09000,
         price_current: 1.08300,
+        price_stoplimit: 1.07950,
         symbol,
         comment,
+        external_id,
     };
 
     let ord = WorkingOrder::from_raw(raw);
     assert_eq!(ord.ticket, 2002);
     assert_eq!(ord.time_setup, 1700000010);
+    assert_eq!(ord.time_setup_msc, 1700000010123);
+    assert_eq!(ord.time_done, 1700000020);
+    assert_eq!(ord.time_done_msc, 1700000020456);
+    assert_eq!(ord.time_expiration, 1700003600);
     assert_eq!(ord.order_type, OrderType::BuyLimit);
+    assert_eq!(ord.type_time, 2);
+    assert_eq!(ord.type_filling, 1);
+    assert_eq!(ord.state, 4);
+    assert_eq!(ord.magic, 998877);
+    assert_eq!(ord.position_id, 3002);
+    assert_eq!(ord.position_by_id, 4002);
+    assert_eq!(ord.reason, 3);
     assert!(ord.matches_magic(998877));
     assert_eq!(ord.volume_initial, 1.0);
     assert_eq!(ord.volume_current, 0.4);
@@ -720,8 +806,10 @@ fn test_working_order_wire_decoding_and_helpers() {
     assert_eq!(ord.stop_loss, 1.07500);
     assert_eq!(ord.take_profit, 1.09000);
     assert_eq!(ord.price_current, 1.08300);
+    assert_eq!(ord.price_stoplimit, 1.07950);
     assert_eq!(ord.symbol, "GBPUSD");
     assert_eq!(ord.comment, "cid:ord-5678:test");
+    assert_eq!(ord.external_id, "EXT-2002");
 
     // Test different order types
     raw.order_type = 3;
@@ -844,6 +932,11 @@ fn test_tracked_order_lifecycle_and_accounting() {
         position: 301,
         volume: 0.4,
         price: 1.0855,
+        bid: 0.0,
+        ask: 0.0,
+        comment: "".to_string(),
+        request_id: 0,
+        retcode_external: 0,
     };
     tracked.update_from_trade_result(&partial_res);
     assert_eq!(tracked.state, OrderState::PartiallyFilled);
@@ -863,6 +956,11 @@ fn test_tracked_order_lifecycle_and_accounting() {
         position: 301,
         volume: 1.0,
         price: 1.0860,
+        bid: 0.0,
+        ask: 0.0,
+        comment: "".to_string(),
+        request_id: 0,
+        retcode_external: 0,
     };
     tracked.update_from_trade_result(&fill_res);
     assert_eq!(tracked.state, OrderState::Filled);
@@ -1009,13 +1107,13 @@ fn test_all_wire_abi_layouts_and_sizes() {
     use mt5_bridge::ffi::*;
 
     // Compile-time & runtime ABI packing size assertions
-    assert_eq!(std::mem::size_of::<Mt5SymInfo>(), 76);
+    assert_eq!(std::mem::size_of::<Mt5SymInfo>(), 569);
     assert_eq!(std::mem::size_of::<Mt5Rate>(), 60);
-    assert_eq!(std::mem::size_of::<Mt5Tick>(), 44);
-    assert_eq!(std::mem::size_of::<Mt5TradeResult>(), 44);
-    assert_eq!(std::mem::size_of::<Mt5Position>(), 148);
-    assert_eq!(std::mem::size_of::<Mt5Order>(), 140);
-    assert_eq!(std::mem::size_of::<Mt5Deal>(), 152);
+    assert_eq!(std::mem::size_of::<Mt5Tick>(), 52);
+    assert_eq!(std::mem::size_of::<Mt5TradeResult>(), 104);
+    assert_eq!(std::mem::size_of::<Mt5Position>(), 184);
+    assert_eq!(std::mem::size_of::<Mt5Order>(), 244);
+    assert_eq!(std::mem::size_of::<Mt5Deal>(), 204);
     assert_eq!(std::mem::size_of::<PacketHdr>(), 16);
     assert_eq!(std::mem::size_of::<Mt5TickEvent>(), 88);
     assert_eq!(std::mem::size_of::<Mt5TradeEvent>(), 176);
@@ -1165,17 +1263,19 @@ fn test_symbol_info_lot_and_point_helpers() {
     assert_eq!(SymbolInfo::calculate_lot_digits(-0.01), 2);
 
     let sym = SymbolInfo {
-        symbol: "TEST".to_string(),
+        name: "TEST".to_string(),
         point: 0.0001,
-        tick_value: 10.0,
-        tick_size: 0.0001,
-        lot_step: 0.01,
-        min_lot: 0.01,
-        max_lot: 50.0,
-        spread: 1.5,
+        trade_tick_value: 10.0,
+        trade_tick_size: 0.0001,
+        volume_step: 0.01,
+        volume_min: 0.01,
+        volume_max: 50.0,
+        spread: 1,
         digits: 4,
         ask: 0.0,
         bid: 0.0,
+
+        ..Default::default()
     };
     assert_eq!(sym.lot_digits(), 2);
     assert!(sym.is_min_lot_zero_aligned());
@@ -1186,17 +1286,19 @@ fn test_symbol_info_lot_and_point_helpers() {
 #[test]
 fn test_order_request_stops_validation_with_symbol() {
     let sym = SymbolInfo {
-        symbol: "EURUSD".to_string(),
+        name: "EURUSD".to_string(),
         point: 0.00001,
-        tick_value: 1.0,
-        tick_size: 0.00005,
-        lot_step: 0.01,
-        min_lot: 0.01,
-        max_lot: 100.0,
-        spread: 1.2,
+        trade_tick_value: 1.0,
+        trade_tick_size: 0.00005,
+        volume_step: 0.01,
+        volume_min: 0.01,
+        volume_max: 100.0,
+        spread: 1,
         digits: 5,
         ask: 0.0,
         bid: 0.0,
+
+        ..Default::default()
     };
 
     // SL not aligned to tick size (0.00005)
@@ -1423,6 +1525,7 @@ async fn test_event_bus_tick_fanout_and_isolation() {
         volume: 10,
         time_msc: 1710000000123,
         flags: 6,
+        volume_real: 0.0,
         event_seq: 0,
     };
 
@@ -1457,6 +1560,7 @@ async fn test_tick_subscription_latest_mode_auto_drop_lag() {
             volume: i as u64,
             time_msc: (1710000000 + i) * 1000,
             flags: 6,
+            volume_real: 0.0,
             event_seq: i as u64,
         };
         bus.dispatch_tick(tick);
@@ -1486,6 +1590,7 @@ async fn test_tick_subscription_lossless_mode_checked_lag() {
             volume: i as u64,
             time_msc: (1710000000 + i) * 1000,
             flags: 6,
+            volume_real: 0.0,
             event_seq: i as u64,
         };
         bus.dispatch_tick(tick);
@@ -1829,6 +1934,11 @@ fn test_trading_backend_close_position_alias() {
                 position: ticket,
                 volume: 1.0,
                 price: 1.0,
+                bid: 0.0,
+                ask: 0.0,
+                comment: "".to_string(),
+                request_id: 0,
+                retcode_external: 0,
             })
         }
         fn order_modify_with_magic(
@@ -1889,6 +1999,11 @@ impl TradingBackend for FillBackend {
             position: 1001,
             volume: req.volume,
             price: req.price,
+            bid: 0.0,
+            ask: 0.0,
+            comment: "".to_string(),
+            request_id: 0,
+            retcode_external: 0,
         })
     }
     fn order_close_with_magic(&self, ticket: u64, _magic: u64) -> Result<TradeResult> {
@@ -1900,6 +2015,11 @@ impl TradingBackend for FillBackend {
             position: 0,
             volume: 0.0,
             price: 0.0,
+            bid: 0.0,
+            ask: 0.0,
+            comment: "".to_string(),
+            request_id: 0,
+            retcode_external: 0,
         })
     }
     fn order_modify_with_magic(
@@ -1943,6 +2063,11 @@ impl TradingBackend for PendingFillBackend {
             position: 0,
             volume: req.volume,
             price: req.price,
+            bid: 0.0,
+            ask: 0.0,
+            comment: "".to_string(),
+            request_id: 0,
+            retcode_external: 0,
         })
     }
     fn order_close_with_magic(&self, _ticket: u64, _magic: u64) -> Result<TradeResult> {

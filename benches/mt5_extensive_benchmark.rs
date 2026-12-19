@@ -29,6 +29,11 @@ impl TradingBackend for BenchBackend {
             position: t,
             volume: req.volume,
             price: 1.08500,
+            bid: 0.0,
+            ask: 0.0,
+            comment: "".to_string(),
+            request_id: 0,
+            retcode_external: 0,
         })
     }
 
@@ -40,6 +45,11 @@ impl TradingBackend for BenchBackend {
             position: ticket,
             volume: 0.0,
             price: 1.08500,
+            bid: 0.0,
+            ask: 0.0,
+            comment: "".to_string(),
+            request_id: 0,
+            retcode_external: 0,
         })
     }
 
@@ -57,6 +67,11 @@ impl TradingBackend for BenchBackend {
             position: ticket,
             volume: 0.0,
             price: 1.08500,
+            bid: 0.0,
+            ask: 0.0,
+            comment: "".to_string(),
+            request_id: 0,
+            retcode_external: 0,
         })
     }
 
@@ -148,6 +163,11 @@ fn main() {
             profit: 5.0,
             symbol: "EURUSD".to_string(),
             comment: "".to_string(),
+            identifier: 0,
+            reason: 0,
+            time_msc: 0,
+            time_update: 0,
+            time_update_msc: 0,
         });
     }
     bench("position_book (1,000 pos snapshot)", 100, || {

@@ -67,7 +67,7 @@ uint  WaitForSingleObject(long hHandle, uint dwMilliseconds);
 #define TIMER_INTERVAL_MS       50
 #define MAX_PAYLOAD_SIZE        16777216 // 16 MB payload upper bound
 // Wire protocol handshake version.
-#define PROTOCOL_VERSION        8
+#define PROTOCOL_VERSION        9
 #define WIRE_ID_LEN             13       // length of the hashed client-order-id token in comments
 
 //---- Packet kinds (protocol v5+)
@@ -123,6 +123,14 @@ uint  WaitForSingleObject(long hHandle, uint dwMilliseconds);
 #define CMD_CALENDAR_EVENTS   25
 #define CMD_CALENDAR_COUNTRIES 26
 #define CMD_STATS             27
+#define CMD_TERMINAL_INFO     28
+#define CMD_RATES_FROM        29
+#define CMD_RATES_FROM_POS    30
+#define CMD_TICKS_FROM        31
+#define CMD_TICKS_RANGE       32
+#define CMD_HISTORY_ORDERS_TOTAL 33
+#define CMD_HISTORY_ORDERS_GET 34
+#define CMD_VERSION              35
 
 enum ENUM_SERVER_TIME_CONVENTION {
     SERVER_TIME_FIXED = 0,
@@ -227,7 +235,7 @@ bool PipeWriteExact(long h, const uchar &data[], uint len) {
         } else {
             // Buffer full or client not reading: time out after 1000ms (1,000,000 us) to avoid freezing chart thread
             if (GetMicrosecondCount() - start_us > 1000000) {
-                Print("MT5Bridge: PipeWriteExact timed out (1000ms), pipe congested or client unresponsive");
+                Print("MT5Bridge: PipeWriteExact timed out (1000ms) on pipe=", h, ", pipe congested or client unresponsive");
                 return false;
             }
             Sleep(1);
@@ -355,10 +363,6 @@ void PackI64(uchar &b[], long v) {
 
 void PackU64(uchar &b[], ulong v) { PackI64(b, (long)v); }
 
-// The number of bytes reserved for the account currency in the account
-// response.
-#define ACCOUNT_CURRENCY_FIELD 32
-
 // Pack a NUL-padded, fixed-size (32 byte) string field.
 void PackFixedString32(uchar &data[], const string s) {
     uchar str_bytes[32];
@@ -387,6 +391,14 @@ void PackStr(uchar &b[], const string s) {
     int n = ArraySize(b);
     ArrayResize(b, n + len);
     ArrayCopy(b, bytes, n, 0, len);
+}
+
+// Append raw bytes to a payload buffer.
+void PackBytes(uchar &b[], const uchar &src[], int count) {
+    if (count <= 0) return;
+    int n = ArraySize(b);
+    ArrayResize(b, n + count);
+    ArrayCopy(b, src, n, 0, count);
 }
 
 // ── Response senders (protocol v6+) ─────────────────────────────────────────

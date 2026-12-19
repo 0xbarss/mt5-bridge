@@ -24,11 +24,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for s in &page {
         println!(
             "  {:<8} digits={} point={} min_lot={} max_lot={} lot_step={} spread={} bid={} ask={}",
-            s.symbol, s.digits, s.point, s.min_lot, s.max_lot, s.lot_step, s.spread, s.bid, s.ask
+            s.name,
+            s.digits,
+            s.point,
+            s.volume_min,
+            s.volume_max,
+            s.volume_step,
+            s.spread,
+            s.bid,
+            s.ask
         );
     }
     assert_eq!(page.len(), 5);
-    assert!(!page[0].symbol.is_empty());
+    assert!(!page[0].name.is_empty());
 
     // ---- Symbols all (paged internally) ----
     let all = client.symbols()?;
@@ -38,23 +46,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // ---- Symbols filtered by predicate ----
     let majors: Vec<_> =
-        client.symbols_filtered(|s| s.symbol.starts_with("EUR") || s.symbol.starts_with("GBP"))?;
+        client.symbols_filtered(|s| s.name.starts_with("EUR") || s.name.starts_with("GBP"))?;
     println!("\n--- filtered (EUR*/GBP*) ---");
     for s in &majors {
         println!(
             "  {} (digits={}, min_lot={})",
-            s.symbol, s.digits, s.min_lot
+            s.name, s.digits, s.volume_min
         );
     }
     assert!(!majors.is_empty());
 
     // ---- symbol_select: deselect then select ----
     let some = &all[0];
-    let deselect_ok = client.symbol_select(&some.symbol, false).is_ok();
-    let select_ok = client.symbol_select(&some.symbol, true).is_ok();
+    let deselect_ok = client.symbol_select(&some.name, false).is_ok();
+    let select_ok = client.symbol_select(&some.name, true).is_ok();
     println!(
         "\n--- symbol_select on {}: deselect={}, select={} ---",
-        some.symbol, deselect_ok, select_ok
+        some.name, deselect_ok, select_ok
     );
     // Note: MT5 returns an error if re-selecting an already-active symbol; we
     // tolerate that and only assert on a clean deselect->select cycle.

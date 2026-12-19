@@ -1,6 +1,7 @@
 """End-to-end Python tests backed by the deterministic in-memory FakeEaServer."""
 
 import asyncio
+import pytest
 
 import mt5_bridge_py as mb
 from mt5_bridge_py import testing
@@ -14,15 +15,189 @@ def test_fake_pipe_account_market_and_ping():
     assert acct.balance == 25_000.0
     assert acct.equity == 24_500.0
     assert acct.currency == "EUR"
+    assert acct.login == 101
+    assert acct.trade_mode == 2
+    assert acct.leverage == 100.0
+    assert acct.limit_orders == 50
+    assert acct.margin_so_mode == 1
+    assert acct.trade_allowed is True
+    assert acct.trade_expert is True
+    assert acct.margin_mode == 2
+    assert acct.currency_digits == 2
+    assert acct.fifo_close is True
+    assert acct.profit == -500.0
+    assert acct.margin_free == 24_500.0
+    assert acct.margin_so_call == 50.0
+    assert acct.margin_so_so == 30.0
+    assert acct.margin_initial == 100.0
+    assert acct.margin_maintenance == 50.0
+    assert acct.assets == 25_200.0
+    assert acct.liabilities == 200.0
+    assert acct.commission_blocked == 0.0
+    assert acct.name == "Fake Account"
+    assert acct.server == "Demo-Server"
+    assert acct.company == "Fake Broker"
+    assert acct.free_margin == 24_500.0
+
+    term = client.terminal_info()
+    assert isinstance(term, mb.PyTerminalInfo)
+    assert term.community_account is True
+    assert term.community_connection is True
+    assert term.connected is True
+    assert term.dlls_allowed is False
+    assert term.trade_allowed is True
+    assert term.tradeapi_disabled is False
+    assert term.email_enabled is False
+    assert term.ftp_enabled is False
+    assert term.notifications_enabled is True
+    assert term.mqid is True
+    assert term.build == 4620
+    assert term.maxbars == 100_000
+    assert term.codepage == 1252
+    assert term.ping_last == 15_250
+    assert term.community_balance == 42.5
+    assert term.retransmission == 0.25
+    assert term.company == "Fake Broker"
+    assert term.name == "MetaTrader 5 Fake Terminal"
+    assert term.language == "English"
+    assert term.path == r"C:\Program Files\MetaTrader 5"
+    assert term.data_path == r"C:\Users\Trader\AppData\Roaming\MetaQuotes\Terminal\FAKE"
+    assert term.commondata_path == r"C:\Users\Trader\AppData\Roaming\MetaQuotes\Terminal\Common"
+    assert term.server_time_convention == "new_york_dst"
+    assert term.server_utc_offset_seconds == 10800
+    assert term.convert_to_utc is True
+    assert "TerminalInfo(build=4620" in repr(term)
+
+    term_kw = mb.PyTerminalInfo(build=4700, connected=True, trade_allowed=True, name="Custom")
+    assert term_kw.build == 4700
+    assert term_kw.connected is True
+    assert term_kw.trade_allowed is True
+    assert term_kw.name == "Custom"
+
+    ver = client.version()
+    assert isinstance(ver, mb.PyVersionInfo)
+    assert ver.build == 4620
+    assert ver.mql_build == 4620
+    assert ver.release_date == "Dec 19 2026"
+    assert "VersionInfo(build=4620" in repr(ver)
+
+    ver_kw = mb.PyVersionInfo(build=4700, mql_build=4700, release_date="Jan 1 2027")
+    assert ver_kw.build == 4700
+    assert ver_kw.mql_build == 4700
+    assert ver_kw.release_date == "Jan 1 2027"
 
     ping = client.ping()
     assert ping.protocol >= 1
 
     tick = client.symbol_tick("EURUSD")
     assert tick.bid < tick.ask
+    assert isinstance(tick.volume_real, float)
 
     info = client.symbol_info("EURUSD")
+    assert info.name == "EURUSD"
+    assert info.symbol == "EURUSD"
+    assert info.custom is False
+    assert info.chart_mode == 1
+    assert info.select is True
+    assert info.visible is True
+    assert info.session_deals == 42
+    assert info.session_buy_orders == 3
+    assert info.session_sell_orders == 4
+    assert info.volume == 100
+    assert info.volumehigh == 200
+    assert info.volumelow == 50
+    assert info.time == 1_700_000_000
     assert info.digits == 5
+    assert info.spread == 2
+    assert info.spread_float is True
+    assert info.ticks_bookdepth == 10
+    assert info.trade_calc_mode == 0
+    assert info.trade_mode == 4
+    assert info.start_time == 0
+    assert info.expiration_time == 0
+    assert info.trade_stops_level == 10
+    assert info.trade_freeze_level == 5
+    assert info.trade_exemode == 2
+    assert info.swap_mode == 1
+    assert info.swap_rollover3days == 3
+    assert info.margin_hedged_use_leg is True
+    assert info.expiration_mode == 1
+    assert info.filling_mode == 1
+    assert info.order_mode == 127
+    assert info.order_gtc_mode == 0
+    assert info.option_mode == 0
+    assert info.option_right == 0
+    assert info.bid == 1.0850
+    assert info.bidhigh == 1.0900
+    assert info.bidlow == 1.0800
+    assert info.ask == 1.0852
+    assert info.askhigh == 1.0900
+    assert info.asklow == 1.0800
+    assert info.last == 1.0851
+    assert info.lasthigh == 1.0900
+    assert info.lastlow == 1.0800
+    assert info.volume_real == 100.25
+    assert info.volumehigh_real == 200.5
+    assert info.volumelow_real == 50.25
+    assert info.option_strike == 1.1
+    assert info.point == 0.00001
+    assert info.trade_tick_value == 1.0
+    assert info.trade_tick_value_profit == 1.1
+    assert info.trade_tick_value_loss == 0.9
+    assert info.trade_tick_size == 0.00001
+    assert info.trade_contract_size == 100_000.0
+    assert info.trade_accrued_interest == 0.01
+    assert info.trade_face_value == 1_000.0
+    assert info.trade_liquidity_rate == 0.02
+    assert info.volume_min == 0.01
+    assert info.volume_max == 100.0
+    assert info.volume_step == 0.01
+    assert info.volume_limit == 200.0
+    assert info.swap_long == -0.5
+    assert info.swap_short == -0.3
+    assert info.margin_initial == 1.0
+    assert info.margin_maintenance == 0.5
+    assert info.session_volume == 100.0
+    assert info.session_turnover == 1000.0
+    assert info.session_interest == 0.5
+    assert info.session_buy_orders_volume == 60.0
+    assert info.session_sell_orders_volume == 40.0
+    assert info.session_open == 1.0840
+    assert info.session_close == 1.0845
+    assert info.session_aw == 1.0851
+    assert info.session_price_settlement == 1.0850
+    assert info.session_price_limit_min == 1.0700
+    assert info.session_price_limit_max == 1.1000
+    assert info.margin_hedged == 1.0
+    assert info.price_change == 0.0010
+    assert info.price_volatility == 0.0020
+    assert info.price_theoretical == 0.0
+    assert info.price_greeks_delta == 0.0
+    assert info.price_greeks_theta == 0.0
+    assert info.price_greeks_gamma == 0.0
+    assert info.price_greeks_vega == 0.0
+    assert info.price_greeks_rho == 0.0
+    assert info.price_greeks_omega == 0.0
+    assert info.price_sensitivity == 0.0
+    assert info.basis == 0.0
+    assert info.category == "Forex"
+    assert info.currency_base == "EUR"
+    assert info.currency_profit == "USD"
+    assert info.currency_margin == "EUR"
+    assert info.bank == "Fake Bank"
+    assert info.description == "Euro vs US Dollar"
+    assert info.exchange == "FX"
+    assert info.formula == "EURUSD"
+    assert info.isin == "US0000000000"
+    assert info.name == "EURUSD"
+    assert info.page == "overview"
+    assert info.path == "Forex\\Majors"
+    # Legacy aliases remain readable and writable.
+    assert info.tick_value == 1.0
+    assert info.tick_size == 0.00001
+    assert info.lot_step == 0.01
+    assert info.min_lot == 0.01
+    assert info.max_lot == 100.0
 
     bars = client.copy_bars("EURUSD", "M1", 1_700_000_000, 1_700_000_600)
     assert len(bars) >= 1
@@ -30,6 +205,13 @@ def test_fake_pipe_account_market_and_ping():
     assert client.symbols_total() == 2
     syms = client.symbols_page(0, 10)
     assert [s.symbol for s in syms] == ["EURUSD", "GBPUSD"]
+    assert [s.name for s in syms] == ["EURUSD", "GBPUSD"]
+    assert syms[0].trade_mode == 4
+    assert syms[0].filling_mode == 1
+    assert syms[0].currency_base == "EUR"
+    assert syms[0].description == "Euro vs US Dollar"
+    assert syms[1].currency_base == "EUR"
+    assert syms[1].name == "GBPUSD"
 
     client.shutdown()
 
@@ -177,6 +359,15 @@ def test_fake_pipe_filters_counts_symbols_cache_and_partial_close():
     assert client.positions_total() == 2
     assert client.orders_total() == 0
     assert client.history_deals_total(0, 2_000_000_000) == 2
+    assert client.history_orders_total(0, 2_000_000_000) == 2
+    assert client.history_orders_total(1_700_000_200, 1_700_000_200) == 2
+    assert client.history_orders_total(1_700_000_201, 2_000_000_000) == 0
+    try:
+        client.history_orders_total(2_000_000_000, 1_700_000_000)
+        raise AssertionError("expected InvalidTimeRange error")
+    except mb.Mt5Error as err:
+        assert err.start == 2_000_000_000
+        assert err.end == 1_700_000_000
 
     assert len(client.positions(magic=101)) == 1
     assert len(client.positions(symbol="GBPUSD")) == 1
@@ -184,6 +375,53 @@ def test_fake_pipe_filters_counts_symbols_cache_and_partial_close():
     assert len(client.positions(ticket=r1.order)) == 1
     assert len(client.deals(0, 2_000_000_000, magic=202)) == 1
     assert len(client.deals(0, 2_000_000_000, symbol="EURUSD")) == 1
+    assert client.deals(0, 2_000_000_000, symbol="EURUSD")[0].symbol == "EURUSD"
+    group_deals = client.deals(0, 2_000_000_000, group="*USD*,!*EUR*")
+    assert len(group_deals) == 1
+    assert group_deals[0].symbol == "GBPUSD"
+    by_ticket = client.deals(0, 0, ticket=r1.deal)
+    assert len(by_ticket) == 1
+    assert by_ticket[0].ticket == r1.deal
+    assert by_ticket[0].magic == 101
+    by_position = client.deals(0, 0, position=r2.order)
+    assert len(by_position) == 1
+    assert by_position[0].position_id == r2.order
+    assert by_position[0].symbol == "GBPUSD"
+    assert client.deals(0, 0, ticket=r1.order) == []
+    assert client.deals(1_700_000_201, 2_000_000_000) == []
+    try:
+        client.deals(2_000_000_000, 1_700_000_000)
+        raise AssertionError("expected InvalidTimeRange error")
+    except mb.Mt5Error as err:
+        assert err.start == 2_000_000_000
+        assert err.end == 1_700_000_000
+
+    history_orders = client.history_orders(0, 2_000_000_000)
+    assert len(history_orders) == 2
+    assert {h.ticket for h in history_orders} == {r1.order, r2.order}
+    hist1 = next(h for h in history_orders if h.ticket == r1.order)
+    assert isinstance(hist1, mb.PyHistoryOrder)
+    assert hist1.state == 3
+    assert hist1.magic == 101
+    assert hist1.position_id == r1.order
+    assert hist1.symbol == "EURUSD"
+    assert hist1.comment.startswith("cid:")
+    assert hist1.time_setup == 1_700_000_200
+    assert hist1.time_done == 1_700_000_200
+    assert abs(hist1.volume_initial - 0.30) < 1e-6
+    assert hist1.volume_current == 0.0
+    assert len(client.history_orders(0, 2_000_000_000, group="*USD*,!*EUR*")) == 1
+    assert client.history_orders(0, 2_000_000_000, group="*USD*,!*EUR*")[0].ticket == r2.order
+    assert len(client.history_orders(0, 0, ticket=r1.order)) == 1
+    assert client.history_orders(0, 0, ticket=r1.order)[0].magic == 101
+    assert len(client.history_orders(0, 0, position=r2.order)) == 1
+    assert client.history_orders(1_700_000_201, 2_000_000_000) == []
+    try:
+        client.history_orders(2_000_000_000, 1_700_000_000)
+        raise AssertionError("expected InvalidTimeRange error")
+    except mb.Mt5Error as err:
+        assert err.start == 2_000_000_000
+        assert err.end == 1_700_000_000
 
     # Partial close
     partial = client.order_close(r1.order, volume=0.10, deviation=15, magic=101)
@@ -221,7 +459,12 @@ def test_fake_pipe_async_client_parity():
 
         client.set_symbol_cache_ttl(10.0)
         info = await client.symbol_info_fresh("EURUSD")
+        assert info.name == "EURUSD"
+        assert info.symbol == "EURUSD"
         assert info.digits == 5
+        assert info.trade_mode == 4
+        assert info.volume_min == 0.01
+        assert info.currency_base == "EUR"
         client.clear_symbol_cache()
 
         assert await client.symbols_total() == 2
@@ -234,9 +477,34 @@ def test_fake_pipe_async_client_parity():
         assert await client.positions_total() == 1
         assert await client.orders_total() == 0
         assert await client.history_deals_total(0, 2_000_000_000) == 1
+        assert await client.history_orders_total(0, 2_000_000_000) == 1
+        assert await client.history_orders_total(1_700_000_201, 2_000_000_000) == 0
         assert len(await client.positions(magic=77, symbol="EURUSD")) == 1
         assert len(await client.pending_orders(magic=77)) == 0
         assert len(await client.deals(0, 2_000_000_000, magic=77)) == 1
+        assert len(await client.deals(0, 2_000_000_000, symbol="EURUSD")) == 1
+        assert await client.deals(0, 2_000_000_000, group="*USD*,!*EUR*") == []
+        assert len(await client.deals(0, 2_000_000_000, group="*USD*")) == 1
+        by_ticket = await client.deals(0, 0, ticket=res.deal)
+        assert len(by_ticket) == 1
+        assert by_ticket[0].ticket == res.deal
+        by_position = await client.deals(0, 0, position=res.order)
+        assert len(by_position) == 1
+        assert by_position[0].position_id == res.order
+        try:
+            await client.deals(2_000_000_000, 1_700_000_000)
+            raise AssertionError("expected InvalidTimeRange error")
+        except mb.Mt5Error as err:
+            assert err.start == 2_000_000_000
+            assert err.end == 1_700_000_000
+        history_orders = await client.history_orders(0, 2_000_000_000)
+        assert len(history_orders) == 1
+        assert isinstance(history_orders[0], mb.PyHistoryOrder)
+        assert history_orders[0].ticket == res.order
+        assert history_orders[0].state == 3
+        assert history_orders[0].magic == 77
+        assert len(await client.history_orders(0, 0, ticket=res.order)) == 1
+        assert len(await client.history_orders(0, 2_000_000_000, group="*USD*,!*EUR*")) == 0
 
         mod = await client.order_modify(res.order, "set", 1.0750, "keep", 0.0)
         assert mod.retcode == 10009
@@ -255,6 +523,114 @@ def test_fake_pipe_async_client_parity():
     asyncio.run(run())
 
 
+def test_py_working_order_official_fields():
+    wo = mb.PyWorkingOrder()
+    assert wo.ticket == 0
+    assert wo.time_setup == 0
+    assert wo.time_setup_msc == 0
+    assert wo.time_done == 0
+    assert wo.time_done_msc == 0
+    assert wo.time_expiration == 0
+    assert wo.order_type == ""
+    assert wo.type_time == 0
+    assert wo.type_filling == 0
+    assert wo.state == 0
+    assert wo.magic == 0
+    assert wo.position_id == 0
+    assert wo.position_by_id == 0
+    assert wo.reason == 0
+    assert wo.volume_initial == 0.0
+    assert wo.volume_current == 0.0
+    assert wo.price_open == 0.0
+    assert wo.stop_loss == 0.0
+    assert wo.take_profit == 0.0
+    assert wo.price_current == 0.0
+    assert wo.price_stoplimit == 0.0
+    assert wo.symbol == ""
+    assert wo.comment == ""
+    assert wo.external_id == ""
+    assert "WorkingOrder(ticket=0" in repr(wo)
+
+    wo.time_expiration = 1_800_000_000
+    wo.state = 4
+    wo.position_id = 55
+    wo.price_stoplimit = 1.0795
+    wo.external_id = "EXT-1"
+    assert wo.time_expiration == 1_800_000_000
+    assert wo.state == 4
+    assert wo.position_id == 55
+    assert wo.price_stoplimit == 1.0795
+    assert wo.external_id == "EXT-1"
+
+
+def test_fake_pipe_pending_order_exposes_wide_fields():
+    client = testing.connect_fake()
+    try:
+        res = client.order_send(
+            "EURUSD",
+            "buy_limit",
+            0.25,
+            1.0800,
+            sl=1.0700,
+            tp=1.1000,
+            expiration=2_000_000_000,
+            magic=88,
+            client_order_id="pending-wide-1",
+        )
+        assert res.retcode == 10008
+        assert res.deal == 0
+
+        orders = client.pending_orders(magic=88, symbol="EURUSD")
+        assert len(orders) == 1
+        order = orders[0]
+        assert order.ticket == res.order
+        assert order.time_setup == 1_700_000_200
+        assert order.time_setup_msc == 1_700_000_200_000
+        assert order.time_done == 0
+        assert order.time_done_msc == 0
+        assert order.time_expiration == 2_000_000_000
+        assert order.order_type == "buy_limit"
+        assert order.type_time == 2
+        assert order.type_filling == 2
+        assert order.state == 1
+        assert order.magic == 88
+        assert order.position_id == 0
+        assert order.position_by_id == 0
+        assert order.reason == 3
+        assert order.volume_initial == 0.25
+        assert order.volume_current == 0.25
+        assert order.price_open == 1.0800
+        assert order.stop_loss == 1.0700
+        assert order.take_profit == 1.1000
+        assert order.price_current == 1.0852
+        assert order.price_stoplimit == 0.0
+        assert order.symbol == "EURUSD"
+        assert order.comment.startswith("cid:")
+        assert order.external_id == ""
+        assert len(client.pending_orders(symbol="GBPUSD")) == 0
+        assert client.history_orders_total(0, 2_000_000_000) == 1
+        assert client.history_orders_total(1_700_000_200, 1_700_000_200) == 1
+        history_orders = client.history_orders(0, 2_000_000_000)
+        assert len(history_orders) == 1
+        hist_order = history_orders[0]
+        assert isinstance(hist_order, mb.PyHistoryOrder)
+        assert hist_order.ticket == res.order
+        assert hist_order.state == 1
+        assert hist_order.order_type == "buy_limit"
+        assert hist_order.time_expiration == 2_000_000_000
+        assert hist_order.volume_initial == 0.25
+        assert hist_order.volume_current == 0.25
+        assert hist_order.symbol == "EURUSD"
+        assert hist_order.comment.startswith("cid:")
+
+        empty = mb.PyHistoryOrder()
+        assert empty.ticket == 0
+        assert empty.state == 0
+        assert empty.symbol == ""
+    finally:
+        client.shutdown()
+
+
 def test_fake_pipe_symbol_helpers():
     client = testing.connect_fake()
     sym = client.symbol_info("EURUSD")
@@ -268,6 +644,59 @@ def test_fake_pipe_symbol_helpers():
     assert sym.point_value(1.0) > 0.0
     assert sym.price_multiplier() > 0.0
     client.shutdown()
+
+
+def test_py_symbol_info_official_fields_and_legacy_aliases():
+    sym = mb.PySymbolInfo()
+    assert sym.name == ""
+    assert sym.symbol == ""
+    assert sym.trade_tick_value == 0.0
+    assert sym.trade_tick_size == 0.0
+    assert sym.volume_step == 0.0
+    assert sym.volume_min == 0.0
+    assert sym.volume_max == 0.0
+
+    sym.name = "EURUSD"
+    sym.point = 0.00001
+    sym.digits = 5
+    sym.spread = 2
+    sym.volume_min = 0.01
+    sym.volume_max = 100.0
+    sym.volume_step = 0.01
+    sym.trade_tick_value = 1.0
+    sym.trade_tick_size = 0.00001
+    assert sym.symbol == "EURUSD"
+    assert sym.tick_value == 1.0
+    assert sym.tick_size == 0.00001
+    assert sym.lot_step == 0.01
+    assert sym.min_lot == 0.01
+    assert sym.max_lot == 100.0
+
+    # Setting legacy aliases updates the official fields.
+    sym.symbol = "GBPUSD"
+    sym.tick_value = 2.0
+    sym.tick_size = 0.0001
+    sym.lot_step = 0.1
+    sym.min_lot = 0.1
+    sym.max_lot = 50.0
+    assert sym.name == "GBPUSD"
+    assert sym.trade_tick_value == 2.0
+    assert sym.trade_tick_size == 0.0001
+    assert sym.volume_step == 0.1
+    assert sym.volume_min == 0.1
+    assert sym.volume_max == 50.0
+
+    sym.trade_mode = 4
+    sym.filling_mode = 1
+    sym.currency_base = "GBP"
+    assert sym.trade_mode == 4
+    assert sym.filling_mode == 1
+    assert sym.currency_base == "GBP"
+    assert "SymbolInfo(name=GBPUSD" in repr(sym)
+
+    assert sym.lot_digits() == 1
+    assert abs(sym.round_lot(0.26) - 0.3) < 1e-9
+    assert sym.is_valid_lot(0.3)
 
 
 def test_fake_pipe_rates_and_chunked_history():
@@ -291,6 +720,43 @@ def test_fake_pipe_rates_and_chunked_history():
     assert range_rates[0].spread == 12
     assert range_rates[0].real_volume == 500
     assert range_rates[0].volume == 100
+
+    from_rates = client.copy_rates_from("EURUSD", "M1", t1, 5)
+    assert len(from_rates) == 5
+    assert isinstance(from_rates[0], mb.Rate)
+    assert from_rates[0].time == t0
+    assert from_rates[-1].time == t1
+    assert client.copy_rates_from("EURUSD", "M1", t1, 0) == []
+
+    pos_rates = client.copy_rates_from_pos("EURUSD", "M1", 2, 5)
+    assert len(pos_rates) == 5
+    assert isinstance(pos_rates[0], mb.Rate)
+    assert pos_rates[-1].time == 1_700_000_000 - 2 * 60
+    assert pos_rates[0].time == 1_700_000_000 - 6 * 60
+    assert client.copy_rates_from_pos("EURUSD", "M1", 0, 0) == []
+
+    ticks = client.copy_ticks_from("EURUSD", t0, 5, mb.COPY_TICKS_ALL)
+    assert len(ticks) == 5
+    assert isinstance(ticks[0], mb.PyTick)
+    assert ticks[0].symbol == "EURUSD"
+    assert ticks[0].time == t0
+    assert ticks[0].time_msc == t0 * 1000
+    assert ticks[-1].time == t0 + 4
+    assert ticks[0].flags == (mb.TICK_FLAG_BID | mb.TICK_FLAG_ASK)
+    trade_ticks = client.copy_ticks_from("EURUSD", t0, 2, mb.COPY_TICKS_TRADE)
+    assert len(trade_ticks) == 2
+    assert trade_ticks[0].flags == (mb.TICK_FLAG_LAST | mb.TICK_FLAG_VOLUME)
+    assert client.copy_ticks_from("EURUSD", t0, 0) == []
+
+    trange = client.copy_ticks_range("EURUSD", t0, t0 + 4, mb.COPY_TICKS_ALL)
+    assert len(trange) == 5
+    assert isinstance(trange[0], mb.PyTick)
+    assert trange[0].time == t0
+    assert trange[-1].time == t0 + 4
+    chunked_ticks = client.copy_ticks_range("EURUSD", t0, t0 + 4000, mb.COPY_TICKS_ALL)
+    assert len(chunked_ticks) == 4001
+    assert chunked_ticks[0].time == t0
+    assert chunked_ticks[-1].time == t0 + 4000
 
     chunked = client.copy_rates_chunked("EURUSD", "M1", t0, t1, chunk_bars=2)
     assert len(chunked) == 5
@@ -324,6 +790,22 @@ def test_fake_pipe_rates_and_chunked_history():
         assert len(arange) == 5
         assert arange[0].spread == 12
         assert arange[0].real_volume == 500
+        afrom = await aclient.copy_rates_from("EURUSD", "M1", t1, 5)
+        assert len(afrom) == 5
+        assert afrom[0].time == t0
+        assert afrom[-1].time == t1
+        apos = await aclient.copy_rates_from_pos("EURUSD", "M1", 2, 5)
+        assert len(apos) == 5
+        assert apos[-1].time == 1_700_000_000 - 2 * 60
+        assert apos[0].time == 1_700_000_000 - 6 * 60
+        aticks = await aclient.copy_ticks_from("EURUSD", t0, 5, mb.COPY_TICKS_INFO)
+        assert len(aticks) == 5
+        assert aticks[0].time == t0
+        assert aticks[-1].time == t0 + 4
+        aticks_range = await aclient.copy_ticks_range("EURUSD", t0, t0 + 4, mb.COPY_TICKS_ALL)
+        assert len(aticks_range) == 5
+        assert aticks_range[0].time == t0
+        assert aticks_range[-1].time == t0 + 4
         achunked = await aclient.copy_rates_chunked("EURUSD", "M1", t0, t1, chunk_bars=2)
         assert len(achunked) == 5
         adetailed = await aclient.copy_rates_chunked_detailed("EURUSD", "M1", t0, t1, chunk_bars=2)
@@ -468,6 +950,80 @@ def test_fake_pipe_typed_subscriptions_and_streams():
     asyncio.run(run_async())
 
 
+def test_book_snapshot_imbalance_and_weighted_mid():
+    import mt5_bridge_py as mb
+
+    # Direct construction of levels and a snapshot.
+    lvl = mb.BookLevel(price=1.08500, volume=10.0)
+    assert abs(lvl.price - 1.08500) < 1e-9
+    assert abs(lvl.volume - 10.0) < 1e-9
+
+    snap = mb.BookSnapshot(
+        symbol="EURUSD",
+        time_msc=1_710_000_500_000,
+        bids=[mb.BookLevel(1.08500, 10.0), mb.BookLevel(1.08490, 20.0)],
+        asks=[mb.BookLevel(1.08510, 15.0), mb.BookLevel(1.08520, 25.0)],
+    )
+    assert snap.symbol == "EURUSD"
+    assert snap.time_msc == 1_710_000_500_000
+    assert [l.price for l in snap.bids] == [1.08500, 1.08490]
+    assert [l.price for l in snap.asks] == [1.08510, 1.08520]
+
+    # imbalance across all levels: (10 + 20 - 15 - 25) / (10 + 20 + 15 + 25)
+    assert abs(snap.imbalance(4) - (-10.0 / 70.0)) < 1e-9
+    # top-N limiting: first 2 levels give the same volumes here
+    assert abs(snap.imbalance(2) - (-10.0 / 70.0)) < 1e-9
+    # empty book -> 0.0
+    assert mb.BookSnapshot().imbalance(5) == 0.0
+
+    # weighted_mid: bid 1.08500 @ 10, ask 1.08510 @ 15
+    expected = (1.08500 * 15.0 + 1.08510 * 10.0) / 25.0
+    assert abs(snap.weighted_mid() - expected) < 1e-9
+    # single side -> 0.0
+    assert mb.BookSnapshot(bids=[mb.BookLevel(1.08500, 10.0)]).weighted_mid() == 0.0
+    assert mb.BookSnapshot(asks=[mb.BookLevel(1.08510, 10.0)]).weighted_mid() == 0.0
+
+    # Build a snapshot incrementally from BookEvents via BookStream.
+    stream = mb.BookStream("EURUSD", throttle_ms=0)
+    stream.on_event(mb.BookEvent("EURUSD", 1_710_000_500_000, True, 1.08500, 10.0, 1))
+    stream.on_event(mb.BookEvent("EURUSD", 1_710_000_500_000, True, 1.08490, 20.0, 2))
+    stream.on_event(mb.BookEvent("EURUSD", 1_710_000_500_000, False, 1.08510, 15.0, 3))
+    stream.on_event(mb.BookEvent("EURUSD", 1_710_000_500_000, False, 1.08520, 25.0, 4))
+
+    assert stream.bid_levels == 2
+    assert stream.ask_levels == 2
+
+    snap = stream.snapshot(1_710_000_500_000)
+    assert [l.volume for l in snap.bids] == [10.0, 20.0]
+    assert [l.volume for l in snap.asks] == [15.0, 25.0]
+    assert abs(snap.imbalance(4) - (-10.0 / 70.0)) < 1e-9
+    assert abs(snap.weighted_mid() - expected) < 1e-9
+
+    # Update an existing level.
+    stream.on_event(mb.BookEvent("EURUSD", 1_710_000_500_000, True, 1.08500, 99.0, 5))
+    snap = stream.snapshot(0)
+    assert abs(snap.bids[0].volume - 99.0) < 1e-9
+
+    # Remove a level (volume 0).
+    stream.on_event(mb.BookEvent("EURUSD", 1_710_000_500_000, True, 1.08490, 0.0, 6))
+    snap = stream.snapshot(0)
+    assert len(snap.bids) == 1
+    assert abs(snap.bids[0].price - 1.08500) < 1e-9
+
+    # maybe_emit throttling: first call emits, immediate repeat is throttled.
+    stream2 = mb.BookStream("EURUSD", throttle_ms=500)
+    assert stream2.maybe_emit(0) is not None
+    assert stream2.maybe_emit(0) is None
+
+    # reset clears all levels.
+    stream.reset()
+    snap = stream.snapshot(0)
+    assert snap.bids == []
+    assert snap.asks == []
+    assert stream.bid_levels == 0
+    assert stream.ask_levels == 0
+
+
 def test_fake_pipe_constants_and_enums():
     import asyncio
     import enum
@@ -545,6 +1101,7 @@ def test_fake_pipe_numpy_and_namedtuples():
         "ask",
         "last",
         "volume",
+        "volume_real",
         "flags",
         "event_seq",
     )
@@ -608,6 +1165,55 @@ def test_fake_pipe_numpy_and_namedtuples():
     for field in rate_fields:
         assert list(cols[field]) == [getattr(r, field) for r in detailed.rates]
 
+    # Arrow / pandas export.
+    pa = pytest.importorskip("pyarrow")
+    pandas = pytest.importorskip("pandas")
+
+    tbl = detailed.to_arrow()
+    assert isinstance(tbl, pa.Table)
+    assert tbl.num_rows == len(detailed.rates)
+    assert tuple(tbl.column_names) == rate_fields
+    assert tbl.schema.field("time").type == pa.int64()
+    assert tbl.schema.field("spread").type == pa.int32()
+    assert tbl.column("close").to_pylist() == [r.close for r in detailed.rates]
+
+    df = detailed.to_pandas()
+    assert isinstance(df, pandas.DataFrame)
+    assert len(df) == len(detailed.rates)
+    assert tuple(df.columns) == rate_fields
+    assert df["spread"].dtype == "int32"
+
+    # Module-level converters.
+    rates = detailed.rates
+    tbl_rates = mb.rates_to_arrow(rates)
+    assert isinstance(tbl_rates, pa.Table)
+    assert tbl_rates.num_rows == len(rates)
+
+    empty_rates = mb.rates_to_arrow([])
+    assert empty_rates.num_rows == 0
+
+    ticks = client.copy_ticks_from("EURUSD", 1_700_000_000, 5, mb.COPY_TICKS_ALL)
+    tbl_ticks = mb.ticks_to_arrow(ticks)
+    assert isinstance(tbl_ticks, pa.Table)
+    assert tbl_ticks.num_rows == len(ticks)
+    assert tbl_ticks.column_names == [
+        "symbol",
+        "time_msc",
+        "time",
+        "bid",
+        "ask",
+        "last",
+        "volume",
+        "volume_real",
+        "flags",
+        "event_seq",
+    ]
+    assert tbl_ticks.column("symbol").to_pylist() == [t.symbol for t in ticks]
+    assert tbl_ticks.column("volume_real").to_pylist() == [t.volume_real for t in ticks]
+
+    empty_ticks = mb.ticks_to_arrow([])
+    assert empty_ticks.num_rows == 0
+
     # Per-record namedtuple conversions.
     bar = bars[0]
     bar_nt = bar.as_namedtuple()
@@ -646,6 +1252,7 @@ def test_fake_pipe_numpy_and_namedtuples():
         tick.ask,
         tick.last,
         tick.volume,
+        tick.volume_real,
         tick.flags,
         tick.event_seq,
     )
@@ -671,6 +1278,7 @@ def test_fake_pipe_numpy_and_namedtuples():
         1.0802,
         1.0801,
         7,
+        0.0,
         2,
         9,
     )
@@ -798,3 +1406,722 @@ def test_fake_pipe_numpy_and_namedtuples():
         await aclient.shutdown()
 
     asyncio.run(run_async())
+
+
+def test_session_state_stream_disconnect_and_async_client():
+    client = testing.connect_fake()
+    try:
+        assert client.session_state() == mb.LifecycleState.Ready
+        assert client.is_ready() is True
+        assert client.is_session_ready() is True
+
+        stream = client.session_state_stream()
+        assert stream.current == mb.LifecycleState.Ready
+        assert stream.latest() == mb.LifecycleState.Ready
+        assert stream.try_recv() is None
+
+        client.wait_ready(timeout_ms=1000)
+        stream.wait_ready(timeout_ms=1000)
+
+        disc = client.subscribe_disconnect()
+        assert disc.try_recv() is False
+        assert disc.recv(timeout_ms=10) is False
+        assert "DisconnectSubscription" in repr(disc)
+        assert "SessionStateStream" in repr(stream)
+
+        client.shutdown()
+        assert client.session_state() == mb.LifecycleState.Stopped
+        assert client.is_ready() is False
+        assert client.is_session_ready() is False
+        assert stream.current == mb.LifecycleState.Stopped
+        assert stream.recv(timeout_ms=1000) == mb.LifecycleState.Stopped
+        assert stream.try_recv() is None
+        assert disc.recv(timeout_ms=1000) is True
+        assert disc.try_recv() is False
+    finally:
+        client.shutdown()
+
+    # Pipe-side disconnect transitions the session to Degraded and notifies subscribers.
+    client2 = testing.connect_fake(disconnect_on_order_send=True)
+    try:
+        disc2 = client2.subscribe_disconnect()
+        state2 = client2.session_state_stream()
+        try:
+            client2.order_send("EURUSD", "buy", 0.1, 0.0, sl=1.0800, magic=42)
+        except mb.ExecutionUnknown:
+            pass
+        else:
+            raise AssertionError("expected ExecutionUnknown on pipe disconnect")
+        assert client2.session_state() == mb.LifecycleState.Degraded
+        assert client2.is_ready() is False
+        assert state2.current == mb.LifecycleState.Degraded
+        assert state2.recv(timeout_ms=1000) == mb.LifecycleState.Degraded
+        assert disc2.recv(timeout_ms=1000) is True
+    finally:
+        client2.shutdown()
+    assert client2.session_state() == mb.LifecycleState.Stopped
+
+    async def run_async():
+        aclient = testing.connect_fake_async()
+        try:
+            assert aclient.session_state() == mb.LifecycleState.Ready
+            assert aclient.is_session_ready() is True
+            astream = aclient.session_state_stream()
+            assert astream.current == mb.LifecycleState.Ready
+            assert astream.latest() == mb.LifecycleState.Ready
+            assert astream.try_recv() is None
+            await aclient.wait_ready(timeout_ms=1000)
+            await astream.wait_ready(timeout_ms=1000)
+            assert await astream.recv(timeout_ms=10) is None
+
+            adisc = aclient.subscribe_disconnect()
+            assert adisc.try_recv() is False
+            assert await adisc.recv(timeout_ms=10) is False
+            assert "AsyncDisconnectSubscription" in repr(adisc)
+            assert "AsyncSessionStateStream" in repr(astream)
+
+            await aclient.shutdown()
+            assert aclient.session_state() == mb.LifecycleState.Stopped
+            assert aclient.is_ready() is False
+            assert await astream.recv(timeout_ms=1000) == mb.LifecycleState.Stopped
+            assert await adisc.recv(timeout_ms=1000) is True
+            assert adisc.try_recv() is False
+        finally:
+            await aclient.shutdown()
+
+    asyncio.run(run_async())
+
+
+def test_session_config_validation_and_reconnecting_client_operations():
+    cfg = mb.SessionConfig()
+    assert cfg.initial_backoff_ms == 100
+    assert cfg.max_backoff_ms == 10_000
+    assert cfg.backoff_factor == 2.0
+    assert cfg.max_reconnect_attempts is None
+    assert "SessionConfig(initial_backoff_ms=100" in repr(cfg)
+
+    custom = mb.SessionConfig(
+        initial_backoff_ms=25,
+        max_backoff_ms=250,
+        backoff_factor=1.5,
+        max_reconnect_attempts=4,
+    )
+    assert custom.initial_backoff_ms == 25
+    assert custom.max_reconnect_attempts == 4
+
+    for kwargs in (
+        {"initial_backoff_ms": 0},
+        {"initial_backoff_ms": 100, "max_backoff_ms": 50},
+        {"backoff_factor": 0.5},
+        {"backoff_factor": float("nan")},
+    ):
+        try:
+            mb.SessionConfig(**kwargs)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"expected ValueError for {kwargs}")
+
+    try:
+        mb.ReconnectingClient.connect_fake(initial_backoff_ms=0)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("expected ValueError for invalid reconnect config")
+
+    async def run_async():
+        rc = mb.ReconnectingClient.connect_fake(
+            strategy_magic=77,
+            config=mb.SessionConfig(
+                initial_backoff_ms=20,
+                max_backoff_ms=100,
+                backoff_factor=2.0,
+            ),
+        )
+        try:
+            assert rc.strategy_magic == 77
+            await rc.wait_ready(timeout_ms=2000)
+            assert rc.state() == mb.LifecycleState.Ready
+            assert rc.lifecycle_state() == mb.LifecycleState.Ready
+            assert rc.session_state() == mb.LifecycleState.Ready
+            assert rc.is_ready() is True
+            assert rc.is_session_ready() is True
+            assert "ReconnectingClient(" in repr(rc)
+
+            stream = rc.session_state_stream()
+            assert "AsyncSessionStateStream" in repr(stream)
+            assert stream.current == mb.LifecycleState.Ready
+            assert stream.latest() == mb.LifecycleState.Ready
+            assert stream.try_recv() is None
+            await stream.wait_ready(timeout_ms=1000)
+            assert rc.state_stream().current == mb.LifecycleState.Ready
+
+            await rc.ping()
+            acct = await rc.account_info()
+            assert acct.balance == 10_000.0
+            term = await rc.terminal_info()
+            assert term.build == 4620
+            assert term.server_time_convention == "new_york_dst"
+            assert term.server_utc_offset_seconds == 10800
+            assert term.convert_to_utc is True
+
+            ver = await rc.version()
+            assert ver.build == 4620
+            assert ver.mql_build == 4620
+            assert ver.release_date == "Dec 19 2026"
+
+            assert await rc.positions() == []
+            assert await rc.pending_orders() == []
+            assert await rc.deals(0, 2_000_000_000) == []
+
+            rates = await rc.copy_rates("EURUSD", "M1", 1_700_000_040, 1_700_000_280)
+            assert len(rates) == 5
+            assert rates[0].time == 1_700_000_040
+
+            tracked = await rc.submit_order(
+                "EURUSD", "buy", 0.1, sl=1.0800, client_order_id="rc-1"
+            )
+            assert tracked.state == mb.OrderState.Filled
+            assert tracked.magic == 77
+            assert tracked.order_ticket > 0
+            positions = await rc.positions()
+            assert len(positions) == 1
+            assert positions[0].magic == 77
+
+            report = await rc.reconcile()
+            assert len(report.positions) == 1
+            book = await rc.position_book()
+            assert "PositionBook(open=1" in repr(book)
+            assert len(book.open_positions) == 1
+            assert len(book.closed_positions) == 0
+            assert book.has_unknown is False
+            bp = book.open_positions[0]
+            ticket = bp.position_ticket
+            assert ticket == tracked.order_ticket
+            assert bp.magic == 77
+            assert bp.symbol == "EURUSD"
+            assert bp.direction == "buy"
+            assert abs(bp.volume - 0.1) < 1e-9
+            assert bp.state == "open"
+            assert abs(bp.stop_loss - 1.0800) < 1e-9
+            assert bp.deals == []
+            assert abs(bp.average_entry_price - bp.entry_price) < 1e-9
+            assert bp.realized_profit == 0.0
+            assert "BookPosition(ticket=" in repr(bp)
+            assert book.get(ticket) is not None
+            assert book.get(ticket).position_ticket == ticket
+            assert book.get(999_999) is None
+
+            mod = await rc.modify_order(ticket, 77, "set", 1.0750, "set", 1.0950)
+            assert mod.retcode == 10009
+            book = await rc.position_book()
+            assert abs(book.get(ticket).stop_loss - 1.0750) < 1e-9
+            assert abs(book.get(ticket).take_profit - 1.0950) < 1e-9
+            mod2 = await rc.order_modify(ticket, "set", 1.0760, "keep", 0.0)
+            assert mod2.retcode == 10009
+            book = await rc.position_book()
+            assert abs(book.get(ticket).stop_loss - 1.0760) < 1e-9
+            assert abs(book.get(ticket).take_profit - 1.0950) < 1e-9
+
+            close = await rc.close_position(ticket)
+            assert close.retcode == 10009
+            book = await rc.position_book()
+            assert book.get(ticket).state == "closing"
+
+            rc.register_tick_subscription("EURUSD")
+            rc.register_trade_subscription()
+            rc.register_book_subscription("EURUSD")
+            rc.register_bars_subscription("EURUSD", "M1")
+            rc.unregister_tick_subscription("EURUSD")
+            rc.unregister_trade_subscription()
+            rc.unregister_book_subscription("EURUSD")
+            rc.unregister_bars_subscription("EURUSD", "M1")
+
+            sub = rc.subscribe_conflated_ticks("EURUSD")
+            assert sub.symbol == "EURUSD"
+            assert "ConflatedTickSubscription(symbol=EURUSD)" in repr(sub)
+            assert sub.latest() is None
+            assert sub.try_recv() is None
+
+            def make_tick(seq: int, bid: float) -> mb.PyTick:
+                t = mb.PyTick()
+                t.symbol = "EURUSD"
+                t.time = seq
+                t.time_msc = seq * 1000
+                t.bid = bid
+                t.ask = bid + 0.0002
+                t.last = bid
+                t.volume = 10
+                return t
+
+            for seq in range(1, 51):
+                rc.dispatch_tick(make_tick(seq, 1.0800 + seq * 0.0001))
+            latest = sub.latest()
+            assert latest is not None
+            assert latest.time == 50
+            assert abs(latest.bid - (1.0800 + 50 * 0.0001)) < 1e-9
+            # The next receive returns only the freshest conflated tick, not a backlog.
+            tick = await sub.recv(timeout_ms=1000)
+            assert tick is not None and tick.time == 50
+            assert sub.try_recv() is None
+            assert await sub.recv(timeout_ms=10) is None
+
+            rc.dispatch_tick(make_tick(51, 1.0851))
+            async for tick in sub:
+                assert tick.time == 51
+                break
+        finally:
+            await rc.shutdown()
+        assert rc.state() == mb.LifecycleState.Stopped
+        await rc.shutdown()
+
+    asyncio.run(run_async())
+
+
+def test_reconnecting_client_recovers_after_pipe_disconnect():
+    async def run_async():
+        rc = testing.connect_fake_reconnecting(
+            strategy_magic=55,
+            disconnect_on_order_send=True,
+            execute_before_disconnect=True,
+            initial_backoff_ms=20,
+            max_backoff_ms=80,
+            backoff_factor=2.0,
+        )
+        try:
+            await rc.wait_ready(timeout_ms=2000)
+            stream = rc.state_stream()
+            assert stream.current == mb.LifecycleState.Ready
+
+            async def collect_until_reconnected():
+                seen = []
+                loop = asyncio.get_running_loop()
+                deadline = loop.time() + 5.0
+                while loop.time() < deadline:
+                    remaining = deadline - loop.time()
+                    state = await stream.recv(timeout_ms=max(1, int(remaining * 1000)))
+                    if state is None:
+                        break
+                    seen.append(state)
+                    if (
+                        mb.LifecycleState.Degraded in seen
+                        and seen[-1] == mb.LifecycleState.Ready
+                    ):
+                        return seen
+                raise AssertionError(f"did not observe reconnect, saw {seen}")
+
+            collector = asyncio.create_task(collect_until_reconnected())
+            await asyncio.sleep(0)
+            try:
+                await rc.submit_order(
+                    "EURUSD", "buy", 0.1, sl=1.0800, client_order_id="rc-dc"
+                )
+            except mb.ExecutionUnknown:
+                pass
+            else:
+                raise AssertionError("expected ExecutionUnknown on pipe disconnect")
+
+            seen = await asyncio.wait_for(collector, 6.0)
+            assert mb.LifecycleState.Degraded in seen
+            assert seen[-1] == mb.LifecycleState.Ready
+            assert rc.is_ready() is True
+            acct = await rc.account_info()
+            assert acct.balance == 10_000.0
+            # Reconnected fake server starts with fresh state.
+            assert await rc.positions() == []
+        finally:
+            await rc.shutdown()
+        assert rc.state() == mb.LifecycleState.Stopped
+
+    asyncio.run(run_async())
+
+
+def test_wal_store_roundtrip_and_verify():
+    import tempfile
+    import os
+
+    with tempfile.NamedTemporaryFile(suffix=".wal", delete=False) as f:
+        wal_path = f.name
+    try:
+        config = mb.WalConfig()
+        assert config.max_wal_entries == 2000
+        assert config.max_wal_bytes == 5 * 1024 * 1024
+        assert config.sync_intent is True
+        assert config.migrate_legacy_json is True
+
+        # Builder-style mutation via setters
+        config.max_wal_entries = 100
+        config.sync_intent = False
+        assert config.max_wal_entries == 100
+        assert config.sync_intent is False
+
+        store = mb.WalOrderStore(wal_path, config)
+
+        # Empty store verifies cleanly and loads nothing
+        report = store.verify()
+        assert report.valid is True
+        assert report.discarded_bytes == 0
+        assert store.load() == []
+
+        # Create an order via OrderManager, then journal it to WAL
+        client = testing.connect_fake(balance=10_000.0, equity=10_000.0, currency="USD")
+        om = mb.OrderManager(77)
+        created = om.submit_order(
+            client, "EURUSD", "buy", 0.5, 1.0850, sl=1.0800, tp=1.0900,
+            client_order_id="wal-cid-1",
+        )
+        assert created.client_order_id == "wal-cid-1"
+        assert created.state == mb.OrderState.Filled
+
+        store.record_intent(created)
+        store.flush()
+
+        loaded = store.load()
+        assert len(loaded) == 1
+        assert loaded[0].client_order_id == "wal-cid-1"
+        assert loaded[0].symbol == "EURUSD"
+        assert loaded[0].state == mb.OrderState.Filled
+        assert loaded[0].magic == 77
+
+        report = store.verify()
+        assert report.valid is True
+        assert report.entries_count == 1
+
+        # Save/load snapshot with two orders
+        created2 = om.submit_order(
+            client, "GBPUSD", "sell", 0.2, 1.2500, sl=1.2450, tp=1.2550,
+            client_order_id="wal-cid-2",
+        )
+        store.save([created, created2])
+
+        loaded = store.load()
+        assert len(loaded) == 2
+        cids = {o.client_order_id for o in loaded}
+        assert cids == {"wal-cid-1", "wal-cid-2"}
+
+        # Prune wal-cid-1, keep wal-cid-2
+        store.prune(["wal-cid-2"])
+        loaded = store.load()
+        assert len(loaded) == 1
+        assert loaded[0].client_order_id == "wal-cid-2"
+
+        client.shutdown()
+    finally:
+        os.unlink(wal_path)
+        snap_path = wal_path.replace(".wal", ".snap")
+        if os.path.exists(snap_path):
+            os.unlink(snap_path)
+
+
+def test_wal_verify_report_fields():
+    import tempfile
+    import os
+
+    with tempfile.NamedTemporaryFile(suffix=".wal", delete=False) as f:
+        wal_path = f.name
+    try:
+        store = mb.WalOrderStore(wal_path)
+        report = store.verify()
+        assert isinstance(report.valid, bool)
+        assert isinstance(report.valid_end, int)
+        assert isinstance(report.file_len, int)
+        assert isinstance(report.discarded_bytes, int)
+        assert isinstance(report.entries_count, int)
+        assert report.valid is True
+        assert report.valid_end == report.file_len
+    finally:
+        os.unlink(wal_path)
+        snap_path = wal_path.replace(".wal", ".snap")
+        if os.path.exists(snap_path):
+            os.unlink(snap_path)
+
+
+def test_reconnecting_client_priority_queues_accept_concurrent_operations():
+    async def run_async():
+        rc = testing.connect_fake_reconnecting(strategy_magic=88)
+        try:
+            await rc.wait_ready(timeout_ms=2000)
+            results = await asyncio.gather(
+                rc.account_info(),
+                rc.terminal_info(),
+                rc.copy_rates("EURUSD", "M1", 1_700_000_040, 1_700_000_280),
+                rc.submit_order(
+                    "EURUSD", "buy", 0.1, sl=1.0800, client_order_id="prio-1"
+                ),
+                rc.submit_order(
+                    "GBPUSD", "buy", 0.2, sl=1.2500, client_order_id="prio-2"
+                ),
+                rc.reconcile(),
+            )
+            acct, term, rates, created1, created2, report = results
+            assert acct.balance == 10_000.0
+            assert term.build == 4620
+            assert len(rates) == 5
+            assert created1.state == mb.OrderState.Filled
+            assert created2.state == mb.OrderState.Filled
+            assert len(await rc.positions()) == 2
+            assert len(await rc.pending_orders()) == 0
+            assert report is not None
+
+            await rc.reconcile()
+            book = await rc.position_book()
+            assert "PositionBook(open=2" in repr(book)
+            assert {p.symbol for p in book.open_positions} == {"EURUSD", "GBPUSD"}
+            assert {p.magic for p in book.open_positions} == {88}
+        finally:
+            await rc.shutdown()
+        assert rc.state() == mb.LifecycleState.Stopped
+
+    asyncio.run(run_async())
+
+
+def test_retry_policy_defaults():
+    p = mb.RetryPolicy()
+    assert p.max_attempts == 3
+    assert p.initial_ms == 100
+    assert p.max_ms == 5000
+    assert p.jitter == 0.2
+
+    # setters work
+    p.max_attempts = 5
+    p.initial_ms = 250
+    p.max_ms = 2000
+    p.jitter = 0.5
+    assert p.max_attempts == 5
+    assert p.initial_ms == 250
+    assert p.max_ms == 2000
+    assert p.jitter == 0.5
+
+
+def test_retry_policy_constructor_args():
+    p = mb.RetryPolicy(max_attempts=1, initial_ms=10, max_ms=100, jitter=0.0)
+    assert p.max_attempts == 1
+    assert p.initial_ms == 10
+    assert p.max_ms == 100
+    assert p.jitter == 0.0
+
+
+def test_retry_policy_should_retry():
+    p = mb.RetryPolicy()
+
+    # Transmission failures are retryable.
+    assert p.should_retry(mb.Transmission("pipe write failed")) is True
+
+    # Unknown execution outcomes are never retried blindly.
+    assert p.should_retry(mb.ExecutionUnknown("lost response")) is False
+
+    # Risk and preflight rejections are never retried.
+    assert p.should_retry(mb.RiskRejected("max volume")) is False
+    assert p.should_retry(mb.PreflightRejected("bad volume")) is False
+
+    # Rejected orders: retryable only when retcode is definitively not executed.
+    err = mb.Rejected("requote")
+    err.retcode = 10004  # Requote
+    assert p.should_retry(err) is True
+
+    err = mb.Rejected("invalid stops")
+    err.retcode = 10013  # Invalid stops
+    assert p.should_retry(err) is True
+
+    err = mb.Rejected("placed")
+    err.retcode = 10008  # Placed (executed)
+    assert p.should_retry(err) is False
+
+    err = mb.Rejected("done")
+    err.retcode = 10009  # Done (executed)
+    assert p.should_retry(err) is False
+
+    err = mb.Rejected("error")
+    err.retcode = 10011  # Error (ambiguous)
+    assert p.should_retry(err) is False
+
+    err = mb.Rejected("timeout")
+    err.retcode = 10012  # Timeout (ambiguous)
+    assert p.should_retry(err) is False
+
+    # Base Mt5Error without a classifiable retcode is not retryable.
+    assert p.should_retry(mb.Mt5Error("other failure")) is False
+
+
+def test_retry_policy_backoff_delay_ms():
+    p = mb.RetryPolicy(initial_ms=100, max_ms=1000, jitter=0.0)
+    assert p.backoff_delay_ms(1) == 100
+    assert p.backoff_delay_ms(2) == 200
+    assert p.backoff_delay_ms(3) == 400
+    assert p.backoff_delay_ms(4) == 800
+    assert p.backoff_delay_ms(5) == 1000  # capped at max_ms
+    assert p.backoff_delay_ms(100) == 1000  # capped
+
+    p2 = mb.RetryPolicy(initial_ms=50, max_ms=1000)
+    assert p2.backoff_delay_ms(0) == 50  # retry_no 0 treated as first retry
+
+
+def test_dry_run_backend_market_order_fills_immediately():
+    backend = mb.DryRunBackend()
+    result = backend.order_send("EURUSD", "buy", 0.5, sl=1.0800, tp=1.0900)
+    assert result.retcode == 10009
+    assert result.volume == 0.5
+    assert result.order == 1
+    assert result.position == 1
+    assert result.deal == 2
+
+    positions = backend.positions()
+    assert len(positions) == 1
+    assert positions[0].symbol == "EURUSD"
+    assert positions[0].volume == 0.5
+    assert positions[0].magic == 0
+
+
+def test_dry_run_backend_pending_order_fills_on_tick():
+    backend = mb.DryRunBackend()
+    result = backend.order_send("EURUSD", "buy_limit", 0.5, price=1.0800)
+    assert result.retcode == 10008
+    assert result.order == 1
+
+    pending = backend.pending_orders()
+    assert len(pending) == 1
+
+    # Tick below the limit price should fill the buy limit
+    backend.tick("EURUSD", 1.0799, 1.0800)
+    pending = backend.pending_orders()
+    assert len(pending) == 0
+
+    positions = backend.positions()
+    assert len(positions) == 1
+    assert positions[0].symbol == "EURUSD"
+
+
+def test_dry_run_backend_position_close():
+    backend = mb.DryRunBackend()
+    backend.order_send("EURUSD", "buy", 0.5)
+    result = backend.order_close_with_magic(1, 0)
+    assert result.retcode == 10009
+    assert result.position == 1
+
+    positions = backend.positions()
+    assert len(positions) == 0
+
+    deals = backend.deals()
+    assert len(deals) == 2  # open + close
+
+
+def test_dry_run_backend_price_injection():
+    backend = mb.DryRunBackend()
+    assert backend.price("EURUSD") is None
+
+    backend.tick("EURUSD", 1.0800, 1.0802)
+    bid, ask = backend.price("EURUSD")
+    assert bid == 1.0800
+    assert ask == 1.0802
+
+
+def test_dry_run_backend_account():
+    backend = mb.DryRunBackend()
+    acct = backend.account()
+    assert acct.balance == 10_000.0
+    assert acct.equity == 10_000.0
+
+
+def test_dry_run_config_defaults():
+    config = mb.DryRunConfig()
+    assert config.initial_balance == 10_000.0
+    assert config.slippage_bps == 0.0
+    assert config.default_fill_price == 1.0
+
+    config.initial_balance = 50_000.0
+    assert config.initial_balance == 50_000.0
+
+
+def test_replay_backend_orders():
+    input = mb.ReplayInput()
+    input.add(mb.ReplayOrder(symbol="EURUSD", order_type="buy", volume=0.5, filled=True, fill_price=1.0800, fill_time=1_700_000_000))
+    input.add(mb.ReplayOrder(symbol="GBPUSD", order_type="sell_limit", volume=0.3, price=1.2500, filled=False))
+
+    backend = mb.ReplayBackend(input)
+    assert backend.remaining() == 2
+    assert not backend.is_finished()
+
+    order1 = backend.next()
+    assert order1 is not None
+    assert order1.symbol == "EURUSD"
+    assert order1.filled is True
+
+    order2 = backend.next()
+    assert order2 is not None
+    assert order2.symbol == "GBPUSD"
+    assert order2.filled is False
+
+    assert backend.remaining() == 0
+    assert backend.is_finished()
+    assert backend.next() is None
+
+
+def test_replay_backend_order_send():
+    input = mb.ReplayInput()
+    input.add(mb.ReplayOrder(symbol="EURUSD", order_type="buy", volume=0.5, filled=True, fill_price=1.0800, fill_time=1_700_000_000))
+    backend = mb.ReplayBackend(input)
+
+    result = backend.order_send("EURUSD", "buy", 0.5)
+    assert result.retcode == 10009
+    assert result.volume == 0.5
+    assert result.price == 1.0800
+
+    positions = backend.positions()
+    assert len(positions) == 1
+    assert backend.is_finished()
+
+
+def test_fill_model_enum():
+    assert mb.FillModel.Immediate is not None
+    assert mb.FillModel.NextTick is not None
+    assert mb.FillModel.BarClose is not None
+    assert repr(mb.FillModel.Immediate) == "FillModel.Immediate"
+    assert repr(mb.FillModel.NextTick) == "FillModel.NextTick"
+    assert repr(mb.FillModel.BarClose) == "FillModel.BarClose"
+
+
+def test_dry_run_backend_next_tick_fill_model():
+    config = mb.DryRunConfig(fill_model=mb.FillModel.NextTick)
+    backend = mb.DryRunBackend(config)
+    result = backend.order_send("EURUSD", "buy_limit", 0.5, price=1.0800)
+    assert result.retcode == 10008
+
+    pending = backend.pending_orders()
+    assert len(pending) == 1
+
+    backend.tick("EURUSD", 1.0799, 1.0800)
+    pending = backend.pending_orders()
+    assert len(pending) == 0
+
+    positions = backend.positions()
+    assert len(positions) == 1
+
+
+def test_replay_order_roundtrip():
+    order = mb.ReplayOrder(
+        client_order_id="cid-1",
+        symbol="EURUSD",
+        order_type="sell_stop",
+        volume=0.25,
+        price=1.0750,
+        stop_loss=1.0800,
+        take_profit=1.0700,
+        filled=True,
+        fill_price=1.0748,
+        fill_time=1_700_000_123,
+    )
+    assert order.client_order_id == "cid-1"
+    assert order.symbol == "EURUSD"
+    assert order.order_type == "sell_stop"
+    assert order.volume == 0.25
+    assert order.price == 1.0750
+    assert order.stop_loss == 1.0800
+    assert order.take_profit == 1.0700
+    assert order.filled is True
+    assert order.fill_price == 1.0748
+    assert order.fill_time == 1_700_000_123
+
+    # Repr works
+    r = repr(order)
+    assert "EURUSD" in r
+    assert "sell_stop" in r

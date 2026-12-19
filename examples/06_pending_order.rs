@@ -11,7 +11,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let server = env::var("MT5_SERVER").unwrap_or_default();
 
     println!(
-        "Connecting to MT5 bridge (login: {}, server: {}, Protocol v7)...",
+        "Connecting to MT5 bridge (login: {}, server: {}, Protocol v9)...",
         login, server
     );
     let client = Mt5Client::connect(login, &password, &server)?;
@@ -26,7 +26,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let info = client.symbol_info(symbol)?;
     let point = info.point;
-    let volume = info.min_lot;
+    let volume = info.volume_min;
 
     // Place BuyLimit 200 points below current Bid, rounded to broker tick size.
     // A stop loss is mandatory for every order (the EA rejects orders without one).

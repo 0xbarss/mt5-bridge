@@ -22,8 +22,20 @@
 #include "../Include/Mt5Bridge/Protocol.mqh"
 #include "../Include/Mt5Bridge/Auth.mqh"
 #include "../Include/Mt5Bridge/Takeover.mqh"
-#include "../Include/Mt5Bridge/Orders.mqh"
-#include "../Include/Mt5Bridge/MarketData.mqh"
+#include "../Include/Mt5Bridge/Orders_Cache.mqh"
+#include "../Include/Mt5Bridge/Orders_Send.mqh"
+#include "../Include/Mt5Bridge/Orders_Close.mqh"
+#include "../Include/Mt5Bridge/Orders_Modify.mqh"
+#include "../Include/Mt5Bridge/MarketData_Rates.mqh"
+#include "../Include/Mt5Bridge/MarketData_Ticks.mqh"
+#include "../Include/Mt5Bridge/MarketData_Account.mqh"
+#include "../Include/Mt5Bridge/MarketData_Symbols.mqh"
+#include "../Include/Mt5Bridge/MarketData_Positions.mqh"
+#include "../Include/Mt5Bridge/MarketData_Orders.mqh"
+#include "../Include/Mt5Bridge/MarketData_History.mqh"
+#include "../Include/Mt5Bridge/MarketData_Terminal.mqh"
+#include "../Include/Mt5Bridge/MarketData_Calendar.mqh"
+#include "../Include/Mt5Bridge/MarketData_Dispatch.mqh"
 #include "../Include/Mt5Bridge/Queues.mqh"
 
 //---- EA input
@@ -141,7 +153,7 @@ bool BindPipe(long my_gen) {
 void OnDeinit(const int reason) {
     EventKillTimer();
     g_running = false;
-    g_authenticated = false;
+    g_auth_state = Stopped;
 
     // Release any book subscriptions
     int book_total = ArraySize(g_book_subscriptions);
@@ -212,8 +224,8 @@ void OnTimer() {
             g_client = g_server;
             uint mode = PIPE_READMODE_BYTE | PIPE_NOWAIT;
             SetNamedPipeHandleState(g_client, mode, 0, 0);
-            g_authenticated = false;
-            Print("MT5Bridge: Rust client connected (unauthenticated)");
+            g_auth_state = Unauthenticated;
+            Print("MT5Bridge: Rust client connected (unauthenticated) on pipe=", g_client);
         }
         return;
     }
@@ -241,7 +253,7 @@ void OnTimer() {
 
         uint expected_pay_len = UnpackU32(peek_hdr, 0);
         if (expected_pay_len > MAX_PAYLOAD_SIZE) {
-            Print("MT5Bridge: payload length ", expected_pay_len, " exceeds MAX_PAYLOAD_SIZE; dropping client");
+            Print("MT5Bridge: payload length ", expected_pay_len, " exceeds MAX_PAYLOAD_SIZE; dropping client on pipe=", g_client);
             ResetPipeServer("exceeded MAX_PAYLOAD_SIZE");
             return;
         }
@@ -272,7 +284,7 @@ void OnTimer() {
 
 // Low-latency event-driven tick handler (protocol v5+ push model)
 void OnTick() {
-    if (!g_running || g_client == INVALID_HANDLE || !g_authenticated) return;
+    if (!g_running || g_client == INVALID_HANDLE || !IsAuthenticated()) return;
 
     string sym = _Symbol;
     int total = ArraySize(g_tick_subscriptions);
@@ -296,7 +308,7 @@ void OnTick() {
 void OnTradeTransaction(const MqlTradeTransaction &trans,
                         const MqlTradeRequest &request,
                         const MqlTradeResult &result) {
-    if (!g_running || g_client == INVALID_HANDLE || !g_authenticated || !g_trade_subscription)
+    if (!g_running || g_client == INVALID_HANDLE || !IsAuthenticated() || !g_trade_subscription)
         return;
 
     string cmt = request.comment;
@@ -349,7 +361,7 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
 
 // Low-latency event-driven depth-of-market handler (protocol v6+ push model)
 void OnBookEvent(const string &symbol) {
-    if (!g_running || g_client == INVALID_HANDLE || !g_authenticated)
+    if (!g_running || g_client == INVALID_HANDLE || !IsAuthenticated())
         return;
 
     // Check if symbol is in book subscriptions

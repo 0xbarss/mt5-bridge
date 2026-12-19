@@ -1,6 +1,6 @@
 # Rust API Reference
 
-Comprehensive reference for public structs, enums, methods, and functions in `mt5-bridge` (version 0.7.0).
+Comprehensive reference for public structs, enums, methods, and functions in `mt5-bridge` (version 0.8.0).
 
 ---
 
@@ -22,7 +22,8 @@ Comprehensive reference for public structs, enums, methods, and functions in `mt
 
 | Method | Signature | Description |
 | :--- | :--- | :--- |
-| `ping` | `pub fn ping(&self) -> Result<PingResult>` | Heartbeat returning server time, protocol version, and RTT. |
+| `ping` | `pub fn ping(&self) -> Result<PingResult>` | Heartbeat returning raw broker server time, protocol version, and RTT. |
+| `version` | `pub fn version(&self) -> Result<VersionInfo>` | Terminal build number, MQL5 / EA build number, and EA compilation date (`CMD_VERSION`). Useful for compatibility checks and bug reports. |
 | `stats` | `pub fn stats(&self) -> Result<BridgeStats>` | Bridge uptime, request/drop counters, queue depths, last error, protocol version. |
 | `process_connection_count` | `pub fn process_connection_count() -> usize` | Legacy compatibility shim; always returns `0` because direct-pipe clients are not tracked in a process-wide slot. |
 
@@ -30,11 +31,12 @@ Comprehensive reference for public structs, enums, methods, and functions in `mt
 
 | Method | Signature | Description |
 | :--- | :--- | :--- |
-| `account_info` | `pub fn account_info(&self) -> Result<AccountInfo>` | Real-time balance, equity, margin, free margin in deposit currency. |
-| `symbol_info` | `pub fn symbol_info(&self, symbol: &str) -> Result<SymbolInfo>` | Contract specifications (point size, tick size, tick value, lot step, min/max lots, spread, digits) with thread-safe caching. |
-| `symbol_tick` | `pub fn symbol_tick(&self, symbol: &str) -> Result<Tick>` | Latest quote tick (bid, ask, last, volume, flags). |
+| `account_info` | `pub fn account_info(&self) -> Result<AccountInfo>` | Full real-time account info: login, trade/margin modes, leverage, limits, balances, credit, profit, equity, margin fields, assets/liabilities, blocked commission, plus name, server, currency, and company. |
+| `terminal_info` | `pub fn terminal_info(&self) -> Result<TerminalInfo>` | Terminal status, capabilities, connectivity flags, build/codepage/maxbars, ping, community balance, retransmission, and terminal paths (`CMD_TERMINAL_INFO`). |
+| `symbol_info` | `pub fn symbol_info(&self, symbol: &str) -> Result<SymbolInfo>` | Full 96-field official symbol specification (pricing, trading modes, limits, swaps, margins, sessions, quote fields, and descriptive strings) with thread-safe caching. |
+| `symbol_tick` | `pub fn symbol_tick(&self, symbol: &str) -> Result<Tick>` | Latest quote tick (bid, ask, last, volume, volume_real, flags). |
 | `symbols_total` | `pub fn symbols_total(&self) -> Result<u32>` | Total number of symbols available in the terminal (`CMD_SYMBOLS_TOTAL`). |
-| `symbols_page` | `pub fn symbols_page(&self, page: u32, page_size: u32) -> Result<Vec<SymbolInfo>>` | Paged symbol list (`CMD_SYMBOLS_GET`). |
+| `symbols_page` | `pub fn symbols_page(&self, page: u32, page_size: u32) -> Result<Vec<SymbolInfo>>` | Paged wide symbol list (`CMD_SYMBOLS_GET`). |
 | `symbols` | `pub fn symbols(&self) -> Result<Vec<SymbolInfo>>` | Full symbol list, paging internally. |
 | `symbols_filtered` | `pub fn symbols_filtered(&self, f: impl Fn(&SymbolInfo) -> bool) -> Result<Vec<SymbolInfo>>` | Symbol list filtered by the predicate `f`. |
 | `symbol_select` | `pub fn symbol_select(&self, symbol: &str, enable: bool) -> Result<()>` | Select/deselect a symbol in Market Watch (`CMD_SYMBOL_SELECT`). |
@@ -46,6 +48,10 @@ Comprehensive reference for public structs, enums, methods, and functions in `mt
 | Method | Signature | Description |
 | :--- | :--- | :--- |
 | `copy_rates_range` | `pub fn copy_rates_range(&self, symbol: &str, timeframe: Timeframe, from: i64, to: i64) -> Result<Vec<Rate>>` | Alias for `copy_rates` using the official MT5 name. Returns raw `Rate` structs (including `spread` and `real_volume`) within UTC timestamp range `[from, to]`. |
+| `copy_rates_from` | `pub fn copy_rates_from(&self, symbol: &str, timeframe: Timeframe, date_from: i64, count: usize) -> Result<Vec<Rate>>` | Count-based historical query returning up to `count` raw `Rate` structs ending at or before `date_from` (UTC seconds), in chronological order. |
+| `copy_rates_from_pos` | `pub fn copy_rates_from_pos(&self, symbol: &str, timeframe: Timeframe, start_pos: usize, count: usize) -> Result<Vec<Rate>>` | Index-based historical query returning up to `count` raw `Rate` structs starting at bar index `start_pos` (`0` = current bar), in chronological order. |
+| `copy_ticks_from` | `pub fn copy_ticks_from(&self, symbol: &str, date_from: i64, count: usize, flags: CopyTicksFlags) -> Result<Vec<Tick>>` | Historical tick query returning up to `count` `Tick` structs starting from `date_from` (UTC seconds), filtered by `flags` (`All`, `Info`, `Trade`), in chronological order. |
+| `copy_ticks_range` | `pub fn copy_ticks_range(&self, symbol: &str, date_from: i64, date_to: i64, flags: CopyTicksFlags) -> Result<Vec<Tick>>` | Historical tick range query within `[date_from, date_to]` (UTC seconds), filtered by `flags`, automatically bisecting and deduplicating oversized ranges. |
 | `copy_rates` | `pub fn copy_rates(&self, symbol: &str, timeframe: Timeframe, from: i64, to: i64) -> Result<Vec<Rate>>` | Raw `Rate` structs within UTC timestamp range `[from, to]`. Rejects requests exceeding 1M bars. |
 | `copy_bars` | `pub fn copy_bars(&self, symbol: &str, timeframe: Timeframe, from: i64, to: i64) -> Result<Vec<Bar>>` | Convenience wrapper around `copy_rates` returning clean `Bar` records. |
 | `copy_rates_chunked` | `pub fn copy_rates_chunked(&self, symbol: &str, timeframe: Timeframe, start: i64, end: i64, chunk_bars: usize) -> Result<Vec<Rate>>` | Deep history downloader with stabilization retries. |
@@ -67,7 +73,11 @@ Comprehensive reference for public structs, enums, methods, and functions in `mt
 | `pending_orders` | `pub fn pending_orders(&self) -> Result<Vec<WorkingOrder>>` | Queries all active working pending orders. |
 | `pending_orders_filtered` | `pub fn pending_orders_filtered(&self, magic: Option<u64>, symbol: Option<&str>) -> Result<Vec<WorkingOrder>>` | Queries working pending orders with optional filters. |
 | `deals` | `pub fn deals(&self, from: i64, to: i64) -> Result<Vec<Deal>>` | Queries completed trade execution history within UTC range `[from, to]`. |
-| `deals_filtered` | `pub fn deals_filtered(&self, from: i64, to: i64, magic: Option<u64>, symbol: Option<&str>) -> Result<Vec<Deal>>` | Deal history with optional magic and/or symbol filters. |
+| `deals_filtered` | `pub fn deals_filtered(&self, from: i64, to: i64, magic: Option<u64>, symbol: Option<&str>) -> Result<Vec<Deal>>` | Deal history with optional magic and/or symbol filters. Results above `DEALS_CAPACITY` (4096) are fetched automatically in pages. |
+| `history_deals_filtered` | `pub fn history_deals_filtered(&self, from: i64, to: i64, magic: Option<u64>, symbol: Option<&str>, ticket: Option<u64>, position: Option<u64>) -> Result<Vec<Deal>>` | Deal history filtered by magic, symbol, deal ticket, and/or position id (`CMD_DEALS_GET`). A ticket or position filter searches the complete available deal history and ignores the date range; results above `DEALS_CAPACITY` are paged automatically. |
+| `history_orders_total` | `pub fn history_orders_total(&self, from: i64, to: i64) -> Result<u32>` | Number of historical orders within UTC range `[from, to]` (`CMD_HISTORY_ORDERS_TOTAL`). |
+| `history_orders` | `pub fn history_orders(&self, from: i64, to: i64) -> Result<Vec<HistoryOrder>>` | Historical orders (filled, canceled, expired, or rejected) within UTC range `[from, to]`. |
+| `history_orders_filtered` | `pub fn history_orders_filtered(&self, from: i64, to: i64, ticket: Option<u64>, position: Option<u64>) -> Result<Vec<HistoryOrder>>` | Historical orders filtered by ticket and/or position id (`CMD_HISTORY_ORDERS_GET`). A ticket or position filter searches the complete available order history and ignores the date range. |
 | `events_dropped_total` | `pub fn events_dropped_total(&self) -> u64` | Total dropped push-streaming events across the bounded transport and client event queues. |
 
 ---
@@ -113,17 +123,40 @@ Event-driven streaming directly fed from MT5's `OnTick()`, `OnBookEvent()`, `OnT
 
 ```rust
 pub struct AccountInfo {
-    pub balance: f64,      // Balance in deposit currency
-    pub equity: f64,       // Current equity (balance + floating PnL)
-    pub margin: f64,       // Reserved margin
-    pub free_margin: f64,  // Available free margin for trading
-    pub leverage: f64,     // Account leverage
-    pub currency: String,  // Deposit currency (e.g. "USD")
+    pub login: i64,                 // Account login number
+    pub trade_mode: i32,            // ENUM_ACCOUNT_TRADE_MODE
+    pub leverage: f64,              // Account leverage
+    pub limit_orders: i32,          // Max active pending orders (0 = unlimited)
+    pub margin_so_mode: i32,        // ENUM_ACCOUNT_STOPOUT_MODE
+    pub trade_allowed: bool,        // Trading allowed on the account
+    pub trade_expert: bool,         // Expert advisors allowed to trade
+    pub margin_mode: i32,           // ENUM_ACCOUNT_MARGIN_MODE
+    pub currency_digits: i32,       // Deposit currency decimal digits
+    pub fifo_close: bool,           // FIFO close enforced
+    pub balance: f64,               // Balance in deposit currency
+    pub credit: f64,                // Credit in deposit currency
+    pub profit: f64,                // Broker-reported floating P/L
+    pub equity: f64,                // Current equity
+    pub margin: f64,                // Reserved margin
+    pub margin_free: f64,           // Available free margin for trading
+    pub margin_level: f64,          // Broker-reported margin level %
+    pub margin_so_call: f64,        // Margin call level %
+    pub margin_so_so: f64,          // Stop-out level %
+    pub margin_initial: f64,        // Initial margin requirement
+    pub margin_maintenance: f64,    // Maintenance margin requirement
+    pub assets: f64,                // Current account assets
+    pub liabilities: f64,           // Current account liabilities
+    pub commission_blocked: f64,    // Blocked commission
+    pub name: String,               // Account holder name
+    pub server: String,             // Trade server name
+    pub currency: String,           // Deposit currency (e.g. "USD")
+    pub company: String,            // Broker company name
 }
 ```
 
-- `profit(&self) -> f64`: Floating profit/loss (`equity - balance`).
-- `margin_level(&self) -> Option<f64>`: Margin percentage (`equity / margin * 100.0`), or `None` if margin is zero.
+- `profit` and `margin_level` are the direct broker/terminal values (not derived from other fields).
+- `AccountInfo` implements `Default`, `Serialize`, and `Deserialize`.
+- The previous `free_margin` field was renamed to `margin_free` for official MT5 parity.
 
 ### `SymbolRegistry`
 
@@ -133,38 +166,134 @@ In-memory, thread-safe symbol cache constructed with a refresh callback:
 let registry = SymbolRegistry::new(|| client.symbols());
 registry.refresh()?;
 let all = registry.symbols();
-let majors = registry.symbols_filtered(|s| s.symbol.ends_with("USD"));
+let majors = registry.symbols_filtered(|s| s.name.ends_with("USD"));
 let eurusd = registry.find("EURUSD");
 ```
 
 - `refresh(&self) -> Result<usize>`: Replaces the cached snapshot and returns the number of cached symbols.
 - `symbols(&self) -> Vec<SymbolInfo>`: Returns a cloned snapshot of all cached symbols.
 - `symbols_filtered(&self, f: impl Fn(&SymbolInfo) -> bool) -> Vec<SymbolInfo>`: Returns cached symbols matching `f`.
-- `find(&self, symbol: &str) -> Option<SymbolInfo>`: Finds a cached symbol by exact name.
+- `find(&self, symbol: &str) -> Option<SymbolInfo>`: Finds a cached symbol by exact `SymbolInfo.name`.
 - `len(&self) -> usize` / `is_empty(&self) -> bool`: Cache size checks.
 
 ### `SymbolInfo`
 
+Full specification and trading parameters for a symbol, using official MetaTrader 5
+`symbol_info()` field names. Booleans are `bool`; integer and floating-point fields use
+their natural widths; descriptive fields are UTF-8 `String`s.
+
 ```rust
 pub struct SymbolInfo {
-    pub symbol: String,    // Symbol name (e.g. "EURUSD")
-    pub point: f64,        // Smallest price change unit
-    pub tick_value: f64,   // Monetary value of 1 tick per 1.0 lot
-    pub tick_size: f64,    // Trade tick size
-    pub lot_step: f64,     // Minimum volume increment
-    pub min_lot: f64,      // Minimum allowed trade volume
-    pub max_lot: f64,      // Maximum allowed trade volume
-    pub spread: f64,       // Current spread in points
-    pub digits: u32,       // Price decimal places
-    pub bid: f64,          // Current bid (Protocol v7)
-    pub ask: f64,          // Current ask (Protocol v7)
+    pub custom: bool,
+    pub chart_mode: i32,
+    pub select: bool,
+    pub visible: bool,
+    pub session_deals: i64,
+    pub session_buy_orders: i64,
+    pub session_sell_orders: i64,
+    pub volume: i64,
+    pub volumehigh: i64,
+    pub volumelow: i64,
+    pub time: i64,
+    pub digits: i32,
+    pub spread: i32,
+    pub spread_float: bool,
+    pub ticks_bookdepth: i32,
+    pub trade_calc_mode: i32,
+    pub trade_mode: i32,
+    pub start_time: i64,
+    pub expiration_time: i64,
+    pub trade_stops_level: i32,
+    pub trade_freeze_level: i32,
+    pub trade_exemode: i32,
+    pub swap_mode: i32,
+    pub swap_rollover3days: i32,
+    pub margin_hedged_use_leg: bool,
+    pub expiration_mode: i32,
+    pub filling_mode: i32,
+    pub order_mode: i32,
+    pub order_gtc_mode: i32,
+    pub option_mode: i32,
+    pub option_right: i32,
+    pub bid: f64,
+    pub bidhigh: f64,
+    pub bidlow: f64,
+    pub ask: f64,
+    pub askhigh: f64,
+    pub asklow: f64,
+    pub last: f64,
+    pub lasthigh: f64,
+    pub lastlow: f64,
+    pub volume_real: f64,
+    pub volumehigh_real: f64,
+    pub volumelow_real: f64,
+    pub option_strike: f64,
+    pub point: f64,
+    pub trade_tick_value: f64,
+    pub trade_tick_value_profit: f64,
+    pub trade_tick_value_loss: f64,
+    pub trade_tick_size: f64,
+    pub trade_contract_size: f64,
+    pub trade_accrued_interest: f64,
+    pub trade_face_value: f64,
+    pub trade_liquidity_rate: f64,
+    pub volume_min: f64,
+    pub volume_max: f64,
+    pub volume_step: f64,
+    pub volume_limit: f64,
+    pub swap_long: f64,
+    pub swap_short: f64,
+    pub margin_initial: f64,
+    pub margin_maintenance: f64,
+    pub session_volume: f64,
+    pub session_turnover: f64,
+    pub session_interest: f64,
+    pub session_buy_orders_volume: f64,
+    pub session_sell_orders_volume: f64,
+    pub session_open: f64,
+    pub session_close: f64,
+    pub session_aw: f64,
+    pub session_price_settlement: f64,
+    pub session_price_limit_min: f64,
+    pub session_price_limit_max: f64,
+    pub margin_hedged: f64,
+    pub price_change: f64,
+    pub price_volatility: f64,
+    pub price_theoretical: f64,
+    pub price_greeks_delta: f64,
+    pub price_greeks_theta: f64,
+    pub price_greeks_gamma: f64,
+    pub price_greeks_vega: f64,
+    pub price_greeks_rho: f64,
+    pub price_greeks_omega: f64,
+    pub price_sensitivity: f64,
+    pub basis: f64,
+    pub category: String,
+    pub currency_base: String,
+    pub currency_profit: String,
+    pub currency_margin: String,
+    pub bank: String,
+    pub description: String,
+    pub exchange: String,
+    pub formula: String,
+    pub isin: String,
+    pub name: String,
+    pub page: String,
+    pub path: String,
 }
 ```
 
-- `round_lot(&self, lot: f64) -> f64`: Rounds lot to nearest valid `lot_step`, clamped to `[min_lot, max_lot]`. Returns `0.0` for non-finite, `<= 0`, or sub-minimum lots.
-- `is_valid_lot(&self, lot: f64) -> bool`: Verifies min/max/step constraints (rejects NaN/Infinity).
-- `point_value(&self, volume: f64) -> f64`: Monetary value of a 1-point move, scaled by `(point / tick_size) * tick_value * volume`.
-- `round_price(&self, price: f64) -> f64`: Rounds price to nearest broker `tick_size`, normalized to `digits`.
+- `calculate_lot_digits(lot_step: f64) -> u32`: Static helper returning decimal digits for a volume step.
+- `round_lot(&self, lot: f64) -> f64`: Rounds lot to the nearest valid `volume_step`, clamped to `[volume_min, volume_max]`. Returns `0.0` for non-finite, `<= 0`, or sub-minimum lots.
+- `floor_lot(&self, lot: f64) -> f64`: Floors lot down to `volume_step` without exceeding the requested value; `0.0` when below `volume_min`.
+- `ceil_lot(&self, lot: f64) -> f64`: Ceils lot up to `volume_step`, clamped to `[volume_min, volume_max]`.
+- `is_valid_lot(&self, lot: f64) -> bool`: Verifies `volume_min`/`volume_max`/`volume_step` constraints (rejects NaN/Infinity).
+- `lot_digits(&self) -> u32`: Number of decimal digits for trade volumes based on `volume_step`.
+- `is_min_lot_zero_aligned(&self) -> bool`: True when `volume_min` is a multiple of `volume_step`.
+- `point_value(&self, volume: f64) -> f64`: Monetary value of a 1-point move, scaled by `(point / trade_tick_size) * trade_tick_value * volume`.
+- `round_price(&self, price: f64) -> f64`: Rounds price to the nearest `trade_tick_size`, normalized to `digits`.
+- `price_multiplier(&self) -> f64`: `trade_tick_value / trade_tick_size` fallback multiplier.
+- `SymbolInfo` implements `Default`, `Serialize`, and `Deserialize`.
 
 ### `Tick`
 
@@ -280,12 +409,17 @@ Granular classification: Filled, Placed, PartiallyFilled, Rejected.
 Returned from order operations:
 ```rust
 pub struct TradeResult {
-    pub retcode: u32,      // MT5 return code (10009 = TRADE_RETCODE_DONE)
-    pub deal: u64,         // Deal ticket
-    pub order: u64,        // Order ticket
-    pub position: u64,     // Position ticket
-    pub volume: f64,       // Executed volume
-    pub price: f64,        // Execution price
+    pub retcode: u32,          // MT5 return code (10009 = TRADE_RETCODE_DONE)
+    pub deal: u64,             // Deal ticket
+    pub order: u64,            // Order ticket
+    pub position: u64,         // Position ticket
+    pub volume: f64,           // Executed volume
+    pub price: f64,            // Execution price
+    pub bid: f64,              // Bid price at execution time
+    pub ask: f64,              // Ask price at execution time
+    pub comment: String,       // Execution comment from broker
+    pub request_id: u64,       // Request ID echoed from trade request
+    pub retcode_external: u32, // External return code from broker/server
 }
 ```
 
@@ -317,6 +451,11 @@ pub struct Position {
     pub swap: f64,
     pub symbol: String,
     pub comment: String,
+    pub identifier: u64,
+    pub reason: i32,
+    pub time_msc: i64,
+    pub time_update: i64,
+    pub time_update_msc: i64,
 }
 ```
 
@@ -329,16 +468,62 @@ pub struct Position {
 pub struct WorkingOrder {
     pub ticket: u64,
     pub time_setup: i64,
+    pub time_setup_msc: i64,
+    pub time_done: i64,
+    pub time_done_msc: i64,
+    pub time_expiration: i64,
     pub order_type: OrderType,
+    pub type_time: i32,
+    pub type_filling: i32,
+    pub state: i32,
     pub magic: u64,
+    pub position_id: u64,
+    pub position_by_id: u64,
+    pub reason: i32,
     pub volume_initial: f64,
     pub volume_current: f64,
     pub price_open: f64,
     pub stop_loss: f64,
     pub take_profit: f64,
     pub price_current: f64,
+    pub price_stoplimit: f64,
     pub symbol: String,
     pub comment: String,
+    pub external_id: String,
+}
+```
+
+### `HistoryOrder`
+
+Historical order (filled, canceled, expired, or rejected) from MT5 trade history. Inspect `state` (`ENUM_ORDER_STATE`) for the terminal outcome. Shares the 244-byte `Mt5Order` wire layout:
+
+```rust
+# use mt5_bridge::OrderType;
+pub struct HistoryOrder {
+    pub ticket: u64,
+    pub time_setup: i64,
+    pub time_setup_msc: i64,
+    pub time_done: i64,
+    pub time_done_msc: i64,
+    pub time_expiration: i64,
+    pub order_type: OrderType,
+    pub type_time: i32,
+    pub type_filling: i32,
+    pub state: i32,
+    pub magic: u64,
+    pub position_id: u64,
+    pub position_by_id: u64,
+    pub reason: i32,
+    pub volume_initial: f64,
+    pub volume_current: f64,
+    pub price_open: f64,
+    pub stop_loss: f64,
+    pub take_profit: f64,
+    pub price_current: f64,
+    pub price_stoplimit: f64,
+    pub symbol: String,
+    pub comment: String,
+    pub external_id: String,
 }
 ```
 
@@ -349,9 +534,10 @@ Completed trade execution from MT5 trade history:
 # use mt5_bridge::{DealEntry, OrderType};
 pub struct Deal {
     pub ticket: u64, pub order: u64, pub position_id: u64, pub time: i64,
-    pub direction: OrderType, pub entry: DealEntry, pub magic: u64,
+    pub time_msc: i64, pub direction: OrderType, pub entry: DealEntry, pub magic: u64,
     pub volume: f64, pub price: f64, pub commission: f64, pub swap: f64,
-    pub profit: f64, pub symbol: String, pub comment: String,
+    pub profit: f64, pub fee: f64, pub reason: i32, pub symbol: String,
+    pub comment: String, pub external_id: String,
 }
 ```
 
@@ -420,7 +606,9 @@ All client methods return `Result<T, Mt5Error>`.
 | `ServerAuthFailed` | Server authentication or pipe peer verification failed. |
 | `PositionsTruncated { returned, total }` | Positions snapshot truncated. |
 | `OrdersTruncated { returned, total }` | Working orders snapshot truncated. |
-| `DealHistoryTruncated { returned, capacity }` | Deal history snapshot truncated. |
+| `DealHistoryTruncated { returned, capacity }` | Retained for compatibility; deal history is paged automatically instead of returning this error. |
+| `HistoryOrdersFailed(status)` | Historical orders query failed. |
+| `HistoryOrdersTruncated { returned, capacity }` | Historical orders snapshot truncated. |
 | `InvalidRequest(message)` | Invalid request parameters. |
 | `ConfigError(message)` | Configuration error. |
 | `PipeDisconnected` | Named pipe disconnected or communication broken. |

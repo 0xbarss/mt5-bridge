@@ -532,6 +532,7 @@ fn entry_deal(ticket: u64, order: u64, position_id: u64, cid: &str, vol: f64, pr
         order,
         position_id,
         time: chrono::Utc::now().timestamp(),
+        time_msc: chrono::Utc::now().timestamp_millis(),
         direction: OrderType::Buy,
         entry: DealEntry::In,
         magic: MAGIC,
@@ -540,8 +541,11 @@ fn entry_deal(ticket: u64, order: u64, position_id: u64, cid: &str, vol: f64, pr
         commission: 0.0,
         swap: 0.0,
         profit: 0.0,
+        fee: 0.0,
+        reason: 0,
         symbol: "EURUSD".to_string(),
         comment: format!("cid:{}", wire_id(cid)),
+        external_id: String::new(),
     }
 }
 
@@ -622,19 +626,32 @@ fn partially_filled_limit_order_with_a_working_remainder() {
     let _ = mgr.submit_order(&broker, req);
 
     broker.inject_deal(entry_deal(9201, 8201, 7201, "lim-1", 0.4, 1.0800));
+    let now = chrono::Utc::now();
     broker.inject_pending(WorkingOrder {
         ticket: 8201,
-        time_setup: chrono::Utc::now().timestamp(),
+        time_setup: now.timestamp(),
+        time_setup_msc: now.timestamp_millis(),
+        time_done: 0,
+        time_done_msc: 0,
+        time_expiration: 0,
         order_type: OrderType::BuyLimit,
+        type_time: 0,
+        type_filling: 2,
+        state: 1,
         magic: MAGIC,
+        position_id: 0,
+        position_by_id: 0,
+        reason: 3,
         volume_initial: 1.0,
         volume_current: 0.6,
         price_open: 1.0800,
         stop_loss: 1.0800,
         take_profit: 0.0,
         price_current: 1.0805,
+        price_stoplimit: 0.0,
         symbol: "EURUSD".to_string(),
         comment: format!("cid:{}", wire_id("lim-1")),
+        external_id: String::new(),
     });
     mgr.reconcile(&broker).unwrap();
     let t = mgr.get_order("lim-1").unwrap();
@@ -666,6 +683,11 @@ fn netting_account_fill_is_attributed_by_deals_not_the_merged_position_volume() 
         swap: 0.0,
         symbol: "EURUSD".to_string(),
         comment: "pre-existing".to_string(),
+        identifier: 0,
+        reason: 0,
+        time_msc: 0,
+        time_update: 0,
+        time_update_msc: 0,
     });
     broker.push_fault(Fault::ExecuteThenLoseResponse);
     let mut mgr = manager();
@@ -715,6 +737,11 @@ fn netting_without_deal_history_cannot_attribute_the_fill_and_stays_unknown() {
         swap: 0.0,
         symbol: "EURUSD".to_string(),
         comment: "pre-existing".to_string(),
+        identifier: 0,
+        reason: 0,
+        time_msc: 0,
+        time_update: 0,
+        time_update_msc: 0,
     });
     broker.push_fault(Fault::ExecuteThenLoseResponse);
     let mut mgr = manager();
@@ -755,6 +782,11 @@ fn hedging_selects_the_correct_ticket_among_same_symbol_positions() {
         swap: 0.0,
         symbol: "EURUSD".to_string(),
         comment: "manual".to_string(),
+        identifier: 0,
+        reason: 0,
+        time_msc: 0,
+        time_update: 0,
+        time_update_msc: 0,
     });
 
     // Use history-less mode so position matching (not deals) is what's exercised.
@@ -789,6 +821,11 @@ fn positions_of_other_strategies_are_never_touched_or_claimed() {
         swap: 0.0,
         symbol: "EURUSD".to_string(),
         comment: "other strategy".to_string(),
+        identifier: 0,
+        reason: 0,
+        time_msc: 0,
+        time_update: 0,
+        time_update_msc: 0,
     });
     let mut mgr = manager();
     let report = mgr.reconcile(&broker).unwrap();
@@ -831,6 +868,11 @@ fn matching_position() -> Position {
         swap: 0.0,
         symbol: "EURUSD".to_string(),
         comment: format!("cid:{}", wire_id("attr-1")),
+        identifier: 0,
+        reason: 0,
+        time_msc: 0,
+        time_update: 0,
+        time_update_msc: 0,
     }
 }
 
@@ -907,16 +949,28 @@ fn mismatched_pending_order_type_price_and_volume_are_detected() {
     let ord = WorkingOrder {
         ticket: 3001,
         time_setup: 0,
+        time_setup_msc: 0,
+        time_done: 0,
+        time_done_msc: 0,
+        time_expiration: 0,
         order_type: OrderType::SellStop,
+        type_time: 0,
+        type_filling: 2,
+        state: 1,
         magic: MAGIC,
+        position_id: 0,
+        position_by_id: 0,
+        reason: 3,
         volume_initial: 2.0,
         volume_current: 2.0,
         price_open: 1.0900,
         stop_loss: 0.0,
         take_profit: 0.0,
         price_current: 1.0,
+        price_stoplimit: 0.0,
         symbol: "EURUSD".into(),
         comment: format!("cid:{}", wire_id("pend-1")),
+        external_id: String::new(),
     };
     mgr.reconcile_with_deals(vec![], vec![ord], vec![]);
     let kinds: Vec<_> = mgr

@@ -482,7 +482,7 @@ dependencies = [
 
 [[package]]
 name = "mt5-bridge"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "arc-swap",
  "assert_cmd",
@@ -506,7 +506,7 @@ dependencies = [
 
 [[package]]
 name = "mt5-bridge-py"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "mt5-bridge",
  "pyo3",

@@ -313,9 +313,10 @@ mod tests {
             balance: 10_000.0,
             equity: 10_000.0,
             margin: 1_000.0,
-            free_margin: 9_000.0,
+            margin_free: 9_000.0,
             leverage: 100.0,
             currency: "USD".into(),
+            ..AccountInfo::default()
         }
     }
 
@@ -363,6 +364,11 @@ mod tests {
                 swap: 0.0,
                 symbol: "EURUSD".into(),
                 comment: String::new(),
+                identifier: 0,
+                reason: 0,
+                time_msc: 0,
+                time_update: 0,
+                time_update_msc: 0,
             })
             .collect();
         let dec = engine
@@ -395,6 +401,11 @@ mod tests {
             swap: 0.0,
             symbol: "EURUSD".into(),
             comment: String::new(),
+            identifier: 0,
+            reason: 0,
+            time_msc: 0,
+            time_update: 0,
+            time_update_msc: 0,
         }];
         // 8.0 + 1.0 = 9.0 <= 10.0 allowed
         let dec = engine

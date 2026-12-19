@@ -522,34 +522,34 @@ impl OrderRequest {
         if !info.is_valid_lot(self.volume) {
             return Err(Mt5Error::Other(format!(
                 "Order volume {} does not satisfy symbol {} lot constraints (min={}, max={}, step={})",
-                self.volume, self.symbol, info.min_lot, info.max_lot, info.lot_step
+                self.volume, self.symbol, info.volume_min, info.volume_max, info.volume_step
             )));
         }
-        if info.tick_size > 0.0 {
+        if info.trade_tick_size > 0.0 {
             if self.price > 0.0 {
-                let steps = self.price / info.tick_size;
+                let steps = self.price / info.trade_tick_size;
                 if (steps - steps.round()).abs() > 1e-4 {
                     return Err(Mt5Error::Other(format!(
                         "Order price {} is not aligned to tick size {}",
-                        self.price, info.tick_size
+                        self.price, info.trade_tick_size
                     )));
                 }
             }
             if self.stop_loss > 0.0 {
-                let steps = self.stop_loss / info.tick_size;
+                let steps = self.stop_loss / info.trade_tick_size;
                 if (steps - steps.round()).abs() > 1e-4 {
                     return Err(Mt5Error::Other(format!(
                         "Stop loss {} is not aligned to tick size {}",
-                        self.stop_loss, info.tick_size
+                        self.stop_loss, info.trade_tick_size
                     )));
                 }
             }
             if self.take_profit > 0.0 {
-                let steps = self.take_profit / info.tick_size;
+                let steps = self.take_profit / info.trade_tick_size;
                 if (steps - steps.round()).abs() > 1e-4 {
                     return Err(Mt5Error::Other(format!(
                         "Take profit {} is not aligned to tick size {}",
-                        self.take_profit, info.tick_size
+                        self.take_profit, info.trade_tick_size
                     )));
                 }
             }

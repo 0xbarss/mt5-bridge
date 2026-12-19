@@ -93,6 +93,21 @@ pub struct WalOrderStore {
     path: PathBuf,
 }
 
+/// Report returned by [`WalOrderStore::verify`] describing the integrity of a WAL file.
+#[derive(Debug, Clone)]
+pub struct WalVerifyReport {
+    /// Whether the WAL's valid end matches the file length (no torn/corrupt tail).
+    pub valid: bool,
+    /// Offset of the last valid frame end (equals header end for an empty WAL).
+    pub valid_end: u64,
+    /// Total file length in bytes.
+    pub file_len: u64,
+    /// Bytes after `valid_end` that would be discarded on open (torn tail).
+    pub discarded_bytes: u64,
+    /// Number of frames currently journaled in memory.
+    pub entries_count: usize,
+}
+
 impl WalOrderStore {
     fn validated_wal_end(path: &Path, file_len: u64) -> Result<u64> {
         let mut file = File::open(path).map_err(|e| io_err("open wal", path, e))?;
@@ -319,6 +334,28 @@ impl WalOrderStore {
 
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// Verify the integrity of the WAL file on disk.
+    ///
+    /// Replays every frame, checking magic, version, CRC, and truncation. Returns a
+    /// [`WalVerifyReport`] describing whether the file is intact and how many bytes,
+    /// if any, would be discarded as a torn tail on the next open.
+    pub fn verify(&self) -> Result<WalVerifyReport> {
+        let inner = self.inner.lock_recover();
+        let file_len = inner
+            .file
+            .metadata()
+            .map_err(|e| io_err("metadata", &inner.path, e))?
+            .len();
+        let valid_end = Self::validated_wal_end(&inner.path, file_len)?;
+        Ok(WalVerifyReport {
+            valid: valid_end == file_len,
+            valid_end,
+            file_len,
+            discarded_bytes: file_len.saturating_sub(valid_end),
+            entries_count: inner.entries_count,
+        })
     }
 
     fn append_entry(
@@ -740,5 +777,171 @@ impl WalOrderStore {
             .into_iter()
             .filter(|r| r.symbol == symbol)
             .collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::types::{OrderRequest, OrderState, OrderType};
+    use std::env::temp_dir;
+
+    fn test_order(client_order_id: &str, symbol: &str) -> TrackedOrder {
+        let req = OrderRequest {
+            symbol: symbol.to_string(),
+            order_type: OrderType::Buy,
+            volume: 0.5,
+            price: 1.0850,
+            stop_loss: 1.0800,
+            take_profit: 1.0900,
+            comment: "test".to_string(),
+            deviation: None,
+            expiration: None,
+            magic: Some(12345),
+            client_order_id: Some(client_order_id.to_string()),
+        };
+        TrackedOrder::new(&req, client_order_id)
+    }
+
+    fn temp_wal_path(name: &str) -> PathBuf {
+        temp_dir().join(format!("mt5_wal_test_{}_{}.wal", name, std::process::id()))
+    }
+
+    #[test]
+    fn test_wal_config_defaults() {
+        let cfg = WalConfig::default();
+        assert_eq!(cfg.max_wal_entries, 2000);
+        assert_eq!(cfg.max_wal_bytes, 5 * 1024 * 1024);
+        assert!(cfg.sync_intent);
+        assert!(cfg.migrate_legacy_json);
+    }
+
+    #[test]
+    fn test_wal_config_builders() {
+        let cfg = WalConfig::default()
+            .with_max_entries(100)
+            .with_max_bytes(1024)
+            .with_sync_intent(false)
+            .with_migrate_legacy_json(false);
+        assert_eq!(cfg.max_wal_entries, 100);
+        assert_eq!(cfg.max_wal_bytes, 1024);
+        assert!(!cfg.sync_intent);
+        assert!(!cfg.migrate_legacy_json);
+    }
+
+    #[test]
+    fn test_wal_open_verify_and_load_empty() {
+        let path = temp_wal_path("empty");
+        let store = WalOrderStore::open(&path).unwrap();
+
+        // Fresh WAL should verify cleanly
+        let report = store.verify().unwrap();
+        assert!(report.valid);
+        assert_eq!(report.discarded_bytes, 0);
+        assert_eq!(report.entries_count, 0);
+
+        // Load on empty store returns no orders
+        let orders = store.load().unwrap();
+        assert!(orders.is_empty());
+
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_file(path.with_extension("snap"));
+    }
+
+    #[test]
+    fn test_wal_record_intent_update_load_roundtrip() {
+        let path = temp_wal_path("roundtrip");
+        let store = WalOrderStore::open(&path).unwrap();
+
+        let mut order = test_order("cid-1", "EURUSD");
+        store.record_intent(&order).unwrap();
+
+        order.state = OrderState::Filled;
+        order.position_ticket = 98765;
+        order.deal_ticket = 54321;
+        order.order_ticket = 112233;
+        order.filled_volume = 0.5;
+        order.average_price = 1.08502;
+        store.record_update(&order).unwrap();
+
+        store.flush().unwrap();
+
+        // Verify before reopen: entries_count tracks appends since open
+        let report_before = store.verify().unwrap();
+        assert!(report_before.valid);
+        assert_eq!(report_before.entries_count, 2);
+
+        // Reopen to simulate restart recovery
+        let recovered = WalOrderStore::open(&path).unwrap();
+        let loaded = recovered.load().unwrap();
+        assert_eq!(loaded.len(), 1);
+        assert_eq!(loaded[0].client_order_id, "cid-1");
+        assert_eq!(loaded[0].state, OrderState::Filled);
+        assert_eq!(loaded[0].position_ticket, 98765);
+        assert_eq!(loaded[0].deal_ticket, 54321);
+        assert_eq!(loaded[0].order_ticket, 112233);
+        assert!((loaded[0].average_price - 1.08502).abs() < 1e-9);
+
+        let report = recovered.verify().unwrap();
+        assert!(report.valid);
+        // entries_count is 0 after reopen (no new appends yet); valid_end/file_len still consistent
+        assert_eq!(report.valid_end, report.file_len);
+
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_file(path.with_extension("snap"));
+    }
+
+    #[test]
+    fn test_wal_open_repairs_torn_tail() {
+        let path = temp_wal_path("torn");
+        let file_len_before;
+        {
+            let store = WalOrderStore::open(&path).unwrap();
+            let order = test_order("cid-1", "EURUSD");
+            store.record_intent(&order).unwrap();
+            store.flush().unwrap();
+            file_len_before = store.inner.lock_recover().file.metadata().unwrap().len();
+        }
+        assert!(file_len_before > 0);
+
+        // Corrupt the file by truncating the last bytes (simulating a torn write)
+        {
+            let file = OpenOptions::new().write(true).open(&path).unwrap();
+            file.set_len(file_len_before - 5).unwrap();
+            file.sync_all().unwrap();
+        }
+
+        // Reopening should detect and discard the torn tail
+        let recovered = WalOrderStore::open(&path).unwrap();
+        let report = recovered.verify().unwrap();
+        assert!(report.valid);
+        assert_eq!(report.valid_end, report.file_len);
+        assert!(report.file_len < file_len_before);
+
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_file(path.with_extension("snap"));
+    }
+
+    #[test]
+    fn test_wal_save_and_load_snapshot() {
+        let path = temp_wal_path("snapshot");
+        let store = WalOrderStore::open(&path).unwrap();
+
+        let order1 = test_order("cid-1", "EURUSD");
+        let order2 = test_order("cid-2", "GBPUSD");
+        store.save(&[order1, order2]).unwrap();
+
+        let recovered = WalOrderStore::open(&path).unwrap();
+        let loaded = recovered.load().unwrap();
+        assert_eq!(loaded.len(), 2);
+        let cids: Vec<&str> = loaded.iter().map(|o| o.client_order_id.as_str()).collect();
+        assert!(cids.contains(&"cid-1"));
+        assert!(cids.contains(&"cid-2"));
+
+        let report = recovered.verify().unwrap();
+        assert!(report.valid);
+
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_file(path.with_extension("snap"));
     }
 }

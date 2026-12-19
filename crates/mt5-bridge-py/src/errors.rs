@@ -144,15 +144,20 @@ fn error_code(err: &RustMt5Error) -> i32 {
         | RustMt5Error::OrderModifyFailed { retcode, .. } => *retcode as i32,
         RustMt5Error::InitFailed(status)
         | RustMt5Error::CopyRatesFailed { status, .. }
+        | RustMt5Error::CopyTicksFailed { status, .. }
         | RustMt5Error::AccountInfoFailed(status)
         | RustMt5Error::SymbolsTotalFailed(status)
         | RustMt5Error::SymbolsGetFailed(status)
         | RustMt5Error::CalendarEventsFailed(status)
         | RustMt5Error::CalendarCountriesFailed(status)
         | RustMt5Error::StatsFailed(status)
+        | RustMt5Error::TerminalInfoFailed(status)
+        | RustMt5Error::VersionFailed(status)
         | RustMt5Error::PositionsFailed(status)
         | RustMt5Error::OrdersFailed(status)
-        | RustMt5Error::DealsFailed(status) => *status,
+        | RustMt5Error::DealsFailed(status)
+        | RustMt5Error::HistoryOrdersTotalFailed(status)
+        | RustMt5Error::HistoryOrdersFailed(status) => *status,
         _ => -1,
     }
 }
@@ -248,7 +253,8 @@ pub(crate) fn to_py_err(err: RustMt5Error) -> PyErr {
             set_attr(py, e, "expected_magic", expected_magic);
             set_attr(py, e, "actual_magic", actual_magic);
         }),
-        RustMt5Error::CopyRatesFailed { symbol, status } => make_err::<Mt5Error>(msg, |py, e| {
+        RustMt5Error::CopyRatesFailed { symbol, status }
+        | RustMt5Error::CopyTicksFailed { symbol, status } => make_err::<Mt5Error>(msg, |py, e| {
             set_attr(py, e, "symbol", symbol);
             set_attr(py, e, "status", status);
         }),
@@ -258,9 +264,13 @@ pub(crate) fn to_py_err(err: RustMt5Error) -> PyErr {
         | RustMt5Error::CalendarEventsFailed(status)
         | RustMt5Error::CalendarCountriesFailed(status)
         | RustMt5Error::StatsFailed(status)
+        | RustMt5Error::TerminalInfoFailed(status)
+        | RustMt5Error::VersionFailed(status)
         | RustMt5Error::PositionsFailed(status)
         | RustMt5Error::OrdersFailed(status)
-        | RustMt5Error::DealsFailed(status) => make_err::<Mt5Error>(msg, |py, e| {
+        | RustMt5Error::DealsFailed(status)
+        | RustMt5Error::HistoryOrdersTotalFailed(status)
+        | RustMt5Error::HistoryOrdersFailed(status) => make_err::<Mt5Error>(msg, |py, e| {
             set_attr(py, e, "status", status);
         }),
         RustMt5Error::SymbolInfoFailed(symbol)
@@ -275,7 +285,8 @@ pub(crate) fn to_py_err(err: RustMt5Error) -> PyErr {
                 set_attr(py, e, "total", total);
             })
         }
-        RustMt5Error::DealHistoryTruncated { returned, capacity } => {
+        RustMt5Error::DealHistoryTruncated { returned, capacity }
+        | RustMt5Error::HistoryOrdersTruncated { returned, capacity } => {
             make_err::<Mt5Error>(msg, |py, e| {
                 set_attr(py, e, "returned", returned);
                 set_attr(py, e, "capacity", capacity);

@@ -12,6 +12,9 @@ pub enum Mt5Error {
     #[error("CopyRates failed for symbol '{symbol}' (status {status})")]
     CopyRatesFailed { symbol: String, status: i32 },
 
+    #[error("CopyTicks failed for symbol '{symbol}' (status {status})")]
+    CopyTicksFailed { symbol: String, status: i32 },
+
     #[error("AccountInfo query failed (status {0})")]
     AccountInfoFailed(i32),
 
@@ -38,6 +41,12 @@ pub enum Mt5Error {
 
     #[error("Stats query failed (status {0})")]
     StatsFailed(i32),
+
+    #[error("TerminalInfo query failed (status {0})")]
+    TerminalInfoFailed(i32),
+
+    #[error("Version query failed (status {0})")]
+    VersionFailed(i32),
 
     #[error("OrderSend failed for symbol '{symbol}' (retcode {retcode}: {description})")]
     OrderSendFailed {
@@ -88,6 +97,12 @@ pub enum Mt5Error {
 
     #[error("Deal history query failed (status {0})")]
     DealsFailed(i32),
+
+    #[error("Historical orders total query failed (status {0})")]
+    HistoryOrdersTotalFailed(i32),
+
+    #[error("Historical orders query failed (status {0})")]
+    HistoryOrdersFailed(i32),
 
     #[error("client_order_id '{client_order_id}' conflicts with an existing order: {reason}")]
     ClientOrderIdConflict {
@@ -164,6 +179,9 @@ pub enum Mt5Error {
 
     #[error("Deal history query snapshot truncated: received {returned} items exceeding buffer capacity {capacity}")]
     DealHistoryTruncated { returned: usize, capacity: usize },
+
+    #[error("Historical orders query snapshot truncated: received {returned} items exceeding buffer capacity {capacity}")]
+    HistoryOrdersTruncated { returned: usize, capacity: usize },
 
     #[error("Invalid request parameters: {0}")]
     InvalidRequest(String),

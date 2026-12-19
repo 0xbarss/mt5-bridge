@@ -118,6 +118,14 @@ impl Mt5Client {
         self.direct.ping()
     }
 
+    /// Query MetaTrader 5 terminal and EA version information.
+    ///
+    /// Returns the terminal build number, the MQL5 / EA build number, and the
+    /// EA compilation date. Useful for compatibility checks and bug reports.
+    pub fn version(&self) -> Result<VersionInfo> {
+        self.direct.version()
+    }
+
     /// Query bridge-wide statistics (queue depths, drop counts, uptime, protocol version).
     pub fn stats(&self) -> Result<crate::types::BridgeStats> {
         Ok(self.direct.stats())

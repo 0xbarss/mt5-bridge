@@ -378,13 +378,35 @@ mod tests {
     use crate::protocol::{read_frame, write_frame};
 
     fn encode_account_payload(balance: f64, equity: f64, leverage: f64, currency: &str) -> Vec<u8> {
-        let mut out = Vec::with_capacity(48);
-        out.extend_from_slice(&balance.to_le_bytes());
-        out.extend_from_slice(&equity.to_le_bytes());
-        out.extend_from_slice(&100.0_f64.to_le_bytes());
-        out.extend_from_slice(&(equity - 100.0).to_le_bytes());
+        let mut out = Vec::with_capacity(151 + 4 * 16 + currency.len());
+        out.extend_from_slice(&101i64.to_le_bytes());
+        out.extend_from_slice(&2i32.to_le_bytes());
         out.extend_from_slice(&leverage.to_le_bytes());
-        out.extend_from_slice(currency.as_bytes());
+        out.extend_from_slice(&50i32.to_le_bytes());
+        out.extend_from_slice(&1i32.to_le_bytes());
+        out.push(1);
+        out.push(1);
+        out.extend_from_slice(&2i32.to_le_bytes());
+        out.extend_from_slice(&2i32.to_le_bytes());
+        out.push(1);
+        out.extend_from_slice(&balance.to_le_bytes());
+        out.extend_from_slice(&0.0f64.to_le_bytes());
+        out.extend_from_slice(&(equity - balance).to_le_bytes());
+        out.extend_from_slice(&equity.to_le_bytes());
+        out.extend_from_slice(&100.0f64.to_le_bytes());
+        out.extend_from_slice(&(equity - 100.0).to_le_bytes());
+        out.extend_from_slice(&(equity / 100.0 * 100.0).to_le_bytes());
+        out.extend_from_slice(&50.0f64.to_le_bytes());
+        out.extend_from_slice(&30.0f64.to_le_bytes());
+        out.extend_from_slice(&100.0f64.to_le_bytes());
+        out.extend_from_slice(&50.0f64.to_le_bytes());
+        out.extend_from_slice(&(balance + 200.0).to_le_bytes());
+        out.extend_from_slice(&200.0f64.to_le_bytes());
+        out.extend_from_slice(&0.0f64.to_le_bytes());
+        for s in ["Manager Test", "Demo-Server", currency, "Manager Broker"] {
+            out.extend_from_slice(&(s.len() as u32).to_le_bytes());
+            out.extend_from_slice(s.as_bytes());
+        }
         out
     }
 
@@ -517,6 +539,9 @@ mod tests {
                 let acct = handle.account_info().expect("account_info must succeed");
                 assert!((acct.balance - expected_balance).abs() < f64::EPSILON);
                 assert_eq!(acct.currency, expected_currency);
+                assert_eq!(acct.login, 101);
+                assert_eq!(acct.server, "Demo-Server");
+                assert_eq!(acct.company, "Manager Broker");
                 let ping = handle.ping().expect("ping must succeed");
                 assert_eq!(ping.protocol, crate::ffi::PROTOCOL_VERSION);
             }));

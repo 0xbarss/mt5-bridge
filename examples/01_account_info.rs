@@ -12,26 +12,34 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let server = env::var("MT5_SERVER").unwrap_or_default();
 
     println!(
-        "Connecting to MT5 bridge (login: {}, server: {}, Protocol v7)...",
+        "Connecting to MT5 bridge (login: {}, server: {}, Protocol v9)...",
         login, server
     );
     let client = Mt5Client::connect(login, &password, &server)?;
 
     let account = client.account_info()?;
-    println!("=== Account Overview (Protocol v7) ===");
-    println!("Currency:    {}", account.currency);
+    println!("=== Account Overview (Protocol v9) ===");
+    println!(
+        "Account:     {} ({}) on {}",
+        account.login, account.name, account.server
+    );
+    println!("Company:     {}", account.company);
+    println!(
+        "Currency:    {} ({} digits)",
+        account.currency, account.currency_digits
+    );
     println!("Leverage:    1:{:.0}", account.leverage);
     println!("Balance:     {:.2}", account.balance);
     println!("Equity:      {:.2}", account.equity);
-    println!("Profit/Loss: {:.2}", account.profit());
+    println!("Profit/Loss: {:.2}", account.profit);
     println!("Margin:      {:.2}", account.margin);
-    println!("Free Margin: {:.2}", account.free_margin);
-
-    if let Some(level) = account.margin_level() {
-        println!("Margin Level: {:.2}%", level);
-    } else {
-        println!("Margin Level: N/A (no margin in use)");
-    }
+    println!("Free Margin: {:.2}", account.margin_free);
+    println!("Margin Level: {:.2}%", account.margin_level);
+    println!("Trade Mode:  {}", account.trade_mode);
+    println!(
+        "Trade Allowed: {} (expert: {})",
+        account.trade_allowed, account.trade_expert
+    );
 
     Ok(())
 }

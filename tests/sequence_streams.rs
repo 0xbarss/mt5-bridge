@@ -118,6 +118,7 @@ async fn test_tick_subscription_observes_sequence_and_gaps() {
             ask: bid + 0.01,
             last: bid,
             volume: 1,
+            volume_real: 0.0,
             flags: 6,
             event_seq: seq,
         });
@@ -171,6 +172,7 @@ async fn test_event_sent_immediately_after_subscribe_is_received() {
         ask: 1.0851,
         last: 1.0850,
         volume: 1,
+        volume_real: 0.0,
         flags: 6,
         event_seq: 1,
     });

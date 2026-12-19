@@ -17,6 +17,7 @@ impl Mt5Client {
         {
             return Ok(());
         }
+        self.mark_session_stopped();
         #[cfg(feature = "async")]
         {
             let _ = self.disconnect_tx.send(());
@@ -37,7 +38,21 @@ impl Drop for Mt5Client {
             )
             .is_ok()
         {
+            self.mark_session_stopped();
+            #[cfg(feature = "async")]
+            {
+                let _ = self.disconnect_tx.send(());
+            }
             let _ = self.direct.shutdown();
+        }
+    }
+}
+
+impl Mt5Client {
+    fn mark_session_stopped(&self) {
+        let mut session = self.session.lock().unwrap_or_else(|p| p.into_inner());
+        if session.state() != crate::reconciliation::LifecycleState::Stopped {
+            session.set_state(crate::reconciliation::LifecycleState::Stopped);
         }
     }
 }

@@ -2,7 +2,7 @@
 
 use std::str::FromStr;
 
-use mt5_bridge::{OrderType, Timeframe, EA_DEFAULT_MAGIC};
+use mt5_bridge::{CopyTicksFlags, OrderType, Timeframe, EA_DEFAULT_MAGIC};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyList, PyTuple};
@@ -41,6 +41,17 @@ const ORDER_TYPE_VARIANTS: &[(&str, i32)] = &[
 ];
 
 const DEAL_ENTRY_VARIANTS: &[(&str, i32)] = &[("IN", 0), ("OUT", 1), ("INOUT", 2), ("OUT_BY", 3)];
+
+const COPY_TICKS_VARIANTS: &[(&str, i32)] = &[("INFO", 1), ("TRADE", 2), ("ALL", 3)];
+
+const TICK_FLAG_VARIANTS: &[(&str, i32)] = &[
+    ("BID", 2),
+    ("ASK", 4),
+    ("LAST", 8),
+    ("VOLUME", 16),
+    ("BUY", 32),
+    ("SELL", 64),
+];
 
 const TRADE_RETCODE_VARIANTS: &[(&str, i32)] = &[
     ("REQUOTE", 10004),
@@ -124,6 +135,18 @@ pub(crate) fn parse_timeframe(arg: PyTimeframeArg) -> PyResult<Timeframe> {
                 "unknown timeframe constant: {v}"
             ))),
         },
+    }
+}
+
+/// Canonical lower-case name for an [`OrderType`].
+pub(crate) fn order_type_name(ot: OrderType) -> &'static str {
+    match ot {
+        OrderType::Buy => "buy",
+        OrderType::Sell => "sell",
+        OrderType::BuyLimit => "buy_limit",
+        OrderType::SellLimit => "sell_limit",
+        OrderType::BuyStop => "buy_stop",
+        OrderType::SellStop => "sell_stop",
     }
 }
 
@@ -235,6 +258,24 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
         m,
         &constants_mod,
         &int_enum_cls,
+        "CopyTicks",
+        "COPY_TICKS_",
+        COPY_TICKS_VARIANTS,
+    )?;
+    register_enum_and_constants(
+        py,
+        m,
+        &constants_mod,
+        &int_enum_cls,
+        "TickFlag",
+        "TICK_FLAG_",
+        TICK_FLAG_VARIANTS,
+    )?;
+    register_enum_and_constants(
+        py,
+        m,
+        &constants_mod,
+        &int_enum_cls,
         "TradeRetcode",
         "TRADE_RETCODE_",
         TRADE_RETCODE_VARIANTS,
@@ -245,4 +286,13 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
 
     m.add_submodule(&constants_mod)?;
     Ok(())
+}
+
+/// Parse an integer or `CopyTicks` enum into [`CopyTicksFlags`].
+pub(crate) fn parse_copy_ticks_flags(flags: u32) -> PyResult<CopyTicksFlags> {
+    CopyTicksFlags::from_u32(flags).ok_or_else(|| {
+        PyValueError::new_err(format!(
+            "invalid copy_ticks flags {flags}; expected COPY_TICKS_INFO (1), COPY_TICKS_TRADE (2), or COPY_TICKS_ALL (3)"
+        ))
+    })
 }

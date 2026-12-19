@@ -44,17 +44,18 @@ Instead of hardcoding credentials, the client can automatically read:
 # let client = Mt5Client::connect_with_secret("")?;
 let account = client.account_info()?;
 
+println!("Account:      {} ({}) on {}", account.login, account.name, account.server);
+println!("Company:      {}", account.company);
+println!("Currency:     {} ({} digits)", account.currency, account.currency_digits);
 println!("Balance:      ${:.2}", account.balance);
 println!("Equity:       ${:.2}", account.equity);
 println!("Margin:       ${:.2}", account.margin);
-println!("Free Margin:  ${:.2}", account.free_margin);
-println!("Floating PnL: ${:.2}", account.profit());
-
-if let Some(margin_level) = account.margin_level() {
-    println!("Margin Level: {:.2}%", margin_level);
-} else {
-    println!("Margin Level: N/A (no margin currently in use)");
-}
+println!("Free Margin:  ${:.2}", account.margin_free);
+println!("Floating PnL: ${:.2}", account.profit);
+println!("Margin Level: {:.2}%", account.margin_level);
+println!("Leverage:     1:{:.0}", account.leverage);
+println!("Trade Mode:   {}", account.trade_mode);
+println!("Trade Allowed: {} (expert: {})", account.trade_allowed, account.trade_expert);
 # Ok(())
 # }
 ```
@@ -602,16 +603,15 @@ Query only the positions, pending orders, and deals that belong to one strategy:
 ```rust,no_run
 # fn main() -> Result<(), Box<dyn std::error::Error>> {
 use chrono::Utc;
-use mt5_bridge::Mt5Client;
+use mt5_bridge::{EA_DEFAULT_MAGIC, Mt5Client};
 
 let client = Mt5Client::connect_with_secret("secret")?;
-const MAGIC: u64 = 20240101;
 
-let positions = client.positions_filtered(Some(MAGIC), Some("EURUSD"))?;
-let orders = client.pending_orders_filtered(Some(MAGIC), Some("EURUSD"))?;
+let positions = client.positions_filtered(Some(EA_DEFAULT_MAGIC), Some("EURUSD"))?;
+let orders = client.pending_orders_filtered(Some(EA_DEFAULT_MAGIC), Some("EURUSD"))?;
 
 let now = Utc::now().timestamp();
-let deals = client.deals_filtered(now - 30 * 86_400, now, Some(MAGIC), Some("EURUSD"))?;
+let deals = client.deals_filtered(now - 30 * 86_400, now, Some(EA_DEFAULT_MAGIC), Some("EURUSD"))?;
 
 println!(
     "positions={} orders={} deals={}",

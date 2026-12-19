@@ -166,6 +166,7 @@ impl MockBroker {
                 order: t,
                 position_id: p.ticket,
                 time: chrono::Utc::now().timestamp(),
+                time_msc: chrono::Utc::now().timestamp_millis(),
                 direction: if p.is_buy() {
                     OrderType::Sell
                 } else {
@@ -178,8 +179,11 @@ impl MockBroker {
                 commission: 0.0,
                 swap: 0.0,
                 profit: 0.0,
+                fee: 0.0,
+                reason: 0,
                 symbol: p.symbol.clone(),
                 comment: "[sl]".to_string(),
+                external_id: String::new(),
             };
             g.deals.push((d, 0));
         }
@@ -216,7 +220,7 @@ impl Inner {
                         description: mt5_retcode_description(10013),
                     });
                 }
-                return Ok(c.result);
+                return Ok(c.result.clone());
             }
         }
 
@@ -263,6 +267,11 @@ impl Inner {
                             swap: 0.0,
                             symbol: req.symbol.clone(),
                             comment: comment.clone(),
+                            identifier: 0,
+                            reason: 0,
+                            time_msc: 0,
+                            time_update: 0,
+                            time_update_msc: 0,
                         },
                         visible_from,
                     ));
@@ -275,6 +284,7 @@ impl Inner {
                     order: order_ticket,
                     position_id: pos_ticket,
                     time: now,
+                    time_msc: now * 1000,
                     direction: req.order_type,
                     entry: DealEntry::In,
                     magic,
@@ -283,8 +293,11 @@ impl Inner {
                     commission: 0.0,
                     swap: 0.0,
                     profit: 0.0,
+                    fee: 0.0,
+                    reason: 0,
                     symbol: req.symbol.clone(),
                     comment: comment.clone(),
+                    external_id: String::new(),
                 },
                 visible_from,
             ));
@@ -296,6 +309,11 @@ impl Inner {
                 position: pos_ticket,
                 volume: vol,
                 price,
+                bid: 0.0,
+                ask: 0.0,
+                comment: "".to_string(),
+                request_id: 0,
+                retcode_external: 0,
             }
         } else {
             let order_ticket = self.new_ticket();
@@ -303,16 +321,28 @@ impl Inner {
                 WorkingOrder {
                     ticket: order_ticket,
                     time_setup: now,
+                    time_setup_msc: now * 1000,
+                    time_done: 0,
+                    time_done_msc: 0,
+                    time_expiration: req.expiration.unwrap_or(0),
                     order_type: req.order_type,
+                    type_time: if req.expiration.is_some() { 2 } else { 0 },
+                    type_filling: 2,
+                    state: 1,
                     magic,
+                    position_id: 0,
+                    position_by_id: 0,
+                    reason: 3,
                     volume_initial: req.volume,
                     volume_current: req.volume,
                     price_open: req.price,
                     stop_loss: req.stop_loss,
                     take_profit: req.take_profit,
                     price_current: self.fill_price,
+                    price_stoplimit: 0.0,
                     symbol: req.symbol.clone(),
                     comment: comment.clone(),
+                    external_id: String::new(),
                 },
                 visible_from,
             ));
@@ -323,6 +353,11 @@ impl Inner {
                 position: 0,
                 volume: req.volume,
                 price: req.price,
+                bid: 0.0,
+                ask: 0.0,
+                comment: "".to_string(),
+                request_id: 0,
+                retcode_external: 0,
             }
         };
 
@@ -333,7 +368,7 @@ impl Inner {
                     symbol: req.symbol.clone(),
                     order_type: req.order_type,
                     volume: req.volume,
-                    result,
+                    result: result.clone(),
                 },
             );
         }
@@ -405,6 +440,11 @@ impl TradingBackend for MockBroker {
             position: ticket,
             volume: 0.0,
             price: 0.0,
+            bid: 0.0,
+            ask: 0.0,
+            comment: "".to_string(),
+            request_id: 0,
+            retcode_external: 0,
         })
     }
 
@@ -442,6 +482,11 @@ impl TradingBackend for MockBroker {
                     position: ticket,
                     volume: 0.0,
                     price: 0.0,
+                    bid: 0.0,
+                    ask: 0.0,
+                    comment: "".to_string(),
+                    request_id: 0,
+                    retcode_external: 0,
                 });
             }
         }

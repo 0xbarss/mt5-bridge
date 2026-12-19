@@ -82,7 +82,7 @@ cargo add mt5-bridge
 
 ```toml
 [dependencies]
-mt5-bridge = "0.7"
+mt5-bridge = "0.8"
 tokio = { version = "1.0", features = ["full"] }
 ```
 

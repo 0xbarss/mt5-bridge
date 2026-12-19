@@ -45,23 +45,49 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 
 | Class | Constructor | Key Fields |
 | :--- | :--- | :--- |
-| `PyAccountInfo` | `PyAccountInfo(balance, equity, margin, free_margin, leverage, currency)` | `balance`, `equity`, `margin`, `free_margin`, `leverage`, `currency` |
-| `PySymbolInfo` | `PySymbolInfo()` | `symbol`, `point`, `tick_value`, `tick_size`, `lot_step`, `min_lot`, `max_lot`, `spread`, `digits`, `bid`, `ask` |
-| `PyTick` | `PyTick()` | `symbol`, `time_msc`, `time`, `bid`, `ask`, `last`, `volume`, `flags`, `event_seq` |
+| `PyAccountInfo` | `PyAccountInfo(balance=0.0, equity=0.0, margin=0.0, margin_free=0.0, leverage=0.0, currency="", *, ...)` | `login`, `trade_mode`, `leverage`, `limit_orders`, `margin_so_mode`, `trade_allowed`, `trade_expert`, `margin_mode`, `currency_digits`, `fifo_close`, `balance`, `credit`, `profit`, `equity`, `margin`, `margin_free` (alias `free_margin`), `margin_level`, `margin_so_call`, `margin_so_so`, `margin_initial`, `margin_maintenance`, `assets`, `liabilities`, `commission_blocked`, `name`, `server`, `currency`, `company` |
+| `PySymbolInfo` | `PySymbolInfo()` | All 96 official `symbol_info()` fields: `custom`, `chart_mode`, `select`, `visible`, `session_*`, `volume*`, `time`, `digits`, `spread`, `spread_float`, `ticks_bookdepth`, `trade_*`, `swap_*`, `margin_*`, `expiration_*`, `filling_mode`, `order_*`, `option_*`, `bid*`, `ask*`, `last*`, `volume_real`, `point`, `price_*`, `basis`, and `category`, `currency_base`, `currency_profit`, `currency_margin`, `bank`, `description`, `exchange`, `formula`, `isin`, `name`, `page`, `path`; legacy read/write aliases `symbol`, `tick_value`, `tick_size`, `lot_step`, `min_lot`, `max_lot` |
+| `PyTick` | `PyTick()` | `symbol`, `time_msc`, `time`, `bid`, `ask`, `last`, `volume`, `volume_real`, `flags`, `event_seq` |
 | `PyBar` | `PyBar(time, open, high, low, close, volume)` | `time`, `open`, `high`, `low`, `close`, `volume` |
 | `PyPingResult` | `PyPingResult(server_time_secs, protocol, monotonic_microseconds, rtt_us)` | `server_time_secs`, `protocol`, `monotonic_microseconds`, `rtt_us` |
 | `PyBridgeStats` | `PyBridgeStats()` | `uptime_secs`, `requests_total`, `tick_drops`, `trade_drops`, `book_drops`, `bar_drops`, `tick_queue_depth`, `trade_queue_depth`, `last_error`, `protocol`, `latency_p50_us`, `latency_p95_us`, `latency_p99_us` |
-| `PyTradeResult` | `PyTradeResult(retcode, deal, order, position, volume, price)` | `retcode`, `deal`, `order`, `position`, `volume`, `price` |
-| `PyPosition` | `PyPosition()` | `ticket`, `time`, `position_type`, `magic`, `volume`, `price_open`, `stop_loss`, `take_profit`, `price_current`, `profit`, `swap`, `symbol`, `comment` |
-| `PyWorkingOrder` | `PyWorkingOrder()` | `ticket`, `time_setup`, `order_type`, `magic`, `volume_initial`, `volume_current`, `price_open`, `stop_loss`, `take_profit`, `price_current`, `symbol`, `comment` |
-| `PyDeal` | `PyDeal()` | `ticket`, `order`, `position_id`, `time`, `direction`, `entry`, `magic`, `volume`, `price`, `commission`, `swap`, `profit`, `symbol`, `comment` |
+| `PyTradeResult` | `PyTradeResult(retcode, deal, order, position, volume, price, bid, ask, comment, request_id, retcode_external)` | `retcode`, `deal`, `order`, `position`, `volume`, `price`, `bid`, `ask`, `comment`, `request_id`, `retcode_external` |
+| `PyPosition` | `PyPosition()` | `ticket`, `time`, `position_type`, `magic`, `volume`, `price_open`, `stop_loss`, `take_profit`, `price_current`, `profit`, `swap`, `symbol`, `comment`, `identifier`, `reason`, `time_msc`, `time_update`, `time_update_msc` |
+| `PyWorkingOrder` | `PyWorkingOrder()` | `ticket`, `time_setup`, `time_setup_msc`, `time_done`, `time_done_msc`, `time_expiration`, `order_type`, `type_time`, `type_filling`, `state`, `magic`, `position_id`, `position_by_id`, `reason`, `volume_initial`, `volume_current`, `price_open`, `stop_loss`, `take_profit`, `price_current`, `price_stoplimit`, `symbol`, `comment`, `external_id` |
+| `PyHistoryOrder` | `PyHistoryOrder()` | Same 24 order fields as `PyWorkingOrder`, with `state` identifying filled, canceled, expired, or rejected historical orders |
+| `PyDeal` | `PyDeal()` | `ticket`, `order`, `position_id`, `time`, `time_msc`, `direction`, `entry`, `magic`, `volume`, `price`, `commission`, `swap`, `profit`, `fee`, `reason`, `symbol`, `comment`, `external_id` |
 | `PyCalendarEvent` | `PyCalendarEvent()` | `id`, `time`, `country`, `currency`, `importance`, `title`, `actual`, `forecast`, `previous` |
 | `PyEvent` | `PyEvent(event_type, payload)` | `event_type` (u16), `payload` (bytes) |
+| `PyTerminalInfo` | `PyTerminalInfo()` | `community_account`, `community_connection`, `connected`, `dlls_allowed`, `trade_allowed`, `tradeapi_disabled`, `email_enabled`, `ftp_enabled`, `notifications_enabled`, `mqid`, `build`, `maxbars`, `codepage`, `ping_last`, `community_balance`, `retransmission`, `company`, `name`, `language`, `path`, `data_path`, `commondata_path`, `server_time_convention`, `server_utc_offset_seconds`, `convert_to_utc` |
+| `PyVersionInfo` | `PyVersionInfo()` | `build`, `mql_build`, `release_date` |
+| `SessionConfig` | `SessionConfig(initial_backoff_ms=100, max_backoff_ms=10000, backoff_factor=2.0, max_reconnect_attempts=None)` | `initial_backoff_ms`, `max_backoff_ms`, `backoff_factor`, `max_reconnect_attempts` |
+| `SessionStateStream` | Returned by `client.session_state_stream()` | `current`, `latest()`, `recv(timeout_ms=None)`, `try_recv()`, `wait_ready(timeout_ms=None)` |
+| `AsyncSessionStateStream` | Returned by `async_client.session_state_stream()` | `current`, `latest()`, `recv(timeout_ms=None)`, `try_recv()`, `wait_ready(timeout_ms=None)`, `async for` |
+| `DisconnectSubscription` | Returned by `client.subscribe_disconnect()` | `recv(timeout_ms=None)`, `try_recv()` |
+| `AsyncDisconnectSubscription` | Returned by `async_client.subscribe_disconnect()` | `recv(timeout_ms=None)`, `try_recv()`, `async for` |
+| `ConflatedTickSubscription` | Returned by `reconnecting_client.subscribe_conflated_ticks(symbol)` | `symbol`, `latest()`, `recv(timeout_ms=None)`, `try_recv()`, `async for` |
+| `PositionBook` | Returned by `reconnecting_client.position_book()` | `open_positions`, `closed_positions`, `has_unknown`, `get(ticket)` |
+| `BookPosition` | Entry in `PositionBook.open_positions` / `closed_positions` | `position_ticket`, `magic`, `symbol`, `direction`, `volume`, `state`, `stop_loss`, `take_profit`, `entry_price`, `average_entry_price`, `realized_profit`, `deals`, `exit_price`, `exit_time`, `exit_reason` |
+| `BookDeal` | Entry in `BookPosition.deals` | `deal_ticket`, `order_ticket`, `position_ticket`, `time`, `entry`, `direction`, `volume`, `price`, `reason`, `comment` |
+| `BookLevel` | `BookLevel(price=0.0, volume=0.0)` | `price`, `volume` |
+| `BookSnapshot` | `BookSnapshot(symbol="", time_msc=0, bids=None, asks=None)` | `symbol`, `time_msc`, `bids` (`list[BookLevel]`), `asks` (`list[BookLevel]`); `imbalance(levels)`, `weighted_mid()` |
+| `BookStream` | `BookStream(symbol, throttle_ms=100)` | `on_event(event)`, `snapshot(time_msc)`, `maybe_emit(time_msc)`, `reset()`, `bid_levels`, `ask_levels` |
+| `WalConfig` | `WalConfig()` | `max_wal_entries`, `max_wal_bytes`, `sync_intent`, `migrate_legacy_json`; builders `with_max_entries`, `with_max_bytes`, `with_sync_intent`, `with_migrate_legacy_json` |
+| `WalOrderStore` | `WalOrderStore(path, config=None)` | Durable write-ahead-log order store; `save`, `load`, `record_intent`, `record_update`, `prune`, `flush`, `verify`, `path` |
+| `WalVerifyReport` | Returned by `WalOrderStore.verify()` | `valid`, `valid_end`, `file_len`, `discarded_bytes`, `entries_count` |
+| `RetryPolicy` | `RetryPolicy(max_attempts=3, initial_ms=100, max_ms=5000, jitter=0.2)` | `max_attempts`, `initial_ms`, `max_ms`, `jitter`; `should_retry(err)`, `backoff_delay_ms(retry_no)` |
+| `FillModel` | `FillModel.Immediate` / `FillModel.NextTick` / `FillModel.BarClose` | Fill model variants for `DryRunConfig` |
+| `DryRunConfig` | `DryRunConfig(fill_model=FillModel.Immediate, initial_balance=10000.0, slippage_bps=0.0, default_fill_price=1.0)` | `fill_model`, `initial_balance`, `slippage_bps`, `default_fill_price` |
+| `DryRunBackend` | `DryRunBackend(config=None)` | Synthetic paper-trading backend; `tick`, `bar`, `price`, `account`, `positions`, `pending_orders`, `deals`, `order_send`, `order_close_with_magic`, `order_modify_with_magic` |
+| `ReplayOrder` | `ReplayOrder(client_order_id="", symbol="", order_type="buy", ...)` | `client_order_id`, `symbol`, `order_type`, `volume`, `price`, `stop_loss`, `take_profit`, `filled`, `fill_price`, `fill_time` |
+| `ReplayInput` | `ReplayInput(orders=None)` | `orders` (`list[ReplayOrder]`); `add(order)`, `len()`, `is_empty()` |
+| `ReplayBackend` | `ReplayBackend(input)` | Replays recorded orders; `next()`, `remaining()`, `is_finished()`, `account()`, `positions`, `pending_orders`, `deals`, `order_send`, `order_close_with_magic`, `order_modify_with_magic` |
 
 ### Data Class Methods
 
-- `PyAccountInfo.profit()` -> float (equity - balance)
-- `PyAccountInfo.margin_level()` -> Optional[float]
+- `PyWorkingOrder` exposes all 24 official MT5 order fields; `order_type` is one of `buy`, `sell`, `buy_limit`, `sell_limit`, `buy_stop`, or `sell_stop`.
+- `PyHistoryOrder` exposes the same 24 official MT5 order fields for historical orders; `state` carries the MT5 order state (for example filled, canceled, expired, or rejected).
+- `PyAccountInfo` fields follow the official MT5 account fields. `profit` and `margin_level` are direct broker-reported float attributes (the old `profit()` and `margin_level()` methods were replaced by these fields). `free_margin` is a read/write property alias for `margin_free`.
 - `PyTick.spread()` -> float (ask - bid)
 - `PyTick.mid()` -> float ((ask + bid) / 2)
 - `PyBar.mid()` -> float
@@ -75,6 +101,10 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 - `PyTradeResult.description()` -> str
 - `PyCalendarEvent.is_released()` -> bool (True if actual is set)
 - `PyEvent.__repr__` -> str
+- `PyTerminalInfo.server_time_convention` -> str: active server-time convention ("fixed", "new_york_dst", "europe_dst"); `PyTerminalInfo.server_utc_offset_seconds` -> int: active server-to-UTC offset in seconds (0 when UTC conversion is disabled); `PyTerminalInfo.convert_to_utc` -> bool: whether history timestamps are converted to UTC (`InpConvertToUTC` on the EA)
+- `PyVersionInfo.__repr__` -> str
+- `RetryPolicy.should_retry(err)` -> bool: `True` only for transmission failures and retcodes classified as definitively not executed (requires `RetcodeClass`). Unknown execution outcomes (`ExecutionUnknown`), unresolved unknown orders, risk rejections (`RiskRejected`), and preflight rejections (`PreflightRejected`) are never retried.
+- `RetryPolicy.backoff_delay_ms(retry_no)` -> int: deterministic capped exponential backoff delay (milliseconds) for `retry_no` (1-indexed); runtime jitter is applied on top.
 
 ---
 
@@ -96,13 +126,44 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 
 > **Pipe authentication, not broker login:** The Expert Advisor attaches to an already logged-in MT5 terminal. Never pass your live broker account password to `connect` or `connect_with_pipe`; pass the shared `InpPipeSecret` token instead, or use `connect_with_secret(secret)`. Setting `login`/`server` only validates that the client is talking to the expected terminal account and broker.
 
+### Session Lifecycle
+
+| Method | Returns | Description |
+| :--- | :--- | :--- |
+| `client.session_state()` | `LifecycleState` | Current lifecycle state (`Starting`, `Connecting`, `Syncing`, `Reconciling`, `Ready`, `Degraded`, `Stopped`) |
+| `client.is_ready()` | `bool` | `True` when the session is `Ready` |
+| `client.is_session_ready()` | `bool` | Alias for `is_ready()` |
+| `client.session_state_stream()` | `SessionStateStream` | Stream of lifecycle state changes (`current`, `latest()`, `recv(timeout_ms=None)`, `try_recv()`, `wait_ready(timeout_ms=None)`) |
+| `client.wait_ready(timeout_ms=5000)` | `None` | Block until `Ready`; raises `TimeoutError` on timeout. Pass `timeout_ms=None` for no timeout |
+| `client.subscribe_disconnect()` | `DisconnectSubscription` | Subscribe to pipe disconnect notifications (`recv(timeout_ms=None)`, `try_recv()`) |
+
+**Lifecycle states:** `Starting` → `Connecting` → `Syncing` → `Reconciling` → `Ready`. On pipe disconnect the session transitions to `Degraded`; on `shutdown()` it transitions to `Stopped`.
+
+Example:
+
+```python
+client = mb.Client.connect_with_secret("test")
+client.wait_ready(2000)
+print(client.session_state())  # LifecycleState.Ready
+
+stream = client.session_state_stream()
+print(stream.current)  # LifecycleState.Ready
+state = stream.recv(1000)  # blocks until next state change or timeout
+
+disc = client.subscribe_disconnect()
+assert disc.try_recv() is False
+client.shutdown()
+assert disc.recv(1000) is True  # disconnect notification
+
 ### Market Data
 
 | Method | Returns | Description |
 | :--- | :--- | :--- |
-| `client.ping()` | `PyPingResult` | Server time, protocol, RTT |
+| `client.ping()` | `PyPingResult` | Raw broker server time, protocol, RTT |
 | `client.stats()` | `PyBridgeStats` | Bridge uptime, requests, drops, latency (percentiles populated by the `metrics` feature) |
-| `client.account_info()` | `PyAccountInfo` | Balance, equity, margin |
+| `client.account_info()` | `PyAccountInfo` | Full account info (settings, balances, margin, broker details) |
+| `client.terminal_info()` | `PyTerminalInfo` | Terminal status, capabilities, connectivity, build, ping, and paths |
+| `client.version()` | `PyVersionInfo` | Terminal build, MQL5/EA build, and EA compilation date |
 | `client.symbol_info(symbol)` | `PySymbolInfo` | Contract specs |
 | `client.symbol_tick(symbol)` | `PyTick` | Latest quote |
 | `client.symbols_total()` | `int` | Total symbols |
@@ -111,10 +172,14 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 | `client.symbols_get(group=None)` | `list[PySymbolInfo]` | Official-MT5-compatible alias for `symbols(group=...)` |
 | `client.copy_bars(symbol, timeframe, from, to)` | `list[PyBar]` | OHLCV bars (M1–D1, etc.) |
 | `client.copy_rates_range(symbol, timeframe, from, to)` | `list[Rate]` | Raw MT5 rates with `spread` and `real_volume` (alias `copy_rates`) |
+| `client.copy_rates_from(symbol, timeframe, date_from, count)` | `list[Rate]` | Up to `count` raw MT5 rates ending at or before `date_from` (UTC seconds) |
+| `client.copy_rates_from_pos(symbol, timeframe, start_pos, count)` | `list[Rate]` | Up to `count` raw MT5 rates starting at bar index `start_pos` (`0` = current bar) |
+| `client.copy_ticks_from(symbol, date_from, count, flags=COPY_TICKS_ALL)` | `list[PyTick]` | Up to `count` historical ticks starting from `date_from` (UTC seconds) |
+| `client.copy_ticks_range(symbol, date_from, date_to, flags=COPY_TICKS_ALL)` | `list[PyTick]` | Historical ticks within `[date_from, date_to]` (UTC seconds), auto-chunked |
 | `client.copy_bars_np(symbol, timeframe, from, to)` | `Any` | Bars as a 48-byte NumPy structured array, or dict of typed `array.array` columns if NumPy is unavailable |
 | `client.copy_rates_np(symbol, timeframe, from, to)` | `Any` | Raw rates as a 60-byte NumPy structured array, or dict of typed `array.array` columns if NumPy is unavailable |
 | `client.copy_rates_chunked_np(symbol, timeframe, start, end, chunk_bars=2000)` | `Any` | Chunked raw rates in the same NumPy/columnar format |
-| `client.copy_rates_chunked_detailed(symbol, timeframe, start, end, chunk_bars=2000)` | `HistoryResult` | Chunked raw rates with completeness state, `.to_numpy()`, and `.to_columns()` |
+| `client.copy_rates_chunked_detailed(symbol, timeframe, start, end, chunk_bars=2000)` | `HistoryResult` | Chunked raw rates with completeness state, `.to_numpy()`, `.to_columns()`, `.to_arrow()`, and `.to_pandas()` |
 
 ### Account & History
 
@@ -122,7 +187,10 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 | :--- | :--- | :--- |
 | `client.positions()` | `list[PyPosition]` | Open positions |
 | `client.pending_orders()` | `list[PyWorkingOrder]` | Working pending orders |
-| `client.deals(from, to)` | `list[PyDeal]` | Deal history in time range |
+| `client.deals(from_, to, magic=None, symbol=None, group=None, ticket=None, position=None)` | `list[PyDeal]` | Completed trade deals in a time range, optionally filtered by magic, symbol, symbol group mask, deal ticket, or position id; a ticket or position filter searches all available history, and results are paged automatically |
+| `client.history_deals_total(from_, to)` | `int` | Number of completed trade deals in a UTC time range |
+| `client.history_orders(from_, to, group=None, ticket=None, position=None)` | `list[PyHistoryOrder]` | Historical orders (filled, canceled, expired, rejected), optionally filtered by group mask, ticket, or position id |
+| `client.history_orders_total(from_, to)` | `int` | Number of historical orders in a UTC time range |
 | `client.calendar_events(from, to)` | `list[PyCalendarEvent]` | Economic calendar events |
 | `client.calendar_countries()` | `list[str]` | Calendar countries |
 
@@ -138,6 +206,42 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 | `client.unsubscribe_book(symbol)` | `None` | Unsubscribe book |
 | `client.subscribe_bars(symbol, timeframe)` | `bool` | Subscribe to closed-bar push |
 | `client.unsubscribe_bars(symbol, timeframe)` | `None` | Unsubscribe bars |
+
+### Depth of Book (Level II)
+
+`BookStream` assembles depth-of-book levels from pushed `BookEvent`s into a
+`BookSnapshot` with imbalance and weighted-mid metrics:
+
+```python
+import mt5_bridge_py as mb
+
+client = mb.Client.connect_with_secret("test")
+client.subscribe_book("EURUSD")
+
+stream = mb.BookStream("EURUSD", throttle_ms=100)
+sub = client.book_subscription("EURUSD")
+
+# Drain a few events into the stream and snap the book.
+for _ in range(5):
+    ev = sub.recv(timeout_ms=1000)
+    if ev is not None:
+        stream.on_event(ev)
+
+snap = stream.snapshot(ev.time_msc)
+print(f"imbalance(5) = {snap.imbalance(5):+.3f}")
+print(f"weighted_mid = {snap.weighted_mid():.5f}")
+print(f"bids = {[(l.price, l.volume) for l in snap.bids]}")
+print(f"asks = {[(l.price, l.volume) for l in snap.asks]}")
+
+client.unsubscribe_book("EURUSD")
+client.shutdown()
+```
+
+- `imbalance(levels)` returns `(bid_volume - ask_volume) / (bid_volume + ask_volume)`
+  across the first `levels` levels of each side (`+1.0` bid-only, `-1.0`
+  ask-only, `0.0` balanced or empty).
+- `weighted_mid()` returns the volume-weighted mid price across the top level
+  of each side, weighting each side's price by the opposing side's volume.
 
 ### Symbol Selection
 
@@ -174,11 +278,22 @@ MT5 order comments are limited to 31 bytes. Comments longer than the limit are t
 | `AsyncClient.connect(login, password, server)` | Class method — connect using the pipe secret in `password` and optional terminal cross-checks in `login`/`server` |
 | `await client.shutdown()` | Disconnect |
 
+### Async Session Lifecycle
+
+| Method | Returns | Description |
+| :--- | :--- | :--- |
+| `client.session_state()` | `LifecycleState` | Current lifecycle state |
+| `client.is_ready()` / `client.is_session_ready()` | `bool` | `True` when the session is `Ready` |
+| `client.session_state_stream()` | `AsyncSessionStateStream` | Async stream of lifecycle state changes (`current`, `latest()`, `recv(timeout_ms=None)`, `try_recv()`, `wait_ready(timeout_ms=None)`, `async for`) |
+| `await client.wait_ready(timeout_ms=5000)` | `None` | Block until `Ready`; raises `TimeoutError` on timeout. Pass `timeout_ms=None` for no timeout |
+| `client.subscribe_disconnect()` | `AsyncDisconnectSubscription` | Subscribe to pipe disconnect notifications (`recv(timeout_ms=None)`, `try_recv()`, `async for`) |
+
 ### Async Market Data & Trading
 
 | Method | Returns | Description |
 | :--- | :--- | :--- |
-| `await client.ping()` | `PyPingResult` | Server time, RTT |
+| `await client.ping()` | `PyPingResult` | Raw broker server time, protocol, RTT |
+| `await client.version()` | `PyVersionInfo` | Terminal build, MQL5/EA build, and EA compilation date |
 | `await client.stats()` | `PyBridgeStats` | Bridge stats |
 | `await client.account_info()` | `PyAccountInfo` | Account info |
 | `await client.symbol_info(symbol)` | `PySymbolInfo` | Contract specs |
@@ -187,10 +302,18 @@ MT5 order comments are limited to 31 bytes. Comments longer than the limit are t
 | `await client.symbols_get(group=None)` | `list[PySymbolInfo]` | Alias for `symbols(group=...)` |
 | `await client.copy_bars(symbol, timeframe, from, to)` | `list[PyBar]` | OHLCV bars |
 | `await client.copy_rates_range(symbol, timeframe, from, to)` | `list[Rate]` | Raw rates with `spread` and `real_volume` (alias `copy_rates`) |
+| `await client.copy_rates_from(symbol, timeframe, date_from, count)` | `list[Rate]` | Up to `count` raw rates ending at or before `date_from` (UTC seconds) |
+| `await client.copy_rates_from_pos(symbol, timeframe, start_pos, count)` | `list[Rate]` | Up to `count` raw rates starting at bar index `start_pos` (`0` = current bar) |
+| `await client.copy_ticks_from(symbol, date_from, count, flags=COPY_TICKS_ALL)` | `list[PyTick]` | Up to `count` historical ticks starting from `date_from` (UTC seconds) |
+| `await client.copy_ticks_range(symbol, date_from, date_to, flags=COPY_TICKS_ALL)` | `list[PyTick]` | Historical ticks within `[date_from, date_to]` (UTC seconds), auto-chunked |
 | `await client.copy_bars_np(symbol, timeframe, from, to)` | `Any` | Bars as a 48-byte NumPy structured array or dict of typed `array.array` columns |
 | `await client.copy_rates_np(symbol, timeframe, from, to)` | `Any` | Raw rates as a 60-byte NumPy structured array or dict of typed `array.array` columns |
 | `await client.copy_rates_chunked_np(symbol, timeframe, start, end, chunk_bars=2000)` | `Any` | Chunked raw rates in the same NumPy/columnar format |
-| `await client.copy_rates_chunked_detailed(symbol, timeframe, start, end, chunk_bars=2000)` | `HistoryResult` | Chunked raw rates with completeness state, `.to_numpy()`, and `.to_columns()` |
+| `await client.copy_rates_chunked_detailed(symbol, timeframe, start, end, chunk_bars=2000)` | `HistoryResult` | Chunked raw rates with completeness state, `.to_numpy()`, `.to_columns()`, `.to_arrow()`, and `.to_pandas()` |
+| `await client.deals(from_, to, magic=None, symbol=None, group=None, ticket=None, position=None)` | `list[PyDeal]` | Completed trade deals with optional magic, symbol, group, ticket, or position filters |
+| `await client.history_deals_total(from_, to)` | `int` | Number of completed trade deals in a UTC time range |
+| `await client.history_orders(from_, to, group=None, ticket=None, position=None)` | `list[PyHistoryOrder]` | Historical orders with optional group, ticket, or position filters |
+| `await client.history_orders_total(from_, to)` | `int` | Number of historical orders in a UTC time range |
 | `await client.order_send(...)` | `PyTradeResult` | Place order (same params as sync) |
 | `await client.order_close(ticket)` | `PyTradeResult` | Close position |
 | `await client.order_modify(ticket, sl_mode, sl, tp_mode, tp)` | `PyTradeResult` | Modify SL/TP |
@@ -200,6 +323,13 @@ MT5 order comments are limited to 31 bytes. Comments longer than the limit are t
 - `copy_bars_np`, `copy_rates_np`, and `copy_rates_chunked_np` return writable NumPy structured arrays when `numpy` is installed. Bars use six fields in 48 bytes; rates use eight fields in 60 bytes (`time`, `open`, `high`, `low`, `close`, `tick_volume`, `spread`, `real_volume`).
 - If `numpy` is unavailable, these methods and `HistoryResult.to_numpy()` return a dict mapping field names to native typed `array.array` columns. Bars use `q` for `time` and `d` for prices/volume; rates use `q` for timestamps/volumes, `d` for prices, and `i` for `spread`. `HistoryResult.to_columns()` always returns this columnar dict, regardless of NumPy availability.
 - `PyTick`, `PyBar`, `Rate`, and `TickEvent` expose `.as_namedtuple()` for per-record namedtuple compatibility.
+
+### Arrow / pandas outputs
+
+- `HistoryResult.to_arrow()` returns a PyArrow `Table` with one column per rate field (`time`, `open`, `high`, `low`, `close`, `tick_volume`, `spread`, `real_volume`) using `int64`/`float64`/`int32` types.
+- `HistoryResult.to_pandas()` returns a pandas `DataFrame` built from the Arrow table.
+- Module-level `mb.rates_to_arrow(rates)` and `mb.ticks_to_arrow(ticks)` convert a list of `Rate` / `PyTick` objects into a PyArrow `Table` (tick schema adds `symbol`, `time_msc`, `time`, `bid`, `ask`, `last`, `volume`, `volume_real`, `flags`, `event_seq`).
+- All of these require `pyarrow` (and `pandas` for `to_pandas()`); they raise `ImportError` with a clear message when unavailable.
 
 ### Event System
 
@@ -298,11 +428,142 @@ def trade_both_sync():
 
 ---
 
+## Supervised Reconnecting Client (`ReconnectingClient`)
+
+`ReconnectingClient` is an async-only, supervised client backed by `Mt5Gateway`. It automatically reconnects with exponential backoff on pipe disconnect, serializes commands by priority (P1 trading > P2 market data > P3 bulk history), and conflates ticks per symbol (slow consumers receive only the newest quote).
+
+### Connection
+
+| Class Method | Description |
+| :--- | :--- |
+| `ReconnectingClient.connect_with_secret(secret, *, strategy_magic=..., initial_backoff_ms=100, max_backoff_ms=10000, backoff_factor=2.0, max_reconnect_attempts=None, config=None)` | Connect with pipe secret |
+| `ReconnectingClient.connect(login, password, server, *, ...)` | Connect with terminal cross-checks |
+| `ReconnectingClient.connect_with_pipe(pipe_name, secret=None, login=0, password="", server="", *, ...)` | Connect directly to a named pipe |
+| `ReconnectingClient.connect_fake(*, balance=10000, equity=10000, currency="USD", reject_retcode=None, disconnect_on_order_send=False, execute_before_disconnect=False, strategy_magic=..., initial_backoff_ms=100, max_backoff_ms=10000, backoff_factor=2.0, max_reconnect_attempts=None, config=None)` | Test-only: connect to a fake EA server |
+
+`testing.connect_fake_reconnecting(...)` is also available as a test helper.
+
+### SessionConfig
+
+| Attribute | Default | Description |
+| :--- | :--- | :--- |
+| `initial_backoff_ms` | `100` | Initial reconnect backoff in milliseconds (must be > 0) |
+| `max_backoff_ms` | `10000` | Maximum reconnect backoff in milliseconds (must be >= initial_backoff_ms) |
+| `backoff_factor` | `2.0` | Exponential backoff multiplier (must be finite and >= 1.0) |
+| `max_reconnect_attempts` | `None` | Maximum reconnect attempts (`None` = unlimited) |
+
+Invalid values raise `ValueError`. A `SessionConfig` instance can be passed as `config=` to any connect classmethod.
+
+### Lifecycle
+
+| Method | Returns | Description |
+| :--- | :--- | :--- |
+| `rc.state()` / `rc.lifecycle_state()` / `rc.session_state()` | `LifecycleState` | Current lifecycle state |
+| `rc.is_ready()` / `rc.is_session_ready()` | `bool` | `True` when `Ready` |
+| `rc.state_stream()` / `rc.session_state_stream()` | `AsyncSessionStateStream` | Async stream of lifecycle state changes |
+| `await rc.wait_ready(timeout_ms=None)` | `None` | Block until `Ready`; `None` timeout means no timeout |
+| `await rc.shutdown()` | `None` | Shut down supervisor and wait for actor task to exit |
+
+### Operations
+
+| Method | Returns | Description |
+| :--- | :--- | :--- |
+| `await rc.account_info()` | `PyAccountInfo` | Account info |
+| `await rc.terminal_info()` | `PyTerminalInfo` | Terminal info |
+| `await rc.version()` | `PyVersionInfo` | Terminal build, MQL5/EA build, and EA compilation date |
+| `await rc.ping()` | `None` | Ping |
+| `await rc.positions(magic=None, symbol=None)` | `list[PyPosition]` | Open positions |
+| `await rc.pending_orders(magic=None, symbol=None)` | `list[PyWorkingOrder]` | Working pending orders |
+| `await rc.deals(from_, to, magic=None, symbol=None)` | `list[PyDeal]` | Completed trade deals |
+| `await rc.reconcile()` | `PyReconciliationReport` | Reconcile broker state |
+| `await rc.position_book()` | `PositionBook` | Position book snapshot |
+| `await rc.copy_rates(symbol, timeframe, from_, to)` | `list[PyRate]` | OHLCV rates |
+| `await rc.submit_order(symbol, order_type, volume, price=0.0, sl=0.0, tp=0.0, comment="", deviation=None, expiration=None, client_order_id=None)` | `PyTrackedOrder` | Submit order (strategy magic applied automatically) |
+| `await rc.close_position(ticket, magic=0)` | `PyTradeResult` | Close position |
+| `await rc.modify_order(ticket, magic, sl_mode, sl_price, tp_mode, tp_price)` | `PyTradeResult` | Modify SL/TP |
+| `await rc.order_modify(ticket, sl_mode, sl_price, tp_mode, tp_price)` | `PyTradeResult` | Modify SL/TP with `rc.strategy_magic` |
+
+### Subscription Replay
+
+| Method | Description |
+| :--- | :--- |
+| `rc.register_tick_subscription(symbol)` | Register symbol for tick replay after reconnect |
+| `rc.unregister_tick_subscription(symbol)` | Unregister symbol |
+| `rc.register_trade_subscription()` | Register trade subscription for replay |
+| `rc.unregister_trade_subscription()` | Unregister |
+| `rc.register_book_subscription(symbol)` | Register book subscription for replay |
+| `rc.unregister_book_subscription(symbol)` | Unregister |
+| `rc.register_bars_subscription(symbol, timeframe)` | Register bars subscription for replay |
+| `rc.unregister_bars_subscription(symbol, timeframe)` | Unregister |
+
+### Tick Conflation
+
+| Method | Returns | Description |
+| :--- | :--- | :--- |
+| `rc.dispatch_tick(tick)` | `None` | Ingest a `PyTick` into the per-symbol conflated watch channel |
+| `rc.subscribe_ticks(symbol)` / `rc.subscribe_conflated_ticks(symbol)` | `ConflatedTickSubscription` | Conflated latest-tick subscription (`symbol`, `latest()`, `recv(timeout_ms=None)`, `try_recv()`, `async for`) |
+
+`ConflatedTickSubscription` uses a watch channel: slow consumers receive only the newest quote instead of a backlog. `latest()` returns the most recent tick without waiting; `recv()` waits for the next update.
+
+### Position Book
+
+`PositionBook` is an authoritative snapshot of positions tracked by the gateway:
+
+| Attribute | Type | Description |
+| :--- | :--- | :--- |
+| `open_positions` | `list[BookPosition]` | Open positions, sorted by ticket |
+| `closed_positions` | `list[BookPosition]` | Closed positions, sorted by ticket |
+| `has_unknown` | `bool` | `True` if any position has unknown state |
+| `get(ticket)` | `Optional[BookPosition]` | Look up a position by ticket (open or closed) |
+
+`BookPosition` fields: `position_ticket`, `magic`, `symbol`, `direction`, `volume`, `initial_volume`, `entry_price`, `average_entry_price` (volume-weighted average entry / weighted-average fill, equal to `entry_price`), `realized_profit` (price-units x volume from FIFO lot matching of the position's deal history; `0.0` with no exit deals), `entry_time`, `stop_loss`, `take_profit`, `state` ("open"/"closing"/"closed"/"unknown"/"pending"), `deals` (list of `BookDeal`), `exit_price`, `exit_time`, `exit_reason`, `last_deal_ticket`, `last_updated`.
+
+`BookDeal` fields: `deal_ticket`, `order_ticket`, `position_ticket`, `time`, `entry`, `direction`, `volume`, `price`, `reason`, `comment`.
+
+Example:
+
+```python
+import asyncio
+import mt5_bridge_py as mb
+from mt5_bridge_py import testing
+
+async def main():
+    rc = testing.connect_fake_reconnecting(strategy_magic=77)
+    try:
+        await rc.wait_ready(2000)
+        tracked = await rc.submit_order("EURUSD", "buy", 0.1, sl=1.0800, client_order_id="rc-1")
+        book = await rc.position_book()
+        assert len(book.open_positions) == 1
+        bp = book.open_positions[0]
+        assert bp.magic == 77
+        assert bp.state == "open"
+        res = await rc.close_position(bp.position_ticket)
+        await rc.reconcile()
+        book = await rc.position_book()
+        assert book.get(bp.position_ticket).state == "closing"
+
+        # Tick conflation
+        sub = rc.subscribe_conflated_ticks("EURUSD")
+        for i in range(1, 51):
+            t = mb.PyTick()
+            t.symbol = "EURUSD"; t.time = i; t.time_msc = i * 1000
+            t.bid = 1.08 + i * 0.0001; t.ask = t.bid + 0.0002
+            rc.dispatch_tick(t)
+        latest = sub.latest()
+        assert latest.time == 50  # only the freshest tick
+        tick = await sub.recv(1000)
+        assert tick.time == 50
+    finally:
+        await rc.shutdown()
+
+asyncio.run(main())
+```
+
 ## Test Suites
 
 Offline smoke and fake-pipe tests (no live MT5 terminal required, run in CI):
 - `crates/mt5-bridge-py/tests/test_import.py` (8 tests: exports, exceptions, retcodes, `OrderManager`, `.pyi` stubs)
-- `crates/mt5-bridge-py/tests/test_fake_pipe.py` (13 tests: market data, filters, chunked history, NumPy/namedtuple/typed-column output, `OrderManager`, streaming, `AsyncClient`, latency metrics)
+- `crates/mt5-bridge-py/tests/test_fake_pipe.py` (17 tests: market data, filters, chunked history, NumPy/namedtuple/typed-column output, `OrderManager`, streaming, `AsyncClient`, latency metrics, session lifecycle, disconnect subscription, supervised reconnect, position book, tick conflation)
 
 Live-terminal integration suites (run against a running MT5 terminal under Windows or Wine Python 3.11+):
 - `crates/mt5-bridge-py/tests/test_all_features.py` (9 integration test functions)
@@ -313,11 +574,15 @@ Live-terminal integration suites (run against a running MT5 terminal under Windo
 | Data classes | Constructors, methods (spread, mid, profit, margin_level, typical_price, range, is_bullish, is_success, description, as_namedtuple), __repr__ |
 | Sync Client — connection | connect_with_secret, shutdown, re-connect |
 | Sync Client — market data | ping, stats, account_info, symbols_total, symbols_page, symbol_info, symbol_tick, copy_bars, copy_bars_np, copy_rates_np, copy_rates_chunked_np (NumPy and columnar fallback) |
-| Sync Client — account & history | positions, pending_orders, deals, calendar_events, calendar_countries |
+| Sync Client — account & history | positions, pending_orders, deals, history_orders, history_orders_total, calendar_events, calendar_countries |
 | Sync Client — subscriptions | symbol_select, subscribe/unsubscribe ticks/trade/book/bars |
 | Sync Client — trading | order_send with valid SL/TP (retcode 10009), order_send without SL (rejected), order_close, order_modify |
 | Async Client | ping, stats, account_info, symbol_info, symbol_tick, copy_bars, copy_bars_np, copy_rates_np, copy_rates_chunked_np, order_send without SL rejected, shutdown |
 | Event System | register_event_callback, poll_event, events_dropped_total, get_orphan_count, async for event in client.events(): |
+| Session Lifecycle | session_state, is_ready, is_session_ready, session_state_stream, wait_ready, subscribe_disconnect (sync + async) |
+| ReconnectingClient | connect_fake, state, is_ready, wait_ready, account_info, positions, submit_order, close_position, modify_order, reconcile, position_book, copy_rates, subscribe_conflated_ticks, dispatch_tick, shutdown, reconnect after disconnect |
+| Position Book | open_positions, closed_positions, has_unknown, get(ticket), BookPosition fields, BookDeal fields |
+| Tick Conflation | latest(), recv(), try_recv(), async for, conflation (latest-wins, no backlog) |
 
 Run under Wine:
 

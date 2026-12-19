@@ -71,7 +71,7 @@ string GenerationVarName() {
 // Close the pipe server/client handles exactly once. g_client aliases g_server
 // while a client is connected, so only the alias is cleared before g_server.
 void ReleasePipeServer() {
-    g_authenticated = false;
+    g_auth_state = Stopped;
     if (g_client != INVALID_HANDLE) {
         DisconnectNamedPipe(g_client);
         // Do not close g_client: g_client aliases g_server.
@@ -106,7 +106,7 @@ void CloseStaleCharts() {
 // ── EA lifecycle ──────────────────────────────────────────────────────────────
 int CompleteInitialization() {
     g_running = true;
-    g_authenticated = false;
+    g_auth_state = Unauthenticated;
     // Give a concurrent takeover time to settle before removing other charts,
     // so we never close a chart whose EA is still releasing the pipe.
     if (InpCloseStaleCharts) {
@@ -120,7 +120,7 @@ int CompleteInitialization() {
 }
 
 void ResetPipeServer(const string reason) {
-    g_authenticated = false;
+    g_auth_state = Unauthenticated;
     if (g_server != INVALID_HANDLE) {
         DisconnectNamedPipe(g_server);
         g_client = INVALID_HANDLE;

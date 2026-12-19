@@ -325,6 +325,7 @@ mod tests {
             last,
             volume,
             flags: 0,
+            volume_real: 0.0,
             event_seq: 0,
         }
     }

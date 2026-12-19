@@ -128,12 +128,34 @@ where
             .await;
         } else if cmd_id == ProtocolCmd::Account as u16 {
             let mut p = PayloadWriter::new();
+            p.push_i64(101);
+            p.push_i32(2);
+            p.push_f64(100.0);
+            p.push_i32(50);
+            p.push_i32(1);
+            p.push_u8(1);
+            p.push_u8(1);
+            p.push_i32(2);
+            p.push_i32(2);
+            p.push_u8(1);
             p.push_f64(100_000.0);
+            p.push_f64(0.0);
+            p.push_f64(250.0);
             p.push_f64(100_250.0);
             p.push_f64(500.0);
             p.push_f64(99_750.0);
+            p.push_f64(20_050.0);
+            p.push_f64(50.0);
+            p.push_f64(30.0);
             p.push_f64(100.0);
+            p.push_f64(50.0);
+            p.push_f64(100_200.0);
+            p.push_f64(200.0);
+            p.push_f64(0.0);
+            p.push_str("Benchmark Account");
+            p.push_str("Demo-Server");
             p.push_str("USD");
+            p.push_str("Benchmark Broker");
             let _ = write_frame(
                 &mut stream,
                 PacketKind::Response,
@@ -150,6 +172,7 @@ where
                 ask: 1.08515,
                 last: 1.08505,
                 volume: 25,
+                volume_real: 0.0,
                 flags: 0,
             };
             let _ = write_frame(

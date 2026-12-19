@@ -256,7 +256,7 @@ mod tests {
     use std::sync::Arc;
     use tokio::time;
 
-    const MAGIC: u64 = 424242;
+    const MAGIC: u64 = 999999;
 
     /// Minimal simulated backend for scheduler tests.
     struct TestBackend {
@@ -355,6 +355,11 @@ mod tests {
             swap: 0.0,
             symbol: "EURUSD".into(),
             comment: String::new(),
+            identifier: 0,
+            reason: 0,
+            time_msc: 0,
+            time_update: 0,
+            time_update_msc: 0,
         }
     }
 

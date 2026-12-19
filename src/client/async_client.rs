@@ -14,7 +14,10 @@
 use crate::client::Mt5Client;
 use crate::error::Result;
 use crate::gateway::executor::BlockingExecutor;
-use crate::types::{AccountInfo, Bar, Timeframe};
+use crate::types::{
+    AccountInfo, Bar, CopyTicksFlags, Deal, HistoryOrder, Rate, TerminalInfo, Tick, Timeframe,
+    VersionInfo,
+};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -57,6 +60,102 @@ impl AsyncMt5Client {
         })
     }
 
+    /// Query all completed trade deals (MT5 trade history) within `from <= time <= to`
+    /// (UTC seconds).
+    ///
+    /// Wraps [`Mt5Client::deals`] in a blocking task.
+    pub async fn deals(&self, from: i64, to: i64) -> Result<Vec<Deal>> {
+        self.deals_filtered(from, to, None, None).await
+    }
+
+    /// Query completed trade deals (MT5 trade history) optionally filtered by magic number
+    /// and/or symbol.
+    ///
+    /// Wraps [`Mt5Client::deals_filtered`] in a blocking task.
+    pub async fn deals_filtered(
+        &self,
+        from: i64,
+        to: i64,
+        magic: Option<u64>,
+        symbol: Option<&str>,
+    ) -> Result<Vec<Deal>> {
+        self.history_deals_filtered(from, to, magic, symbol, None, None)
+            .await
+    }
+
+    /// Query completed trade deals optionally filtered by magic number, symbol, deal ticket,
+    /// and/or position identifier.
+    ///
+    /// Wraps [`Mt5Client::history_deals_filtered`] in a blocking task.
+    pub async fn history_deals_filtered(
+        &self,
+        from: i64,
+        to: i64,
+        magic: Option<u64>,
+        symbol: Option<&str>,
+        ticket: Option<u64>,
+        position: Option<u64>,
+    ) -> Result<Vec<Deal>> {
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.map(str::to_string);
+        self.pool
+            .run(
+                Duration::from_secs(120),
+                "history_deals_filtered",
+                move || {
+                    inner.history_deals_filtered(
+                        from,
+                        to,
+                        magic,
+                        symbol.as_deref(),
+                        ticket,
+                        position,
+                    )
+                },
+            )
+            .await
+    }
+
+    /// Query the number of historical orders in `[from, to]` (UTC seconds).
+    ///
+    /// Wraps [`Mt5Client::history_orders_total`] in a blocking task.
+    pub async fn history_orders_total(&self, from: i64, to: i64) -> Result<u32> {
+        let inner = Arc::clone(&self.inner);
+        self.pool
+            .run(Duration::from_secs(10), "history_orders_total", move || {
+                inner.history_orders_total(from, to)
+            })
+            .await
+    }
+
+    /// Query historical orders (filled, canceled, expired, or rejected) in `[from, to]`
+    /// (UTC seconds).
+    ///
+    /// Wraps [`Mt5Client::history_orders`] in a blocking task.
+    pub async fn history_orders(&self, from: i64, to: i64) -> Result<Vec<HistoryOrder>> {
+        self.history_orders_filtered(from, to, None, None).await
+    }
+
+    /// Query historical orders optionally filtered by ticket and/or position identifier.
+    ///
+    /// Wraps [`Mt5Client::history_orders_filtered`] in a blocking task.
+    pub async fn history_orders_filtered(
+        &self,
+        from: i64,
+        to: i64,
+        ticket: Option<u64>,
+        position: Option<u64>,
+    ) -> Result<Vec<HistoryOrder>> {
+        let inner = Arc::clone(&self.inner);
+        self.pool
+            .run(
+                Duration::from_secs(10),
+                "history_orders_filtered",
+                move || inner.history_orders_filtered(from, to, ticket, position),
+            )
+            .await
+    }
+
     /// Query current account balance, equity, and margin information.
     ///
     /// Wraps [`Mt5Client::account_info`] in a blocking task.
@@ -66,6 +165,28 @@ impl AsyncMt5Client {
             .run(Duration::from_secs(10), "account_info", move || {
                 inner.account_info()
             })
+            .await
+    }
+
+    /// Query MetaTrader 5 terminal status, capabilities, connectivity, and paths.
+    ///
+    /// Wraps [`Mt5Client::terminal_info`] in a blocking task.
+    pub async fn terminal_info(&self) -> Result<TerminalInfo> {
+        let inner = Arc::clone(&self.inner);
+        self.pool
+            .run(Duration::from_secs(10), "terminal_info", move || {
+                inner.terminal_info()
+            })
+            .await
+    }
+
+    /// Query MetaTrader 5 terminal and EA version information.
+    ///
+    /// Wraps [`Mt5Client::version`] in a blocking task.
+    pub async fn version(&self) -> Result<VersionInfo> {
+        let inner = Arc::clone(&self.inner);
+        self.pool
+            .run(Duration::from_secs(10), "version", move || inner.version())
             .await
     }
 
@@ -85,6 +206,86 @@ impl AsyncMt5Client {
         self.pool
             .run(Duration::from_secs(120), "copy_bars", move || {
                 inner.copy_bars(&symbol, timeframe, from, to)
+            })
+            .await
+    }
+
+    /// Fetch up to `count` historical rates ending at or before `date_from`
+    /// (UTC seconds), in chronological order.
+    ///
+    /// Wraps [`Mt5Client::copy_rates_from`] in a blocking task.
+    pub async fn copy_rates_from(
+        &self,
+        symbol: &str,
+        timeframe: Timeframe,
+        date_from: i64,
+        count: usize,
+    ) -> Result<Vec<Rate>> {
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        self.pool
+            .run(Duration::from_secs(120), "copy_rates_from", move || {
+                inner.copy_rates_from(&symbol, timeframe, date_from, count)
+            })
+            .await
+    }
+
+    /// Fetch up to `count` historical rates starting at bar index `start_pos`
+    /// (`0` = current bar, counting backwards), in chronological order.
+    ///
+    /// Wraps [`Mt5Client::copy_rates_from_pos`] in a blocking task.
+    pub async fn copy_rates_from_pos(
+        &self,
+        symbol: &str,
+        timeframe: Timeframe,
+        start_pos: usize,
+        count: usize,
+    ) -> Result<Vec<Rate>> {
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        self.pool
+            .run(Duration::from_secs(120), "copy_rates_from_pos", move || {
+                inner.copy_rates_from_pos(&symbol, timeframe, start_pos, count)
+            })
+            .await
+    }
+
+    /// Fetch up to `count` historical ticks starting from `date_from` (UTC seconds),
+    /// filtered by `flags`, in chronological order.
+    ///
+    /// Wraps [`Mt5Client::copy_ticks_from`] in a blocking task.
+    pub async fn copy_ticks_from(
+        &self,
+        symbol: &str,
+        date_from: i64,
+        count: usize,
+        flags: CopyTicksFlags,
+    ) -> Result<Vec<Tick>> {
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        self.pool
+            .run(Duration::from_secs(120), "copy_ticks_from", move || {
+                inner.copy_ticks_from(&symbol, date_from, count, flags)
+            })
+            .await
+    }
+
+    /// Fetch historical ticks within `[date_from, date_to]` (UTC seconds),
+    /// filtered by `flags`, in chronological order.
+    ///
+    /// Wraps [`Mt5Client::copy_ticks_range`] in a blocking task.
+    pub async fn copy_ticks_range(
+        &self,
+        symbol: &str,
+        date_from: i64,
+        date_to: i64,
+        flags: CopyTicksFlags,
+    ) -> Result<Vec<Tick>> {
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        self.pool
+            .run(Duration::from_secs(120), "copy_ticks_range", move || {
+                inner.copy_ticks_range(&symbol, date_from, date_to, flags)
             })
             .await
     }

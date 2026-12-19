@@ -123,9 +123,7 @@ pub fn check_account(result: &Result<AccountInfo>) -> HealthCheck {
             "account",
             format!(
                 "balance={:.2} equity={:.2} margin_level={:.1}",
-                account.balance,
-                account.equity,
-                account.margin_level().unwrap_or(0.0)
+                account.balance, account.equity, account.margin_level
             ),
         ),
         Err(err) => HealthCheck::fail("account", err.to_string()),
@@ -246,6 +244,7 @@ pub fn doctor(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::constants::EA_DEFAULT_MAGIC;
     use crate::error::Mt5Error;
     use crate::reconciliation::StrategyMagic;
     use crate::types::AccountInfo;
@@ -255,14 +254,16 @@ mod tests {
             balance: 10_000.0,
             equity: 10_250.50,
             margin: 1_000.0,
-            free_margin: 9_000.0,
+            margin_free: 9_000.0,
+            margin_level: 1025.05,
             leverage: 100.0,
             currency: "USD".into(),
+            ..AccountInfo::default()
         }
     }
 
     fn test_manager() -> OrderManager {
-        OrderManager::new(StrategyMagic::const_new(20240101).unwrap())
+        OrderManager::new(StrategyMagic::const_new(EA_DEFAULT_MAGIC).unwrap())
     }
 
     #[test]

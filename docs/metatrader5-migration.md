@@ -30,7 +30,8 @@ To automate terminal login and EA attachment on Windows or Wine, use the scripts
 
 | Official `MetaTrader5` | `mt5_bridge_py` | Notes |
 | :--- | :--- | :--- |
-| `mt5.account_info()` | `client.account_info()` | Returns `PyAccountInfo` (also has `.profit()`, `.margin_level()`). |
+| `mt5.account_info()` | `client.account_info()` | Returns `PyAccountInfo` with official account fields (`login`, `balance`, `equity`, `margin_free`, broker-reported `profit` and `margin_level`, `name`, `server`, `currency`, `company`, etc.). |
+| `mt5.terminal_info()` | `client.terminal_info()` | Returns `PyTerminalInfo` with official terminal fields (`build`, `connected`, `trade_allowed`, `dlls_allowed`, `ping_last`, `company`, `name`, `language`, `path`, `data_path`, `commondata_path`, etc.). |
 | `mt5.symbols_total()` | `client.symbols_total()` | Returns `int`. |
 | `mt5.symbols_get(group=...)` | `client.symbols(group=...)` or `client.symbols_get(group=...)` | Both accept an optional `group` glob filter (e.g. `"*USD*"`). |
 | `mt5.symbol_info(symbol)` | `client.symbol_info(symbol)` | Cached by default; use `symbol_info_fresh(symbol)` to bypass cache. |
@@ -42,6 +43,10 @@ To automate terminal login and EA attachment on Windows or Wine, use the scripts
 | Official `MetaTrader5` | `mt5_bridge_py` | Notes |
 | :--- | :--- | :--- |
 | `mt5.copy_rates_range(symbol, tf, date_from, date_to)` | `client.copy_rates_range(symbol, tf, from_, to)` / `client.copy_rates_np(...)` | `copy_rates_range` (alias `copy_rates`) returns `list[Rate]` with `volume` (also `tick_volume`), `spread`, and `real_volume`; `copy_rates_np` returns a 60-byte NumPy structured array (or dict of typed arrays if NumPy is not installed). |
+| `mt5.copy_rates_from(symbol, tf, date_from, count)` | `client.copy_rates_from(symbol, tf, date_from, count)` | Returns up to `count` `Rate` objects ending at or before `date_from` (UTC seconds), in chronological order. |
+| `mt5.copy_rates_from_pos(symbol, tf, start_pos, count)` | `client.copy_rates_from_pos(symbol, tf, start_pos, count)` | Returns up to `count` `Rate` objects starting at bar index `start_pos` (`0` = current bar), in chronological order. |
+| `mt5.copy_ticks_from(symbol, date_from, count, flags)` | `client.copy_ticks_from(symbol, date_from, count, flags)` | Returns up to `count` `Tick` objects starting from `date_from` (UTC seconds), filtered by `COPY_TICKS_ALL`/`INFO`/`TRADE`. |
+| `mt5.copy_ticks_range(symbol, date_from, date_to, flags)` | `client.copy_ticks_range(symbol, date_from, date_to, flags)` | Returns `Tick` objects within `[date_from, date_to]` (UTC seconds), filtered by `COPY_TICKS_ALL`/`INFO`/`TRADE`, auto-chunked for large ranges. |
 | *(large ranges)* | `client.copy_rates_chunked(...)` / `copy_rates_chunked_np(...)` | Automatically splits large ranges into chunks. `copy_rates_chunked_cancellable` accepts a `CancelToken`. |
 | *(OHLCV bars)* | `client.copy_bars(symbol, tf, from_, to)` / `client.copy_bars_np(...)` | Returns `list[PyBar]` or 48-byte NumPy structured array (dict of typed arrays as the fallback). |
 
@@ -55,7 +60,9 @@ To automate terminal login and EA attachment on Windows or Wine, use the scripts
 | `mt5.orders_total()` | `client.orders_total()` | Returns `int`. |
 | `mt5.orders_get(symbol=..., group=..., ticket=...)` | `client.pending_orders(magic=None, symbol=None, group=None, ticket=None)` | Supports filtering by `magic`, `symbol`, `group`, or `ticket`. |
 | `mt5.history_deals_total(date_from, date_to)` | `client.history_deals_total(from_, to)` | Returns `int`. |
-| `mt5.history_deals_get(date_from, date_to, ...)` | `client.deals(from_, to, magic=None, symbol=None)` | Supports filtering by `magic` and `symbol`. |
+| `mt5.history_orders_total(date_from, date_to)` | `client.history_orders_total(from_, to)` | Returns `int`. |
+| `mt5.history_orders_get(date_from, date_to, group=..., ticket=..., position=...)` | `client.history_orders(from_, to, group=None, ticket=None, position=None)` | Supports filtering by symbol group mask, ticket, or position id; a ticket or position filter searches all available history. |
+| `mt5.history_deals_get(date_from, date_to, ...)` | `client.deals(from_, to, magic=None, symbol=None, group=None, ticket=None, position=None)` | Supports filtering by `magic`, `symbol`, symbol group mask, deal ticket, or position id; a ticket or position filter searches all available history, and results are paged automatically. |
 | *(close by opposite/partial)* | `client.close_position(ticket, volume=None, deviation=None, magic=None)` | `volume` enables partial close. |
 | *(modify SL/TP)* | `client.order_modify(ticket, sl_mode, sl, tp_mode, tp)` | Modes are `"keep"`, `"clear"`, or `"set"`. |
 
@@ -76,7 +83,7 @@ All standard MT5 constants are exposed at both the package root (`mt5_bridge_py`
 ## 4. Return Types & NumPy Compatibility
 
 - The official `MetaTrader5` package returns `namedtuple` objects for single-record queries and `numpy.ndarray` structured arrays for `copy_rates_*`.
-- `mt5_bridge_py` returns typed Rust-backed classes (`PyAccountInfo`, `PySymbolInfo`, `PyTick`, `PyBar`, `Rate`, `PyPosition`, `PyWorkingOrder`, `PyDeal`, `PyTradeResult`) with property access and helper methods.
+- `mt5_bridge_py` returns typed Rust-backed classes (`PyAccountInfo`, `PySymbolInfo`, `PyTick`, `PyBar`, `Rate`, `PyPosition`, `PyWorkingOrder`, `PyHistoryOrder`, `PyDeal`, `PyTradeResult`) with property access and helper methods.
 - For drop-in `namedtuple` compatibility on quotes/bars/rates, call `.as_namedtuple()` on `PyTick`, `TickEvent`, `PyBar`, or `Rate`.
 - For NumPy structured arrays, use `copy_bars_np`, `copy_rates_np`, `copy_rates_chunked_np`, or `HistoryResult.to_numpy()`. When `numpy` is not installed, these methods return a dict of typed `array.array` columns; `HistoryResult.to_columns()` always returns the same columnar dict.
 
@@ -88,6 +95,7 @@ All standard MT5 constants are exposed at both the package root (`mt5_bridge_py`
 - **`mt5_bridge_py`:**
   - Range parameters (`from_`, `to`, `start`, `end`) are **integer Unix timestamps in seconds** (`int`).
   - By default (`InpConvertToUTC = true` in `mt5_bridge.mq5`), the EA converts history and event timestamps from broker server time to **UTC Unix seconds** (and `time_msc` in **UTC Unix milliseconds**). Set `InpConvertToUTC = false` on the EA if you need raw broker server timestamps.
+  - `client.ping()` returns **raw broker server time** (`TimeTradeServer()`), not UTC-converted. Use `client.terminal_info()` to read the active `server_time_convention`, `server_utc_offset_seconds`, and `convert_to_utc` settings and determine how timestamps are interpreted.
 
 ---
 

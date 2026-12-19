@@ -11,7 +11,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let server = env::var("MT5_SERVER").unwrap_or_default();
 
     println!(
-        "Connecting to MT5 bridge (login: {}, server: {}, Protocol v7)...",
+        "Connecting to MT5 bridge (login: {}, server: {}, Protocol v9)...",
         login, server
     );
     let client = Mt5Client::connect(login, &password, &server)?;
@@ -25,7 +25,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
 
     let info = client.symbol_info(symbol)?;
-    let volume = info.min_lot; // Use minimum allowed lot size
+    let volume = info.volume_min; // Use minimum allowed lot size
     let point = info.point;
 
     // Define Stop Loss 200 points below Bid, Take Profit 400 points above Bid

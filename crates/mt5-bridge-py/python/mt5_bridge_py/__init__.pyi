@@ -1731,6 +1731,22 @@ class SafetyPolicy:
         require_stop_loss: bool = True,
     ) -> None: ...
 
+class RetryPolicy:
+    max_attempts: int
+    initial_ms: int
+    max_ms: int
+    jitter: float
+    def __init__(
+        self,
+        max_attempts: int = 3,
+        initial_ms: int = 100,
+        max_ms: int = 5000,
+        jitter: float = 0.2,
+    ) -> None: ...
+    def should_retry(self, err: BaseException) -> bool: ...
+    def backoff_delay_ms(self, retry_no: int) -> int: ...
+    def __repr__(self) -> str: ...
+
 class TrackedOrder:
     client_order_id: str
     wire_id: str

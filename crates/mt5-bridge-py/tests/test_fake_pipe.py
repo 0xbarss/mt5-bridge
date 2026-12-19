@@ -1819,3 +1819,84 @@ def test_reconnecting_client_priority_queues_accept_concurrent_operations():
         assert rc.state() == mb.LifecycleState.Stopped
 
     asyncio.run(run_async())
+
+
+def test_retry_policy_defaults():
+    p = mb.RetryPolicy()
+    assert p.max_attempts == 3
+    assert p.initial_ms == 100
+    assert p.max_ms == 5000
+    assert p.jitter == 0.2
+
+    # setters work
+    p.max_attempts = 5
+    p.initial_ms = 250
+    p.max_ms = 2000
+    p.jitter = 0.5
+    assert p.max_attempts == 5
+    assert p.initial_ms == 250
+    assert p.max_ms == 2000
+    assert p.jitter == 0.5
+
+
+def test_retry_policy_constructor_args():
+    p = mb.RetryPolicy(max_attempts=1, initial_ms=10, max_ms=100, jitter=0.0)
+    assert p.max_attempts == 1
+    assert p.initial_ms == 10
+    assert p.max_ms == 100
+    assert p.jitter == 0.0
+
+
+def test_retry_policy_should_retry():
+    p = mb.RetryPolicy()
+
+    # Transmission failures are retryable.
+    assert p.should_retry(mb.Transmission("pipe write failed")) is True
+
+    # Unknown execution outcomes are never retried blindly.
+    assert p.should_retry(mb.ExecutionUnknown("lost response")) is False
+
+    # Risk and preflight rejections are never retried.
+    assert p.should_retry(mb.RiskRejected("max volume")) is False
+    assert p.should_retry(mb.PreflightRejected("bad volume")) is False
+
+    # Rejected orders: retryable only when retcode is definitively not executed.
+    err = mb.Rejected("requote")
+    err.retcode = 10004  # Requote
+    assert p.should_retry(err) is True
+
+    err = mb.Rejected("invalid stops")
+    err.retcode = 10013  # Invalid stops
+    assert p.should_retry(err) is True
+
+    err = mb.Rejected("placed")
+    err.retcode = 10008  # Placed (executed)
+    assert p.should_retry(err) is False
+
+    err = mb.Rejected("done")
+    err.retcode = 10009  # Done (executed)
+    assert p.should_retry(err) is False
+
+    err = mb.Rejected("error")
+    err.retcode = 10011  # Error (ambiguous)
+    assert p.should_retry(err) is False
+
+    err = mb.Rejected("timeout")
+    err.retcode = 10012  # Timeout (ambiguous)
+    assert p.should_retry(err) is False
+
+    # Base Mt5Error without a classifiable retcode is not retryable.
+    assert p.should_retry(mb.Mt5Error("other failure")) is False
+
+
+def test_retry_policy_backoff_delay_ms():
+    p = mb.RetryPolicy(initial_ms=100, max_ms=1000, jitter=0.0)
+    assert p.backoff_delay_ms(1) == 100
+    assert p.backoff_delay_ms(2) == 200
+    assert p.backoff_delay_ms(3) == 400
+    assert p.backoff_delay_ms(4) == 800
+    assert p.backoff_delay_ms(5) == 1000  # capped at max_ms
+    assert p.backoff_delay_ms(100) == 1000  # capped
+
+    p2 = mb.RetryPolicy(initial_ms=50, max_ms=1000)
+    assert p2.backoff_delay_ms(0) == 50  # retry_no 0 treated as first retry

@@ -75,6 +75,7 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 | `WalConfig` | `WalConfig()` | `max_wal_entries`, `max_wal_bytes`, `sync_intent`, `migrate_legacy_json`; builders `with_max_entries`, `with_max_bytes`, `with_sync_intent`, `with_migrate_legacy_json` |
 | `WalOrderStore` | `WalOrderStore(path, config=None)` | Durable write-ahead-log order store; `save`, `load`, `record_intent`, `record_update`, `prune`, `flush`, `verify`, `path` |
 | `WalVerifyReport` | Returned by `WalOrderStore.verify()` | `valid`, `valid_end`, `file_len`, `discarded_bytes`, `entries_count` |
+| `RetryPolicy` | `RetryPolicy(max_attempts=3, initial_ms=100, max_ms=5000, jitter=0.2)` | `max_attempts`, `initial_ms`, `max_ms`, `jitter`; `should_retry(err)`, `backoff_delay_ms(retry_no)` |
 
 ### Data Class Methods
 
@@ -96,6 +97,8 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 - `PyEvent.__repr__` -> str
 - `PyTerminalInfo.server_time_convention` -> str: active server-time convention ("fixed", "new_york_dst", "europe_dst"); `PyTerminalInfo.server_utc_offset_seconds` -> int: active server-to-UTC offset in seconds (0 when UTC conversion is disabled); `PyTerminalInfo.convert_to_utc` -> bool: whether history timestamps are converted to UTC (`InpConvertToUTC` on the EA)
 - `PyVersionInfo.__repr__` -> str
+- `RetryPolicy.should_retry(err)` -> bool: `True` only for transmission failures and retcodes classified as definitively not executed (requires `RetcodeClass`). Unknown execution outcomes (`ExecutionUnknown`), unresolved unknown orders, risk rejections (`RiskRejected`), and preflight rejections (`PreflightRejected`) are never retried.
+- `RetryPolicy.backoff_delay_ms(retry_no)` -> int: deterministic capped exponential backoff delay (milliseconds) for `retry_no` (1-indexed); runtime jitter is applied on top.
 
 ---
 

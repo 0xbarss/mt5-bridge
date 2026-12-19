@@ -13,6 +13,11 @@ mql5-compile.log
 *.lib
 *.ex5
 
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
 # IDE & Editor files
 .vscode/
 .idea/

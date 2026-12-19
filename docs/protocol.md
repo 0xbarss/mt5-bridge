@@ -78,7 +78,7 @@ Error codes (`status < 0`):
 
 | ID | Constant | Direction | Payload Description |
 | :---: | :--- | :---: | :--- |
-| `1` | `CMD_INIT` | Req → Resp | Handshake: login (`int64`), secret (`string`), server (`string`), protocol version (`int32 = 10`). |
+| `1` | `CMD_INIT` | Req → Resp | Handshake: login (`int64`), secret (`string`), server (`string`), protocol version (`int32 = 9`). |
 | `2` | `CMD_SHUTDOWN` | Req → Resp | Clean disconnect and pipe teardown. |
 | `3` | `CMD_RATES` | Req → Resp | Historical OHLCV query: symbol, timeframe, from UTC, to UTC, max bars. |
 | `4` | `CMD_ACCOUNT` | Req → Resp | Query full account info: settings, balances, margin, and broker details (151-byte fixed prefix + 4 length-prefixed strings). |
@@ -406,15 +406,17 @@ typedef struct {
 } Mt5Rate;
 ```
 
-### `Mt5Tick` (44 bytes)
+### `Mt5Tick` (52 bytes)
 ```c
 typedef struct {
-    int64_t  time;    // [0..7]   Timestamp in seconds (UTC)
-    double   bid;     // [8..15]  Bid price
-    double   ask;     // [16..23] Ask price
-    double   last;    // [24..31] Last deal price
-    uint64_t volume;  // [32..39] Last deal volume
-    uint32_t flags;   // [40..43] Tick flags
+    int64_t   time;     // [0..7]   Timestamp in seconds (UTC)
+    int64_t   time_msc; // [8..15]  Timestamp in milliseconds (UTC)
+    double    bid;      // [16..23] Bid price
+    double    ask;      // [24..31] Ask price
+    double    last;     // [32..39] Last deal price
+    uint64_t  volume;   // [40..47] Last deal volume
+    uint32_t  flags;    // [48..51] Tick flags
+    double    volume_real; // [52..59] Last tick real volume
 } Mt5Tick;
 ```
 
@@ -484,23 +486,27 @@ typedef struct {
 } Mt5Order;
 ```
 
-### `Mt5Deal` (152 bytes)
+### `Mt5Deal` (204 bytes)
 ```c
 typedef struct {
     uint64_t ticket;       // [0..7]   Deal ticket
     uint64_t order;        // [8..15]  Order ticket that generated this deal
     uint64_t position_id;  // [16..23] Position identifier
     int64_t  time;         // [24..31] Deal execution timestamp (UTC seconds)
-    int32_t  deal_type;    // [32..35] 0 = Buy, 1 = Sell
-    int32_t  entry;        // [36..39] 0 = In, 1 = Out, 2 = InOut, 3 = OutBy
-    uint64_t magic;        // [40..47] Magic number
-    double   volume;       // [48..55] Deal volume
-    double   price;        // [56..63] Execution price
-    double   commission;   // [64..71] Broker commission
-    double   swap;         // [72..79] Overnight swap
-    double   profit;       // [80..87] Closed trade profit
-    char     symbol[32];   // [88..119] Symbol name
-    char     comment[32];  // [120..151] Deal comment
+    int64_t  time_msc;     // [32..39] Deal execution timestamp (UTC milliseconds)
+    int32_t  deal_type;    // [40..43] 0 = Buy, 1 = Sell
+    int32_t  entry;        // [44..47] 0 = In, 1 = Out, 2 = InOut, 3 = OutBy
+    uint64_t magic;        // [48..55] Magic number
+    double   volume;       // [56..63] Deal volume
+    double   price;        // [64..71] Execution price
+    double   commission;   // [72..79] Broker commission
+    double   swap;         // [80..87] Overnight swap
+    double   profit;       // [88..95] Closed trade profit
+    double   fee;          // [96..103] Deal fee
+    int32_t  reason;       // [104..107] ENUM_DEAL_REASON
+    char     symbol[32];   // [108..139] Symbol name
+    char     comment[32];  // [140..171] Deal comment
+    char     external_id[32]; // [172..203] External deal reference
 } Mt5Deal;
 ```
 

@@ -33,6 +33,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking (Rust):** `AccountInfo.free_margin` renamed to `margin_free`; the derived `profit()` and `margin_level()` helper methods were replaced by broker-reported `profit` and `margin_level` fields. `AccountInfo` now implements `Default`.
 - **Breaking (Python):** `PyAccountInfo.profit()` and `PyAccountInfo.margin_level()` methods were replaced by broker-reported `profit` and `margin_level` fields. `free_margin` remains a read/write alias for `margin_free`. The first six constructor arguments keep their positional order, with the remaining account fields accepted as keyword-only arguments.
 
+### Changed
+
+- **Magic number constants:** `EA_DEFAULT_MAGIC` (`20240101`) is now the single canonical definition for the default EA magic number across Rust source, Python bindings, and documentation; hardcoded `20240101` literals have been replaced everywhere else.
+- **EA authentication state:** Replaced the bare boolean `g_authenticated` with an explicit authentication state enum across MQL5 files.
+- **MQL5 file organization:** `Orders.mqh` split into send, close, modify, and cache modules; `MarketData.mqh` split into terminal, ticks, rates, account, symbols, positions, orders, history, calendar, and dispatch modules.
+
+### Fixed
+
+- **`copy_ticks` volume_real packing:** The tick wire record now correctly packs `volume_real` in `copy_ticks*` responses (record grows from 44 to 52 bytes).
+- **EA Experts tab prints:** Added structural context to EA diagnostic prints on the Experts tab.
+- **Code reference:** Updated remaining `MarketData.mqh` reference to `MarketData_Terminal.mqh`.
+
 ## [0.7.0] - 2026-12-16
 
 ### Added

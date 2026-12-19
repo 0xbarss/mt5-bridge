@@ -20,7 +20,7 @@ pub struct VersionInfo {
 impl VersionInfo {
     /// Decode the packed `CMD_VERSION` response payload.
     ///
-    /// Payload layout (must match the EA in `mql5/Include/Mt5Bridge/MarketData.mqh`):
+    /// Payload layout (must match the EA in `mql5/Include/Mt5Bridge/MarketData_Terminal.mqh`):
     ///   [i32 build][i32 mql_build][u32 release_date_len][release_date bytes]
     pub(crate) fn from_wire_payload(payload: &[u8]) -> Result<Self> {
         let mut reader = PayloadReader::new(payload);

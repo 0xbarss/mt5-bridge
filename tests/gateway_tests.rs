@@ -96,6 +96,11 @@ impl TradingBackend for TestBroker {
             position: ticket,
             volume: req.volume,
             price: 1.0850,
+            bid: 0.0,
+            ask: 0.0,
+            comment: "".to_string(),
+            request_id: 0,
+            retcode_external: 0,
         })
     }
 
@@ -110,6 +115,11 @@ impl TradingBackend for TestBroker {
             position: ticket,
             volume: 0.1,
             price: 1.0850,
+            bid: 0.0,
+            ask: 0.0,
+            comment: "".to_string(),
+            request_id: 0,
+            retcode_external: 0,
         })
     }
 
@@ -141,6 +151,11 @@ impl TradingBackend for TestBroker {
             position: ticket,
             volume: 0.1,
             price: 1.0850,
+            bid: 0.0,
+            ask: 0.0,
+            comment: "".to_string(),
+            request_id: 0,
+            retcode_external: 0,
         })
     }
 
@@ -758,6 +773,11 @@ impl TradingBackend for SlowBackend {
             position: 67890,
             volume: 0.1,
             price: 1.0850,
+            bid: 0.0,
+            ask: 0.0,
+            comment: "".to_string(),
+            request_id: 0,
+            retcode_external: 0,
         })
     }
 
@@ -769,6 +789,11 @@ impl TradingBackend for SlowBackend {
             position: 67890,
             volume: 0.1,
             price: 1.0850,
+            bid: 0.0,
+            ask: 0.0,
+            comment: "".to_string(),
+            request_id: 0,
+            retcode_external: 0,
         })
     }
 
@@ -786,6 +811,11 @@ impl TradingBackend for SlowBackend {
             position: 67890,
             volume: 0.1,
             price: 1.0850,
+            bid: 0.0,
+            ask: 0.0,
+            comment: "".to_string(),
+            request_id: 0,
+            retcode_external: 0,
         })
     }
 
@@ -1166,6 +1196,11 @@ impl TradingBackend for DisconnectingBroker {
             position: 1,
             volume: req.volume,
             price: 1.0850,
+            bid: 0.0,
+            ask: 0.0,
+            comment: "".to_string(),
+            request_id: 0,
+            retcode_external: 0,
         })
     }
 
@@ -1177,6 +1212,11 @@ impl TradingBackend for DisconnectingBroker {
             position: 1,
             volume: 0.1,
             price: 1.0850,
+            bid: 0.0,
+            ask: 0.0,
+            comment: "".to_string(),
+            request_id: 0,
+            retcode_external: 0,
         })
     }
 
@@ -1194,6 +1234,11 @@ impl TradingBackend for DisconnectingBroker {
             position: 1,
             volume: 0.1,
             price: 1.0850,
+            bid: 0.0,
+            ask: 0.0,
+            comment: "".to_string(),
+            request_id: 0,
+            retcode_external: 0,
         })
     }
 

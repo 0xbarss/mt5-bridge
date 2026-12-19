@@ -1560,6 +1560,11 @@ mod tests {
                 position: 101,
                 volume: req.volume,
                 price: req.price,
+                bid: 0.0,
+                ask: 0.0,
+                comment: "".to_string(),
+                request_id: 0,
+                retcode_external: 0,
             })
         }
 

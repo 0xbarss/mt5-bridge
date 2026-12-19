@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 /// Use [`is_deal()`](Self::is_deal) to check if a deal was executed immediately,
 /// [`is_working_order()`](Self::is_working_order) to check if a pending order is active,
 /// and [`has_position()`](Self::has_position) to check if a position ticket was assigned.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TradeResult {
     /// MT5 Trade execution return code (e.g. 10009 for `TRADE_RETCODE_DONE`).
     /// This is the authoritative raw status code returned by MetaTrader 5.
@@ -25,6 +25,16 @@ pub struct TradeResult {
     pub volume: f64,
     /// Execution price.
     pub price: f64,
+    /// Bid price at execution time (0 if not reported).
+    pub bid: f64,
+    /// Ask price at execution time (0 if not reported).
+    pub ask: f64,
+    /// Execution comment from the broker (NUL-padded, truncated to 31 bytes).
+    pub comment: String,
+    /// Request ID echoed from the trade request (0 if not set).
+    pub request_id: u64,
+    /// External return code from the broker/server (0 if not available).
+    pub retcode_external: u32,
 }
 
 impl TradeResult {
@@ -36,6 +46,13 @@ impl TradeResult {
             position: raw.position,
             volume: raw.volume,
             price: raw.price,
+            bid: raw.bid,
+            ask: raw.ask,
+            comment: String::from_utf8_lossy(&raw.comment)
+                .trim_end_matches('\0')
+                .to_string(),
+            request_id: raw.request_id,
+            retcode_external: raw.retcode_external,
         }
     }
 

@@ -582,7 +582,8 @@ void HandleOrderSend(long h, const uchar &payload[], uint len) {
     // Returning 0 (pending/unknown) is strictly safer than returning the wrong ticket.
 
     // Serialise as packed wire format: u32 retcode + u64 deal + u64 order +
-    // u64 position + f64 volume + f64 price = 44 bytes (matches Mt5TradeResult in src/ffi.rs).
+    // u64 position + f64 volume + f64 price + f64 bid + f64 ask + [u8;32] comment +
+    // u64 request_id + u32 retcode_external = 104 bytes (matches Mt5TradeResult in src/ffi.rs).
     uchar data[];
     PackU32(data, res.retcode);
     PackU64(data, res.deal);
@@ -590,6 +591,11 @@ void HandleOrderSend(long h, const uchar &payload[], uint len) {
     PackU64(data, pos_ticket);
     PackF64(data, res.volume);
     PackF64(data, exec_price);
+    PackF64(data, res.bid);
+    PackF64(data, res.ask);
+    PackFixedString32(data, res.comment);
+    PackU64(data, res.request_id);
+    PackU32(data, res.retcode_external);
 
     // Accept DONE, PLACED, and DONE_PARTIAL (10010) as successful execution
     if (ok && (res.retcode == TRADE_RETCODE_DONE ||
@@ -660,6 +666,11 @@ void HandleOrderClose(long h, const uchar &payload[], uint len) {
             PackU64(pend_data, 0);
             PackF64(pend_data, 0.0);
             PackF64(pend_data, 0.0);
+            PackF64(pend_data, 0.0);
+            PackF64(pend_data, 0.0);
+            PackFixedString32(pend_data, "");
+            PackU64(pend_data, 0);
+            PackU32(pend_data, 0);
 
             if (pend_ok && (pend_res.retcode == TRADE_RETCODE_DONE ||
                             pend_res.retcode == TRADE_RETCODE_PLACED ||
@@ -680,6 +691,11 @@ void HandleOrderClose(long h, const uchar &payload[], uint len) {
         PackU64(not_found_data, ticket);
         PackF64(not_found_data, 0.0);
         PackF64(not_found_data, 0.0);
+        PackF64(not_found_data, 0.0);
+        PackF64(not_found_data, 0.0);
+        PackFixedString32(not_found_data, "");
+        PackU64(not_found_data, 0);
+        PackU32(not_found_data, 0);
         SendResponse(h, -1, not_found_data, (uint)ArraySize(not_found_data));
         return;
     }
@@ -742,6 +758,11 @@ void HandleOrderClose(long h, const uchar &payload[], uint len) {
     PackU64(data, ticket);
     PackF64(data, res.volume);
     PackF64(data, exec_price);
+    PackF64(data, res.bid);
+    PackF64(data, res.ask);
+    PackFixedString32(data, res.comment);
+    PackU64(data, res.request_id);
+    PackU32(data, res.retcode_external);
 
     if (ok && (res.retcode == TRADE_RETCODE_DONE ||
                res.retcode == TRADE_RETCODE_PLACED ||
@@ -761,6 +782,11 @@ void SendModifyError(long h, uint retcode, ulong ticket, bool is_position) {
     PackU64(data, (is_position ? ticket : 0));
     PackF64(data, 0.0);
     PackF64(data, 0.0);
+    PackF64(data, 0.0);
+    PackF64(data, 0.0);
+    PackFixedString32(data, "");
+    PackU64(data, 0);
+    PackU32(data, 0);
     SendResponse(h, -1, data, (uint)ArraySize(data));
 }
 
@@ -1014,6 +1040,11 @@ void HandleOrderModify(long h, const uchar &payload[], uint len) {
     PackU64(data, (is_position ? ticket : 0));
     PackF64(data, res.volume);
     PackF64(data, res.price);
+    PackF64(data, res.bid);
+    PackF64(data, res.ask);
+    PackFixedString32(data, res.comment);
+    PackU64(data, res.request_id);
+    PackU32(data, res.retcode_external);
 
     if (ok && (res.retcode == TRADE_RETCODE_DONE ||
                res.retcode == TRADE_RETCODE_PLACED ||

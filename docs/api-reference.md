@@ -409,12 +409,17 @@ Granular classification: Filled, Placed, PartiallyFilled, Rejected.
 Returned from order operations:
 ```rust
 pub struct TradeResult {
-    pub retcode: u32,      // MT5 return code (10009 = TRADE_RETCODE_DONE)
-    pub deal: u64,         // Deal ticket
-    pub order: u64,        // Order ticket
-    pub position: u64,     // Position ticket
-    pub volume: f64,       // Executed volume
-    pub price: f64,        // Execution price
+    pub retcode: u32,          // MT5 return code (10009 = TRADE_RETCODE_DONE)
+    pub deal: u64,             // Deal ticket
+    pub order: u64,            // Order ticket
+    pub position: u64,         // Position ticket
+    pub volume: f64,           // Executed volume
+    pub price: f64,            // Execution price
+    pub bid: f64,              // Bid price at execution time
+    pub ask: f64,              // Ask price at execution time
+    pub comment: String,       // Execution comment from broker
+    pub request_id: u64,       // Request ID echoed from trade request
+    pub retcode_external: u32, // External return code from broker/server
 }
 ```
 

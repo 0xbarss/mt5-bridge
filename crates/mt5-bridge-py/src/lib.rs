@@ -1519,12 +1519,35 @@ pub struct PyTradeResult {
     pub volume: f64,
     #[pyo3(get, set)]
     pub price: f64,
+    #[pyo3(get, set)]
+    pub bid: f64,
+    #[pyo3(get, set)]
+    pub ask: f64,
+    #[pyo3(get, set)]
+    pub comment: String,
+    #[pyo3(get, set)]
+    pub request_id: u64,
+    #[pyo3(get, set)]
+    pub retcode_external: u32,
 }
 
 #[pymethods]
 impl PyTradeResult {
+    #[allow(clippy::too_many_arguments)]
     #[new]
-    fn new(retcode: u32, deal: u64, order: u64, position: u64, volume: f64, price: f64) -> Self {
+    fn new(
+        retcode: u32,
+        deal: u64,
+        order: u64,
+        position: u64,
+        volume: f64,
+        price: f64,
+        bid: f64,
+        ask: f64,
+        comment: String,
+        request_id: u64,
+        retcode_external: u32,
+    ) -> Self {
         Self {
             retcode,
             deal,
@@ -1532,6 +1555,11 @@ impl PyTradeResult {
             position,
             volume,
             price,
+            bid,
+            ask,
+            comment,
+            request_id,
+            retcode_external,
         }
     }
 
@@ -1543,6 +1571,11 @@ impl PyTradeResult {
             position: self.position,
             volume: self.volume,
             price: self.price,
+            bid: self.bid,
+            ask: self.ask,
+            comment: self.comment.clone(),
+            request_id: self.request_id,
+            retcode_external: self.retcode_external,
         }
         .is_success()
     }
@@ -1555,6 +1588,11 @@ impl PyTradeResult {
             position: self.position,
             volume: self.volume,
             price: self.price,
+            bid: self.bid,
+            ask: self.ask,
+            comment: self.comment.clone(),
+            request_id: self.request_id,
+            retcode_external: self.retcode_external,
         }
         .is_filled()
     }
@@ -1567,6 +1605,11 @@ impl PyTradeResult {
             position: self.position,
             volume: self.volume,
             price: self.price,
+            bid: self.bid,
+            ask: self.ask,
+            comment: self.comment.clone(),
+            request_id: self.request_id,
+            retcode_external: self.retcode_external,
         }
         .is_placed()
     }
@@ -1579,6 +1622,11 @@ impl PyTradeResult {
             position: self.position,
             volume: self.volume,
             price: self.price,
+            bid: self.bid,
+            ask: self.ask,
+            comment: self.comment.clone(),
+            request_id: self.request_id,
+            retcode_external: self.retcode_external,
         }
         .description()
         .to_string()
@@ -1586,8 +1634,8 @@ impl PyTradeResult {
 
     fn __repr__(&self) -> String {
         format!(
-            "TradeResult(retcode={}, deal={}, order={}, position={}, volume={}, price={})",
-            self.retcode, self.deal, self.order, self.position, self.volume, self.price
+            "TradeResult(retcode={}, deal={}, order={}, position={}, volume={}, price={}, bid={}, ask={}, comment={:?}, request_id={}, retcode_external={})",
+            self.retcode, self.deal, self.order, self.position, self.volume, self.price, self.bid, self.ask, self.comment, self.request_id, self.retcode_external
         )
     }
 }
@@ -1601,6 +1649,11 @@ impl From<TradeResult> for PyTradeResult {
             position: t.position,
             volume: t.volume,
             price: t.price,
+            bid: t.bid,
+            ask: t.ask,
+            comment: t.comment,
+            request_id: t.request_id,
+            retcode_external: t.retcode_external,
         }
     }
 }

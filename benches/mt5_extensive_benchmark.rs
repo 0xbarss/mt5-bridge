@@ -29,6 +29,11 @@ impl TradingBackend for BenchBackend {
             position: t,
             volume: req.volume,
             price: 1.08500,
+            bid: 0.0,
+            ask: 0.0,
+            comment: "".to_string(),
+            request_id: 0,
+            retcode_external: 0,
         })
     }
 
@@ -40,6 +45,11 @@ impl TradingBackend for BenchBackend {
             position: ticket,
             volume: 0.0,
             price: 1.08500,
+            bid: 0.0,
+            ask: 0.0,
+            comment: "".to_string(),
+            request_id: 0,
+            retcode_external: 0,
         })
     }
 
@@ -57,6 +67,11 @@ impl TradingBackend for BenchBackend {
             position: ticket,
             volume: 0.0,
             price: 1.08500,
+            bid: 0.0,
+            ask: 0.0,
+            comment: "".to_string(),
+            request_id: 0,
+            retcode_external: 0,
         })
     }
 

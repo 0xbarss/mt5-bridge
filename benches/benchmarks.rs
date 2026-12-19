@@ -30,6 +30,11 @@ impl TradingBackend for DummyBackend {
             position: t,
             volume: req.volume,
             price: if req.price > 0.0 { req.price } else { 1.08500 },
+            bid: 0.0,
+            ask: 0.0,
+            comment: "".to_string(),
+            request_id: 0,
+            retcode_external: 0,
         })
     }
 
@@ -41,6 +46,11 @@ impl TradingBackend for DummyBackend {
             position: ticket,
             volume: 0.0,
             price: 1.08500,
+            bid: 0.0,
+            ask: 0.0,
+            comment: "".to_string(),
+            request_id: 0,
+            retcode_external: 0,
         })
     }
 
@@ -58,6 +68,11 @@ impl TradingBackend for DummyBackend {
             position: ticket,
             volume: 0.0,
             price: 1.08500,
+            bid: 0.0,
+            ask: 0.0,
+            comment: "".to_string(),
+            request_id: 0,
+            retcode_external: 0,
         })
     }
 

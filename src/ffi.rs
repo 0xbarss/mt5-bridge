@@ -133,7 +133,7 @@ pub struct Mt5Tick {
     pub flags: u32,
 }
 
-/// Wire format for order execution results (44 bytes).
+/// Wire format for order execution results (104 bytes).
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[repr(C, packed)]
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -144,6 +144,11 @@ pub struct Mt5TradeResult {
     pub position: u64,
     pub volume: f64,
     pub price: f64,
+    pub bid: f64,
+    pub ask: f64,
+    pub comment: [u8; 32],
+    pub request_id: u64,
+    pub retcode_external: u32,
 }
 
 /// Wire format for open position (184 bytes).
@@ -565,7 +570,7 @@ pub const MAX_EVENT_SIZE: usize = max_event_size(
 const_assert_eq!(std::mem::size_of::<Mt5SymInfo>(), 569);
 const_assert_eq!(std::mem::size_of::<Mt5Rate>(), 60);
 const_assert_eq!(std::mem::size_of::<Mt5Tick>(), 44);
-const_assert_eq!(std::mem::size_of::<Mt5TradeResult>(), 44);
+const_assert_eq!(std::mem::size_of::<Mt5TradeResult>(), 104);
 const_assert_eq!(std::mem::size_of::<Mt5Position>(), 184);
 const_assert_eq!(std::mem::size_of::<Mt5Order>(), 244);
 const_assert_eq!(std::mem::size_of::<Mt5Deal>(), 204);
@@ -584,7 +589,7 @@ const_assert_eq!(MAX_EVENT_SIZE, 176);
 assert_eq_size!(Mt5SymInfo, [u8; 569]);
 assert_eq_size!(Mt5Rate, [u8; 60]);
 assert_eq_size!(Mt5Tick, [u8; 44]);
-assert_eq_size!(Mt5TradeResult, [u8; 44]);
+assert_eq_size!(Mt5TradeResult, [u8; 104]);
 assert_eq_size!(Mt5Position, [u8; 184]);
 assert_eq_size!(Mt5Order, [u8; 244]);
 assert_eq_size!(Mt5Deal, [u8; 204]);

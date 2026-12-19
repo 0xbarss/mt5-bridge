@@ -418,19 +418,24 @@ typedef struct {
 } Mt5Tick;
 ```
 
-### `Mt5TradeResult` (44 bytes)
+### `Mt5TradeResult` (104 bytes)
 ```c
 typedef struct {
-    uint32_t retcode;   // [0..3]   MT5 trade retcode (e.g. 10009 = TRADE_RETCODE_DONE)
-    uint64_t deal;      // [4..11]  Deal ticket (0 if pending)
-    uint64_t order;     // [12..19] Order ticket
-    uint64_t position;  // [20..27] Position ticket (resolved via DEAL_POSITION_ID)
-    double   volume;    // [28..35] Executed volume
-    double   price;     // [36..43] Execution price
+    uint32_t retcode;          // [0..3]    MT5 trade retcode (e.g. 10009 = TRADE_RETCODE_DONE)
+    uint64_t deal;             // [4..11]   Deal ticket (0 if pending)
+    uint64_t order;            // [12..19]  Order ticket
+    uint64_t position;         // [20..27]  Position ticket (resolved via DEAL_POSITION_ID)
+    double   volume;           // [28..35]  Executed volume
+    double   price;            // [36..43]  Execution price
+    double   bid;              // [44..51]  Bid price at execution time
+    double   ask;              // [52..59]  Ask price at execution time
+    char     comment[32];      // [60..91]  Execution comment from broker (NUL-padded)
+    uint64_t request_id;       // [92..99]  Request ID echoed from trade request
+    uint32_t retcode_external; // [100..103] External return code from broker/server
 } Mt5TradeResult;
 ```
 
-### `Mt5Position` (148 bytes)
+### `Mt5Position` (184 bytes)
 ```c
 typedef struct {
     uint64_t ticket;         // [0..7]   Position ticket

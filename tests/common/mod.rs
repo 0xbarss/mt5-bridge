@@ -220,7 +220,7 @@ impl Inner {
                         description: mt5_retcode_description(10013),
                     });
                 }
-                return Ok(c.result);
+                return Ok(c.result.clone());
             }
         }
 
@@ -309,6 +309,11 @@ impl Inner {
                 position: pos_ticket,
                 volume: vol,
                 price,
+                bid: 0.0,
+                ask: 0.0,
+                comment: "".to_string(),
+                request_id: 0,
+                retcode_external: 0,
             }
         } else {
             let order_ticket = self.new_ticket();
@@ -348,6 +353,11 @@ impl Inner {
                 position: 0,
                 volume: req.volume,
                 price: req.price,
+                bid: 0.0,
+                ask: 0.0,
+                comment: "".to_string(),
+                request_id: 0,
+                retcode_external: 0,
             }
         };
 
@@ -358,7 +368,7 @@ impl Inner {
                     symbol: req.symbol.clone(),
                     order_type: req.order_type,
                     volume: req.volume,
-                    result,
+                    result: result.clone(),
                 },
             );
         }
@@ -430,6 +440,11 @@ impl TradingBackend for MockBroker {
             position: ticket,
             volume: 0.0,
             price: 0.0,
+            bid: 0.0,
+            ask: 0.0,
+            comment: "".to_string(),
+            request_id: 0,
+            retcode_external: 0,
         })
     }
 
@@ -467,6 +482,11 @@ impl TradingBackend for MockBroker {
                     position: ticket,
                     volume: 0.0,
                     price: 0.0,
+                    bid: 0.0,
+                    ask: 0.0,
+                    comment: "".to_string(),
+                    request_id: 0,
+                    retcode_external: 0,
                 });
             }
         }

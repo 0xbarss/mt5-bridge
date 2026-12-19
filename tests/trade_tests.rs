@@ -28,6 +28,11 @@ impl TradingBackend for MockBackend {
             position: 1,
             volume: 0.0,
             price: 0.0,
+            bid: 0.0,
+            ask: 0.0,
+            comment: "".to_string(),
+            request_id: 0,
+            retcode_external: 0,
         })
     }
 
@@ -39,6 +44,11 @@ impl TradingBackend for MockBackend {
             position: 0,
             volume: 0.0,
             price: 0.0,
+            bid: 0.0,
+            ask: 0.0,
+            comment: "".to_string(),
+            request_id: 0,
+            retcode_external: 0,
         })
     }
 
@@ -60,6 +70,11 @@ impl TradingBackend for MockBackend {
             position: ticket,
             volume: 0.0,
             price: 0.0,
+            bid: 0.0,
+            ask: 0.0,
+            comment: "".to_string(),
+            request_id: 0,
+            retcode_external: 0,
         })
     }
 

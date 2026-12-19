@@ -1113,6 +1113,11 @@ impl TradingBackend for DryRunBackend {
                     position: position_ticket,
                     volume: req.volume,
                     price: fill_price,
+                    bid: 0.0,
+                    ask: 0.0,
+                    comment: "".to_string(),
+                    request_id: 0,
+                    retcode_external: 0,
                 })
             }
             OrderType::BuyLimit
@@ -1142,6 +1147,11 @@ impl TradingBackend for DryRunBackend {
                     position: 0,
                     volume: 0.0,
                     price: req.price,
+                    bid: 0.0,
+                    ask: 0.0,
+                    comment: "".to_string(),
+                    request_id: 0,
+                    retcode_external: 0,
                 })
             }
         }
@@ -1180,6 +1190,11 @@ impl TradingBackend for DryRunBackend {
             position: ticket,
             volume: p.volume,
             price: p.price_current,
+            bid: 0.0,
+            ask: 0.0,
+            comment: "".to_string(),
+            request_id: 0,
+            retcode_external: 0,
         })
     }
 
@@ -1231,6 +1246,11 @@ impl TradingBackend for DryRunBackend {
             position: ticket,
             volume: 0.0,
             price: price_open,
+            bid: 0.0,
+            ask: 0.0,
+            comment: "".to_string(),
+            request_id: 0,
+            retcode_external: 0,
         })
     }
 
@@ -1463,6 +1483,11 @@ impl TradingBackend for ReplayBackend {
                 position: position_ticket,
                 volume: recorded.volume,
                 price: recorded.fill_price,
+                bid: 0.0,
+                ask: 0.0,
+                comment: "".to_string(),
+                request_id: 0,
+                retcode_external: 0,
             })
         } else {
             let working_ticket = g.next_ticket;
@@ -1486,6 +1511,11 @@ impl TradingBackend for ReplayBackend {
                 position: 0,
                 volume: 0.0,
                 price: recorded.price,
+                bid: 0.0,
+                ask: 0.0,
+                comment: "".to_string(),
+                request_id: 0,
+                retcode_external: 0,
             })
         }
     }
@@ -1523,6 +1553,11 @@ impl TradingBackend for ReplayBackend {
             position: ticket,
             volume: p.volume,
             price: p.price_current,
+            bid: 0.0,
+            ask: 0.0,
+            comment: "".to_string(),
+            request_id: 0,
+            retcode_external: 0,
         })
     }
 
@@ -1574,6 +1609,11 @@ impl TradingBackend for ReplayBackend {
             position: ticket,
             volume: 0.0,
             price: price_open,
+            bid: 0.0,
+            ask: 0.0,
+            comment: "".to_string(),
+            request_id: 0,
+            retcode_external: 0,
         })
     }
 

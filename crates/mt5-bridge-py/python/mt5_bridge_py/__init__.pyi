@@ -516,6 +516,11 @@ class PyTradeResult:
     position: int
     volume: float
     price: float
+    bid: float
+    ask: float
+    comment: str
+    request_id: int
+    retcode_external: int
     def __init__(
         self,
         retcode: int,
@@ -524,6 +529,11 @@ class PyTradeResult:
         position: int,
         volume: float,
         price: float,
+        bid: float,
+        ask: float,
+        comment: str,
+        request_id: int,
+        retcode_external: int,
     ) -> None: ...
     def is_success(self) -> bool: ...
     def is_filled(self) -> bool: ...

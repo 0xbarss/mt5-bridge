@@ -11,6 +11,19 @@ use super::direct::{DirectAuth, DirectClient};
 use crate::transport::ConnectionConfig;
 use tokio::io::{AsyncRead, AsyncWrite};
 
+fn new_connecting_session() -> Arc<Mutex<crate::session::Mt5Session>> {
+    let mut session = crate::session::Mt5Session::new(crate::session::SessionConfig::default());
+    session.set_state(crate::reconciliation::LifecycleState::Connecting);
+    Arc::new(Mutex::new(session))
+}
+
+fn mark_session_ready(session: &Arc<Mutex<crate::session::Mt5Session>>) {
+    let mut guard = session.lock().unwrap_or_else(|p| p.into_inner());
+    guard.on_connected();
+    guard.on_synced();
+    guard.on_reconciled();
+}
+
 impl Mt5Client {
     /// Connect to MetaTrader 5 over the Windows Named Pipe (`MT5_PIPE_NAME` or `"mt5bridge"`).
     ///
@@ -81,6 +94,7 @@ impl Mt5Client {
         let event_bus = Arc::new(crate::stream::EventBus::new(2048));
         #[cfg(feature = "async")]
         let (disconnect_tx, _) = tokio::sync::broadcast::channel(16);
+        let session = new_connecting_session();
 
         let direct = DirectClient::connect_pipe(
             config,
@@ -89,11 +103,13 @@ impl Mt5Client {
                 password,
                 server,
             },
+            Arc::clone(&session),
             #[cfg(feature = "async")]
             Arc::clone(&event_bus),
             #[cfg(feature = "async")]
             disconnect_tx.clone(),
         )?;
+        mark_session_ready(&session);
 
         Ok(Mt5Client {
             direct: Box::new(direct),
@@ -106,9 +122,7 @@ impl Mt5Client {
             #[cfg(feature = "async")]
             event_bus,
             is_shutdown: std::sync::atomic::AtomicBool::new(false),
-            session: Arc::new(Mutex::new(crate::session::Mt5Session::new(
-                crate::session::SessionConfig::default(),
-            ))),
+            session,
             #[cfg(feature = "async")]
             disconnect_tx,
         })
@@ -131,6 +145,7 @@ impl Mt5Client {
         let event_bus = Arc::new(crate::stream::EventBus::new(2048));
         #[cfg(feature = "async")]
         let (disconnect_tx, _) = tokio::sync::broadcast::channel(16);
+        let session = new_connecting_session();
 
         let direct = DirectClient::from_stream(
             stream,
@@ -140,11 +155,13 @@ impl Mt5Client {
                 password,
                 server,
             }),
+            Arc::clone(&session),
             #[cfg(feature = "async")]
             Arc::clone(&event_bus),
             #[cfg(feature = "async")]
             disconnect_tx.clone(),
         )?;
+        mark_session_ready(&session);
 
         Ok(Mt5Client {
             direct: Box::new(direct),
@@ -157,9 +174,7 @@ impl Mt5Client {
             #[cfg(feature = "async")]
             event_bus,
             is_shutdown: std::sync::atomic::AtomicBool::new(false),
-            session: Arc::new(Mutex::new(crate::session::Mt5Session::new(
-                crate::session::SessionConfig::default(),
-            ))),
+            session,
             #[cfg(feature = "async")]
             disconnect_tx,
         })

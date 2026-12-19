@@ -58,6 +58,15 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 | `PyDeal` | `PyDeal()` | `ticket`, `order`, `position_id`, `time`, `time_msc`, `direction`, `entry`, `magic`, `volume`, `price`, `commission`, `swap`, `profit`, `fee`, `reason`, `symbol`, `comment`, `external_id` |
 | `PyCalendarEvent` | `PyCalendarEvent()` | `id`, `time`, `country`, `currency`, `importance`, `title`, `actual`, `forecast`, `previous` |
 | `PyEvent` | `PyEvent(event_type, payload)` | `event_type` (u16), `payload` (bytes) |
+| `SessionConfig` | `SessionConfig(initial_backoff_ms=100, max_backoff_ms=10000, backoff_factor=2.0, max_reconnect_attempts=None)` | `initial_backoff_ms`, `max_backoff_ms`, `backoff_factor`, `max_reconnect_attempts` |
+| `SessionStateStream` | Returned by `client.session_state_stream()` | `current`, `latest()`, `recv(timeout_ms=None)`, `try_recv()`, `wait_ready(timeout_ms=None)` |
+| `AsyncSessionStateStream` | Returned by `async_client.session_state_stream()` | `current`, `latest()`, `recv(timeout_ms=None)`, `try_recv()`, `wait_ready(timeout_ms=None)`, `async for` |
+| `DisconnectSubscription` | Returned by `client.subscribe_disconnect()` | `recv(timeout_ms=None)`, `try_recv()` |
+| `AsyncDisconnectSubscription` | Returned by `async_client.subscribe_disconnect()` | `recv(timeout_ms=None)`, `try_recv()`, `async for` |
+| `ConflatedTickSubscription` | Returned by `reconnecting_client.subscribe_conflated_ticks(symbol)` | `symbol`, `latest()`, `recv(timeout_ms=None)`, `try_recv()`, `async for` |
+| `PositionBook` | Returned by `reconnecting_client.position_book()` | `open_positions`, `closed_positions`, `has_unknown`, `get(ticket)` |
+| `BookPosition` | Entry in `PositionBook.open_positions` / `closed_positions` | `position_ticket`, `magic`, `symbol`, `direction`, `volume`, `state`, `stop_loss`, `take_profit`, `entry_price`, `deals`, `exit_price`, `exit_time`, `exit_reason` |
+| `BookDeal` | Entry in `BookPosition.deals` | `deal_ticket`, `order_ticket`, `position_ticket`, `time`, `entry`, `direction`, `volume`, `price`, `reason`, `comment` |
 
 ### Data Class Methods
 
@@ -97,6 +106,35 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 | `client.shutdown()` | Gracefully disconnect |
 
 > **Pipe authentication, not broker login:** The Expert Advisor attaches to an already logged-in MT5 terminal. Never pass your live broker account password to `connect` or `connect_with_pipe`; pass the shared `InpPipeSecret` token instead, or use `connect_with_secret(secret)`. Setting `login`/`server` only validates that the client is talking to the expected terminal account and broker.
+
+### Session Lifecycle
+
+| Method | Returns | Description |
+| :--- | :--- | :--- |
+| `client.session_state()` | `LifecycleState` | Current lifecycle state (`Starting`, `Connecting`, `Syncing`, `Reconciling`, `Ready`, `Degraded`, `Stopped`) |
+| `client.is_ready()` | `bool` | `True` when the session is `Ready` |
+| `client.is_session_ready()` | `bool` | Alias for `is_ready()` |
+| `client.session_state_stream()` | `SessionStateStream` | Stream of lifecycle state changes (`current`, `latest()`, `recv(timeout_ms=None)`, `try_recv()`, `wait_ready(timeout_ms=None)`) |
+| `client.wait_ready(timeout_ms=5000)` | `None` | Block until `Ready`; raises `TimeoutError` on timeout. Pass `timeout_ms=None` for no timeout |
+| `client.subscribe_disconnect()` | `DisconnectSubscription` | Subscribe to pipe disconnect notifications (`recv(timeout_ms=None)`, `try_recv()`) |
+
+**Lifecycle states:** `Starting` → `Connecting` → `Syncing` → `Reconciling` → `Ready`. On pipe disconnect the session transitions to `Degraded`; on `shutdown()` it transitions to `Stopped`.
+
+Example:
+
+```python
+client = mb.Client.connect_with_secret("test")
+client.wait_ready(2000)
+print(client.session_state())  # LifecycleState.Ready
+
+stream = client.session_state_stream()
+print(stream.current)  # LifecycleState.Ready
+state = stream.recv(1000)  # blocks until next state change or timeout
+
+disc = client.subscribe_disconnect()
+assert disc.try_recv() is False
+client.shutdown()
+assert disc.recv(1000) is True  # disconnect notification
 
 ### Market Data
 
@@ -183,6 +221,16 @@ MT5 order comments are limited to 31 bytes. Comments longer than the limit are t
 | `AsyncClient.connect_with_secret(secret)` | Class method — connect with pipe secret token (recommended) |
 | `AsyncClient.connect(login, password, server)` | Class method — connect using the pipe secret in `password` and optional terminal cross-checks in `login`/`server` |
 | `await client.shutdown()` | Disconnect |
+
+### Async Session Lifecycle
+
+| Method | Returns | Description |
+| :--- | :--- | :--- |
+| `client.session_state()` | `LifecycleState` | Current lifecycle state |
+| `client.is_ready()` / `client.is_session_ready()` | `bool` | `True` when the session is `Ready` |
+| `client.session_state_stream()` | `AsyncSessionStateStream` | Async stream of lifecycle state changes (`current`, `latest()`, `recv(timeout_ms=None)`, `try_recv()`, `wait_ready(timeout_ms=None)`, `async for`) |
+| `await client.wait_ready(timeout_ms=5000)` | `None` | Block until `Ready`; raises `TimeoutError` on timeout. Pass `timeout_ms=None` for no timeout |
+| `client.subscribe_disconnect()` | `AsyncDisconnectSubscription` | Subscribe to pipe disconnect notifications (`recv(timeout_ms=None)`, `try_recv()`, `async for`) |
 
 ### Async Market Data & Trading
 
@@ -316,11 +364,141 @@ def trade_both_sync():
 
 ---
 
+## Supervised Reconnecting Client (`ReconnectingClient`)
+
+`ReconnectingClient` is an async-only, supervised client backed by `Mt5Gateway`. It automatically reconnects with exponential backoff on pipe disconnect, serializes commands by priority (P1 trading > P2 market data > P3 bulk history), and conflates ticks per symbol (slow consumers receive only the newest quote).
+
+### Connection
+
+| Class Method | Description |
+| :--- | :--- |
+| `ReconnectingClient.connect_with_secret(secret, *, strategy_magic=..., initial_backoff_ms=100, max_backoff_ms=10000, backoff_factor=2.0, max_reconnect_attempts=None, config=None)` | Connect with pipe secret |
+| `ReconnectingClient.connect(login, password, server, *, ...)` | Connect with terminal cross-checks |
+| `ReconnectingClient.connect_with_pipe(pipe_name, secret=None, login=0, password="", server="", *, ...)` | Connect directly to a named pipe |
+| `ReconnectingClient.connect_fake(*, balance=10000, equity=10000, currency="USD", reject_retcode=None, disconnect_on_order_send=False, execute_before_disconnect=False, strategy_magic=..., initial_backoff_ms=100, max_backoff_ms=10000, backoff_factor=2.0, max_reconnect_attempts=None, config=None)` | Test-only: connect to a fake EA server |
+
+`testing.connect_fake_reconnecting(...)` is also available as a test helper.
+
+### SessionConfig
+
+| Attribute | Default | Description |
+| :--- | :--- | :--- |
+| `initial_backoff_ms` | `100` | Initial reconnect backoff in milliseconds (must be > 0) |
+| `max_backoff_ms` | `10000` | Maximum reconnect backoff in milliseconds (must be >= initial_backoff_ms) |
+| `backoff_factor` | `2.0` | Exponential backoff multiplier (must be finite and >= 1.0) |
+| `max_reconnect_attempts` | `None` | Maximum reconnect attempts (`None` = unlimited) |
+
+Invalid values raise `ValueError`. A `SessionConfig` instance can be passed as `config=` to any connect classmethod.
+
+### Lifecycle
+
+| Method | Returns | Description |
+| :--- | :--- | :--- |
+| `rc.state()` / `rc.lifecycle_state()` / `rc.session_state()` | `LifecycleState` | Current lifecycle state |
+| `rc.is_ready()` / `rc.is_session_ready()` | `bool` | `True` when `Ready` |
+| `rc.state_stream()` / `rc.session_state_stream()` | `AsyncSessionStateStream` | Async stream of lifecycle state changes |
+| `await rc.wait_ready(timeout_ms=None)` | `None` | Block until `Ready`; `None` timeout means no timeout |
+| `await rc.shutdown()` | `None` | Shut down supervisor and wait for actor task to exit |
+
+### Operations
+
+| Method | Returns | Description |
+| :--- | :--- | :--- |
+| `await rc.account_info()` | `PyAccountInfo` | Account info |
+| `await rc.terminal_info()` | `PyTerminalInfo` | Terminal info |
+| `await rc.ping()` | `None` | Ping |
+| `await rc.positions(magic=None, symbol=None)` | `list[PyPosition]` | Open positions |
+| `await rc.pending_orders(magic=None, symbol=None)` | `list[PyWorkingOrder]` | Working pending orders |
+| `await rc.deals(from_, to, magic=None, symbol=None)` | `list[PyDeal]` | Completed trade deals |
+| `await rc.reconcile()` | `PyReconciliationReport` | Reconcile broker state |
+| `await rc.position_book()` | `PositionBook` | Position book snapshot |
+| `await rc.copy_rates(symbol, timeframe, from_, to)` | `list[PyRate]` | OHLCV rates |
+| `await rc.submit_order(symbol, order_type, volume, price=0.0, sl=0.0, tp=0.0, comment="", deviation=None, expiration=None, client_order_id=None)` | `PyTrackedOrder` | Submit order (strategy magic applied automatically) |
+| `await rc.close_position(ticket, magic=0)` | `PyTradeResult` | Close position |
+| `await rc.modify_order(ticket, magic, sl_mode, sl_price, tp_mode, tp_price)` | `PyTradeResult` | Modify SL/TP |
+| `await rc.order_modify(ticket, sl_mode, sl_price, tp_mode, tp_price)` | `PyTradeResult` | Modify SL/TP with `rc.strategy_magic` |
+
+### Subscription Replay
+
+| Method | Description |
+| :--- | :--- |
+| `rc.register_tick_subscription(symbol)` | Register symbol for tick replay after reconnect |
+| `rc.unregister_tick_subscription(symbol)` | Unregister symbol |
+| `rc.register_trade_subscription()` | Register trade subscription for replay |
+| `rc.unregister_trade_subscription()` | Unregister |
+| `rc.register_book_subscription(symbol)` | Register book subscription for replay |
+| `rc.unregister_book_subscription(symbol)` | Unregister |
+| `rc.register_bars_subscription(symbol, timeframe)` | Register bars subscription for replay |
+| `rc.unregister_bars_subscription(symbol, timeframe)` | Unregister |
+
+### Tick Conflation
+
+| Method | Returns | Description |
+| :--- | :--- | :--- |
+| `rc.dispatch_tick(tick)` | `None` | Ingest a `PyTick` into the per-symbol conflated watch channel |
+| `rc.subscribe_ticks(symbol)` / `rc.subscribe_conflated_ticks(symbol)` | `ConflatedTickSubscription` | Conflated latest-tick subscription (`symbol`, `latest()`, `recv(timeout_ms=None)`, `try_recv()`, `async for`) |
+
+`ConflatedTickSubscription` uses a watch channel: slow consumers receive only the newest quote instead of a backlog. `latest()` returns the most recent tick without waiting; `recv()` waits for the next update.
+
+### Position Book
+
+`PositionBook` is an authoritative snapshot of positions tracked by the gateway:
+
+| Attribute | Type | Description |
+| :--- | :--- | :--- |
+| `open_positions` | `list[BookPosition]` | Open positions, sorted by ticket |
+| `closed_positions` | `list[BookPosition]` | Closed positions, sorted by ticket |
+| `has_unknown` | `bool` | `True` if any position has unknown state |
+| `get(ticket)` | `Optional[BookPosition]` | Look up a position by ticket (open or closed) |
+
+`BookPosition` fields: `position_ticket`, `magic`, `symbol`, `direction`, `volume`, `initial_volume`, `entry_price`, `entry_time`, `stop_loss`, `take_profit`, `state` ("open"/"closing"/"closed"/"unknown"/"pending"), `deals` (list of `BookDeal`), `exit_price`, `exit_time`, `exit_reason`, `last_deal_ticket`, `last_updated`.
+
+`BookDeal` fields: `deal_ticket`, `order_ticket`, `position_ticket`, `time`, `entry`, `direction`, `volume`, `price`, `reason`, `comment`.
+
+Example:
+
+```python
+import asyncio
+import mt5_bridge_py as mb
+from mt5_bridge_py import testing
+
+async def main():
+    rc = testing.connect_fake_reconnecting(strategy_magic=77)
+    try:
+        await rc.wait_ready(2000)
+        tracked = await rc.submit_order("EURUSD", "buy", 0.1, sl=1.0800, client_order_id="rc-1")
+        book = await rc.position_book()
+        assert len(book.open_positions) == 1
+        bp = book.open_positions[0]
+        assert bp.magic == 77
+        assert bp.state == "open"
+        res = await rc.close_position(bp.position_ticket)
+        await rc.reconcile()
+        book = await rc.position_book()
+        assert book.get(bp.position_ticket).state == "closing"
+
+        # Tick conflation
+        sub = rc.subscribe_conflated_ticks("EURUSD")
+        for i in range(1, 51):
+            t = mb.PyTick()
+            t.symbol = "EURUSD"; t.time = i; t.time_msc = i * 1000
+            t.bid = 1.08 + i * 0.0001; t.ask = t.bid + 0.0002
+            rc.dispatch_tick(t)
+        latest = sub.latest()
+        assert latest.time == 50  # only the freshest tick
+        tick = await sub.recv(1000)
+        assert tick.time == 50
+    finally:
+        await rc.shutdown()
+
+asyncio.run(main())
+```
+
 ## Test Suites
 
 Offline smoke and fake-pipe tests (no live MT5 terminal required, run in CI):
 - `crates/mt5-bridge-py/tests/test_import.py` (8 tests: exports, exceptions, retcodes, `OrderManager`, `.pyi` stubs)
-- `crates/mt5-bridge-py/tests/test_fake_pipe.py` (13 tests: market data, filters, chunked history, NumPy/namedtuple/typed-column output, `OrderManager`, streaming, `AsyncClient`, latency metrics)
+- `crates/mt5-bridge-py/tests/test_fake_pipe.py` (17 tests: market data, filters, chunked history, NumPy/namedtuple/typed-column output, `OrderManager`, streaming, `AsyncClient`, latency metrics, session lifecycle, disconnect subscription, supervised reconnect, position book, tick conflation)
 
 Live-terminal integration suites (run against a running MT5 terminal under Windows or Wine Python 3.11+):
 - `crates/mt5-bridge-py/tests/test_all_features.py` (9 integration test functions)
@@ -336,6 +514,10 @@ Live-terminal integration suites (run against a running MT5 terminal under Windo
 | Sync Client — trading | order_send with valid SL/TP (retcode 10009), order_send without SL (rejected), order_close, order_modify |
 | Async Client | ping, stats, account_info, symbol_info, symbol_tick, copy_bars, copy_bars_np, copy_rates_np, copy_rates_chunked_np, order_send without SL rejected, shutdown |
 | Event System | register_event_callback, poll_event, events_dropped_total, get_orphan_count, async for event in client.events(): |
+| Session Lifecycle | session_state, is_ready, is_session_ready, session_state_stream, wait_ready, subscribe_disconnect (sync + async) |
+| ReconnectingClient | connect_fake, state, is_ready, wait_ready, account_info, positions, submit_order, close_position, modify_order, reconcile, position_book, copy_rates, subscribe_conflated_ticks, dispatch_tick, shutdown, reconnect after disconnect |
+| Position Book | open_positions, closed_positions, has_unknown, get(ticket), BookPosition fields, BookDeal fields |
+| Tick Conflation | latest(), recv(), try_recv(), async for, conflation (latest-wins, no backlog) |
 
 Run under Wine:
 

@@ -15,13 +15,11 @@ use std::os::raw::c_int;
 use std::ptr::read_unaligned;
 #[cfg(feature = "async")]
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
-#[cfg(feature = "async")]
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncRead, AsyncWrite};
 #[cfg(feature = "async")]
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::{broadcast, mpsc, watch};
 use tracing::debug;
 
 const QUERY_LIST_CAPACITY: usize = 4096;
@@ -67,6 +65,7 @@ impl DirectClient {
     pub(crate) fn connect_pipe(
         config: ConnectionConfig,
         auth: DirectAuth<'_>,
+        _session: Arc<Mutex<crate::session::Mt5Session>>,
         #[cfg(feature = "async")] event_bus: Arc<crate::stream::EventBus>,
         #[cfg(feature = "async")] disconnect_tx: broadcast::Sender<()>,
     ) -> Result<Self> {
@@ -102,6 +101,8 @@ impl DirectClient {
                 priority_rx,
                 event_bus,
                 disconnect_tx,
+                conn.closed_signal(),
+                Arc::clone(&_session),
                 Arc::clone(&event_callback),
                 raw_event_tx,
                 raw_priority_tx,
@@ -135,6 +136,7 @@ impl DirectClient {
         stream: S,
         config: ConnectionConfig,
         auth: Option<DirectAuth<'_>>,
+        _session: Arc<Mutex<crate::session::Mt5Session>>,
         #[cfg(feature = "async")] event_bus: Arc<crate::stream::EventBus>,
         #[cfg(feature = "async")] disconnect_tx: broadcast::Sender<()>,
     ) -> Result<Self>
@@ -173,6 +175,8 @@ impl DirectClient {
                 priority_rx,
                 event_bus,
                 disconnect_tx,
+                conn.closed_signal(),
+                Arc::clone(&_session),
                 Arc::clone(&event_callback),
                 raw_event_tx,
                 raw_priority_tx,
@@ -212,6 +216,8 @@ impl DirectClient {
         mut priority_rx: mpsc::Receiver<TransportEvent>,
         event_bus: Arc<crate::stream::EventBus>,
         disconnect_tx: broadcast::Sender<()>,
+        mut closed_rx: watch::Receiver<bool>,
+        session: Arc<Mutex<crate::session::Mt5Session>>,
         event_callback: Arc<Mutex<Option<Mt5EventCallback>>>,
         raw_event_tx: mpsc::Sender<TransportEvent>,
         raw_priority_tx: mpsc::Sender<TransportEvent>,
@@ -225,6 +231,7 @@ impl DirectClient {
                     biased;
                     Some(ev) = priority_rx.recv() => ev,
                     Some(ev) = event_rx.recv() => ev,
+                    _ = Self::wait_closed(&mut closed_rx) => break,
                     else => break,
                 };
                 let cb = event_callback
@@ -249,8 +256,30 @@ impl DirectClient {
                     raw_drops.fetch_add(1, Ordering::Relaxed);
                 }
             }
-            let _ = disconnect_tx.send(());
+            let should_notify = {
+                let mut session = session.lock().unwrap_or_else(|p| p.into_inner());
+                if session.state() != crate::reconciliation::LifecycleState::Stopped {
+                    session.on_disconnect("pipe disconnected");
+                    true
+                } else {
+                    false
+                }
+            };
+            if should_notify {
+                let _ = disconnect_tx.send(());
+            }
         });
+    }
+
+    async fn wait_closed(rx: &mut watch::Receiver<bool>) {
+        if *rx.borrow() {
+            return;
+        }
+        while rx.changed().await.is_ok() {
+            if *rx.borrow() {
+                return;
+            }
+        }
     }
 
     #[cfg(feature = "async")]

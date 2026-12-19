@@ -75,6 +75,16 @@ def test_public_types_are_exported():
         "SafetyPolicy",
         "UnknownBlockScope",
         "LifecycleState",
+        "SessionConfig",
+        "SessionStateStream",
+        "AsyncSessionStateStream",
+        "DisconnectSubscription",
+        "AsyncDisconnectSubscription",
+        "ConflatedTickSubscription",
+        "BookDeal",
+        "BookPosition",
+        "PositionBook",
+        "ReconnectingClient",
         "OrderState",
         "TrackedOrder",
         "ReconciliationReport",
@@ -192,6 +202,7 @@ def test_type_stubs_cover_exports():
 
     assert "connect_fake" in testing_names
     assert "connect_fake_async" in testing_names
+    assert "connect_fake_reconnecting" in testing_names
 
     missing_root = [
         name

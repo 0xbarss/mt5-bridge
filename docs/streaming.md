@@ -152,6 +152,106 @@ asyncio.run(main())
 | `get_orphan_count()` | Orphaned events held in the client queue (`int`) |
 | `async for event in client.events():` | Async event stream yielding `PyEvent` |
 
+---
+
+## Session Lifecycle Streams (Python)
+
+Both `Client` (sync) and `AsyncClient` (async) expose session lifecycle state streams:
+
+### Sync Client
+
+```python
+client = mb.Client.connect_with_secret("test")
+client.wait_ready(2000)
+
+stream = client.session_state_stream()
+print(stream.current)        # LifecycleState.Ready
+state = stream.recv(1000)    # blocks until next change or None on timeout
+assert stream.try_recv() is None  # no new change since last recv
+
+disc = client.subscribe_disconnect()
+assert disc.try_recv() is False
+client.shutdown()
+assert disc.recv(1000) is True    # disconnect notification
+assert stream.recv(1000) == mb.LifecycleState.Stopped
+```
+
+| Method | Returns | Description |
+| :--- | :--- | :--- |
+| `client.session_state()` | `LifecycleState` | Current lifecycle state |
+| `client.is_ready()` / `is_session_ready()` | `bool` | `True` when `Ready` |
+| `client.session_state_stream()` | `SessionStateStream` | `current`, `latest()`, `recv(timeout_ms=None)`, `try_recv()`, `wait_ready(timeout_ms=None)` |
+| `client.wait_ready(timeout_ms=5000)` | `None` | Block until `Ready`; pass `timeout_ms=None` for no timeout |
+| `client.subscribe_disconnect()` | `DisconnectSubscription` | `recv(timeout_ms=None)`, `try_recv()` |
+
+### Async Client
+
+```python
+client = mb.AsyncClient.connect_with_secret("test")
+await client.wait_ready(2000)
+
+stream = client.session_state_stream()
+assert stream.current == mb.LifecycleState.Ready
+state = await stream.recv(1000)   # blocks until next change
+async for state in stream:        # async iteration over state changes
+    print(state)
+    break
+
+disc = client.subscribe_disconnect()
+assert await disc.recv(10) is False
+await client.shutdown()
+assert await disc.recv(1000) is True
+```
+
+| Method | Returns | Description |
+| :--- | :--- | :--- |
+| `client.session_state()` | `LifecycleState` | Current lifecycle state |
+| `client.is_ready()` / `is_session_ready()` | `bool` | `True` when `Ready` |
+| `client.session_state_stream()` | `AsyncSessionStateStream` | `current`, `latest()`, `recv(timeout_ms=None)`, `try_recv()`, `wait_ready(timeout_ms=None)`, `async for` |
+| `await client.wait_ready(timeout_ms=5000)` | `None` | Block until `Ready`; pass `timeout_ms=None` for no timeout |
+| `client.subscribe_disconnect()` | `AsyncDisconnectSubscription` | `recv(timeout_ms=None)`, `try_recv()`, `async for` |
+
+Lifecycle transitions: `Starting` → `Connecting` → `Syncing` → `Reconciling` → `Ready`. Pipe disconnect transitions to `Degraded`; `shutdown()` transitions to `Stopped`.
+
+---
+
+## Conflated Tick Subscription (Python)
+
+`ConflatedTickSubscription` is backed by a per-symbol watch channel: slow consumers receive only the newest quote instead of a backlog. Available on `ReconnectingClient`:
+
+```python
+sub = rc.subscribe_conflated_ticks("EURUSD")
+assert sub.symbol == "EURUSD"
+assert sub.latest() is None     # no tick dispatched yet
+
+for i in range(1, 51):
+    t = mb.PyTick()
+    t.symbol = "EURUSD"; t.time = i; t.time_msc = i * 1000
+    t.bid = 1.08 + i * 0.0001; t.ask = t.bid + 0.0002
+    rc.dispatch_tick(t)
+
+latest = sub.latest()           # returns freshest tick without waiting
+assert latest.time == 50
+
+tick = await sub.recv(1000)     # waits for next update
+assert tick.time == 50
+assert sub.try_recv() is None   # no new update since last recv
+
+async for tick in sub:          # async iteration
+    assert tick.time == 51
+    break
+```
+
+| Method | Returns | Description |
+| :--- | :--- | :--- |
+| `sub.symbol` | `str` | Subscribed symbol |
+| `sub.latest()` | `Optional[PyTick]` | Most recent tick without waiting |
+| `sub.recv(timeout_ms=None)` | `Optional[PyTick]` | Wait for next update; `None` on timeout/close |
+| `sub.try_recv()` | `Optional[PyTick]` | Non-blocking check for a new tick |
+| `async for tick in sub:` | `PyTick` | Async iteration over conflated ticks |
+
+---
+
 ## Related Documents
 
 - [API Reference](api-reference.md) — `Mt5Client` streaming method signatures

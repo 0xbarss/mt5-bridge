@@ -16,6 +16,7 @@ use mt5_bridge::constants::EA_DEFAULT_MAGIC;
 use mt5_bridge::gateway::*;
 use mt5_bridge::reconciliation::{LifecycleState, OrderManager, SafetyPolicy};
 use mt5_bridge::session::*;
+use mt5_bridge::testing::{FakeEaConfig, FakeEaServer};
 use mt5_bridge::types::*;
 use mt5_bridge::{Mt5Error, Result};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -329,6 +330,58 @@ fn test_session_max_reconnect_attempts_stops_session() {
     session.on_disconnect("err 3"); // Exceeds max_attempts (2)
     assert_eq!(session.state(), LifecycleState::Stopped);
     assert!(!session.is_ready());
+}
+
+#[tokio::test]
+async fn test_client_session_lifecycle_connect_shutdown_and_notify() {
+    let client = FakeEaServer::connect(FakeEaConfig::default()).unwrap();
+    let session = client.session();
+    assert_eq!(session.lock().unwrap().state(), LifecycleState::Ready);
+    assert!(session.lock().unwrap().is_ready());
+
+    let mut state_stream = session.lock().unwrap().state_stream();
+    let mut disconnect = client.subscribe_disconnect();
+
+    client.shutdown().unwrap();
+    assert_eq!(session.lock().unwrap().state(), LifecycleState::Stopped);
+    assert!(state_stream.has_changed().unwrap());
+    assert_eq!(*state_stream.borrow_and_update(), LifecycleState::Stopped);
+    let notified = tokio::time::timeout(Duration::from_secs(1), disconnect.recv()).await;
+    assert!(matches!(notified, Ok(Ok(()))));
+}
+
+#[tokio::test]
+async fn test_client_session_degrades_when_pipe_disconnects() {
+    let config = FakeEaConfig {
+        disconnect_on_order_send: true,
+        ..Default::default()
+    };
+    let client = FakeEaServer::connect(config).unwrap();
+    let session = client.session();
+    let mut disconnect = client.subscribe_disconnect();
+    assert_eq!(session.lock().unwrap().state(), LifecycleState::Ready);
+
+    let err = client.order_send(&OrderRequest::buy("EURUSD", 0.1).stop_loss(1.08).magic(42));
+    assert!(err.is_err());
+
+    let notified = tokio::time::timeout(Duration::from_secs(2), disconnect.recv()).await;
+    assert!(matches!(notified, Ok(Ok(()))));
+    assert_eq!(session.lock().unwrap().state(), LifecycleState::Degraded);
+    assert!(!session.lock().unwrap().is_ready());
+
+    client.shutdown().unwrap();
+    assert_eq!(session.lock().unwrap().state(), LifecycleState::Stopped);
+}
+
+#[test]
+fn test_client_drop_marks_session_stopped_and_notifies() {
+    let client = FakeEaServer::connect(FakeEaConfig::default()).unwrap();
+    let session = client.session();
+    let mut disconnect = client.subscribe_disconnect();
+    drop(client);
+
+    assert_eq!(session.lock().unwrap().state(), LifecycleState::Stopped);
+    assert!(matches!(disconnect.try_recv(), Ok(())));
 }
 
 // ═════════════════════════════════════════════════════════════════════════════

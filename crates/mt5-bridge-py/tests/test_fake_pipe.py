@@ -1263,3 +1263,359 @@ def test_fake_pipe_numpy_and_namedtuples():
         await aclient.shutdown()
 
     asyncio.run(run_async())
+
+
+def test_session_state_stream_disconnect_and_async_client():
+    client = testing.connect_fake()
+    try:
+        assert client.session_state() == mb.LifecycleState.Ready
+        assert client.is_ready() is True
+        assert client.is_session_ready() is True
+
+        stream = client.session_state_stream()
+        assert stream.current == mb.LifecycleState.Ready
+        assert stream.latest() == mb.LifecycleState.Ready
+        assert stream.try_recv() is None
+
+        client.wait_ready(timeout_ms=1000)
+        stream.wait_ready(timeout_ms=1000)
+
+        disc = client.subscribe_disconnect()
+        assert disc.try_recv() is False
+        assert disc.recv(timeout_ms=10) is False
+        assert "DisconnectSubscription" in repr(disc)
+        assert "SessionStateStream" in repr(stream)
+
+        client.shutdown()
+        assert client.session_state() == mb.LifecycleState.Stopped
+        assert client.is_ready() is False
+        assert client.is_session_ready() is False
+        assert stream.current == mb.LifecycleState.Stopped
+        assert stream.recv(timeout_ms=1000) == mb.LifecycleState.Stopped
+        assert stream.try_recv() is None
+        assert disc.recv(timeout_ms=1000) is True
+        assert disc.try_recv() is False
+    finally:
+        client.shutdown()
+
+    # Pipe-side disconnect transitions the session to Degraded and notifies subscribers.
+    client2 = testing.connect_fake(disconnect_on_order_send=True)
+    try:
+        disc2 = client2.subscribe_disconnect()
+        state2 = client2.session_state_stream()
+        try:
+            client2.order_send("EURUSD", "buy", 0.1, 0.0, sl=1.0800, magic=42)
+        except mb.ExecutionUnknown:
+            pass
+        else:
+            raise AssertionError("expected ExecutionUnknown on pipe disconnect")
+        assert client2.session_state() == mb.LifecycleState.Degraded
+        assert client2.is_ready() is False
+        assert state2.current == mb.LifecycleState.Degraded
+        assert state2.recv(timeout_ms=1000) == mb.LifecycleState.Degraded
+        assert disc2.recv(timeout_ms=1000) is True
+    finally:
+        client2.shutdown()
+    assert client2.session_state() == mb.LifecycleState.Stopped
+
+    async def run_async():
+        aclient = testing.connect_fake_async()
+        try:
+            assert aclient.session_state() == mb.LifecycleState.Ready
+            assert aclient.is_session_ready() is True
+            astream = aclient.session_state_stream()
+            assert astream.current == mb.LifecycleState.Ready
+            assert astream.latest() == mb.LifecycleState.Ready
+            assert astream.try_recv() is None
+            await aclient.wait_ready(timeout_ms=1000)
+            await astream.wait_ready(timeout_ms=1000)
+            assert await astream.recv(timeout_ms=10) is None
+
+            adisc = aclient.subscribe_disconnect()
+            assert adisc.try_recv() is False
+            assert await adisc.recv(timeout_ms=10) is False
+            assert "AsyncDisconnectSubscription" in repr(adisc)
+            assert "AsyncSessionStateStream" in repr(astream)
+
+            await aclient.shutdown()
+            assert aclient.session_state() == mb.LifecycleState.Stopped
+            assert aclient.is_ready() is False
+            assert await astream.recv(timeout_ms=1000) == mb.LifecycleState.Stopped
+            assert await adisc.recv(timeout_ms=1000) is True
+            assert adisc.try_recv() is False
+        finally:
+            await aclient.shutdown()
+
+    asyncio.run(run_async())
+
+
+def test_session_config_validation_and_reconnecting_client_operations():
+    cfg = mb.SessionConfig()
+    assert cfg.initial_backoff_ms == 100
+    assert cfg.max_backoff_ms == 10_000
+    assert cfg.backoff_factor == 2.0
+    assert cfg.max_reconnect_attempts is None
+    assert "SessionConfig(initial_backoff_ms=100" in repr(cfg)
+
+    custom = mb.SessionConfig(
+        initial_backoff_ms=25,
+        max_backoff_ms=250,
+        backoff_factor=1.5,
+        max_reconnect_attempts=4,
+    )
+    assert custom.initial_backoff_ms == 25
+    assert custom.max_reconnect_attempts == 4
+
+    for kwargs in (
+        {"initial_backoff_ms": 0},
+        {"initial_backoff_ms": 100, "max_backoff_ms": 50},
+        {"backoff_factor": 0.5},
+        {"backoff_factor": float("nan")},
+    ):
+        try:
+            mb.SessionConfig(**kwargs)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"expected ValueError for {kwargs}")
+
+    try:
+        mb.ReconnectingClient.connect_fake(initial_backoff_ms=0)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("expected ValueError for invalid reconnect config")
+
+    async def run_async():
+        rc = mb.ReconnectingClient.connect_fake(
+            strategy_magic=77,
+            config=mb.SessionConfig(
+                initial_backoff_ms=20,
+                max_backoff_ms=100,
+                backoff_factor=2.0,
+            ),
+        )
+        try:
+            assert rc.strategy_magic == 77
+            await rc.wait_ready(timeout_ms=2000)
+            assert rc.state() == mb.LifecycleState.Ready
+            assert rc.lifecycle_state() == mb.LifecycleState.Ready
+            assert rc.session_state() == mb.LifecycleState.Ready
+            assert rc.is_ready() is True
+            assert rc.is_session_ready() is True
+            assert "ReconnectingClient(" in repr(rc)
+
+            stream = rc.session_state_stream()
+            assert "AsyncSessionStateStream" in repr(stream)
+            assert stream.current == mb.LifecycleState.Ready
+            assert stream.latest() == mb.LifecycleState.Ready
+            assert stream.try_recv() is None
+            await stream.wait_ready(timeout_ms=1000)
+            assert rc.state_stream().current == mb.LifecycleState.Ready
+
+            await rc.ping()
+            acct = await rc.account_info()
+            assert acct.balance == 10_000.0
+            term = await rc.terminal_info()
+            assert term.build == 4620
+            assert await rc.positions() == []
+            assert await rc.pending_orders() == []
+            assert await rc.deals(0, 2_000_000_000) == []
+
+            rates = await rc.copy_rates("EURUSD", "M1", 1_700_000_040, 1_700_000_280)
+            assert len(rates) == 5
+            assert rates[0].time == 1_700_000_040
+
+            tracked = await rc.submit_order(
+                "EURUSD", "buy", 0.1, sl=1.0800, client_order_id="rc-1"
+            )
+            assert tracked.state == mb.OrderState.Filled
+            assert tracked.magic == 77
+            assert tracked.order_ticket > 0
+            positions = await rc.positions()
+            assert len(positions) == 1
+            assert positions[0].magic == 77
+
+            report = await rc.reconcile()
+            assert len(report.positions) == 1
+            book = await rc.position_book()
+            assert "PositionBook(open=1" in repr(book)
+            assert len(book.open_positions) == 1
+            assert len(book.closed_positions) == 0
+            assert book.has_unknown is False
+            bp = book.open_positions[0]
+            ticket = bp.position_ticket
+            assert ticket == tracked.order_ticket
+            assert bp.magic == 77
+            assert bp.symbol == "EURUSD"
+            assert bp.direction == "buy"
+            assert abs(bp.volume - 0.1) < 1e-9
+            assert bp.state == "open"
+            assert abs(bp.stop_loss - 1.0800) < 1e-9
+            assert bp.deals == []
+            assert "BookPosition(ticket=" in repr(bp)
+            assert book.get(ticket) is not None
+            assert book.get(ticket).position_ticket == ticket
+            assert book.get(999_999) is None
+
+            mod = await rc.modify_order(ticket, 77, "set", 1.0750, "set", 1.0950)
+            assert mod.retcode == 10009
+            book = await rc.position_book()
+            assert abs(book.get(ticket).stop_loss - 1.0750) < 1e-9
+            assert abs(book.get(ticket).take_profit - 1.0950) < 1e-9
+            mod2 = await rc.order_modify(ticket, "set", 1.0760, "keep", 0.0)
+            assert mod2.retcode == 10009
+            book = await rc.position_book()
+            assert abs(book.get(ticket).stop_loss - 1.0760) < 1e-9
+            assert abs(book.get(ticket).take_profit - 1.0950) < 1e-9
+
+            close = await rc.close_position(ticket)
+            assert close.retcode == 10009
+            book = await rc.position_book()
+            assert book.get(ticket).state == "closing"
+
+            rc.register_tick_subscription("EURUSD")
+            rc.register_trade_subscription()
+            rc.register_book_subscription("EURUSD")
+            rc.register_bars_subscription("EURUSD", "M1")
+            rc.unregister_tick_subscription("EURUSD")
+            rc.unregister_trade_subscription()
+            rc.unregister_book_subscription("EURUSD")
+            rc.unregister_bars_subscription("EURUSD", "M1")
+
+            sub = rc.subscribe_conflated_ticks("EURUSD")
+            assert sub.symbol == "EURUSD"
+            assert "ConflatedTickSubscription(symbol=EURUSD)" in repr(sub)
+            assert sub.latest() is None
+            assert sub.try_recv() is None
+
+            def make_tick(seq: int, bid: float) -> mb.PyTick:
+                t = mb.PyTick()
+                t.symbol = "EURUSD"
+                t.time = seq
+                t.time_msc = seq * 1000
+                t.bid = bid
+                t.ask = bid + 0.0002
+                t.last = bid
+                t.volume = 10
+                return t
+
+            for seq in range(1, 51):
+                rc.dispatch_tick(make_tick(seq, 1.0800 + seq * 0.0001))
+            latest = sub.latest()
+            assert latest is not None
+            assert latest.time == 50
+            assert abs(latest.bid - (1.0800 + 50 * 0.0001)) < 1e-9
+            # The next receive returns only the freshest conflated tick, not a backlog.
+            tick = await sub.recv(timeout_ms=1000)
+            assert tick is not None and tick.time == 50
+            assert sub.try_recv() is None
+            assert await sub.recv(timeout_ms=10) is None
+
+            rc.dispatch_tick(make_tick(51, 1.0851))
+            async for tick in sub:
+                assert tick.time == 51
+                break
+        finally:
+            await rc.shutdown()
+        assert rc.state() == mb.LifecycleState.Stopped
+        await rc.shutdown()
+
+    asyncio.run(run_async())
+
+
+def test_reconnecting_client_recovers_after_pipe_disconnect():
+    async def run_async():
+        rc = testing.connect_fake_reconnecting(
+            strategy_magic=55,
+            disconnect_on_order_send=True,
+            execute_before_disconnect=True,
+            initial_backoff_ms=20,
+            max_backoff_ms=80,
+            backoff_factor=2.0,
+        )
+        try:
+            await rc.wait_ready(timeout_ms=2000)
+            stream = rc.state_stream()
+            assert stream.current == mb.LifecycleState.Ready
+
+            async def collect_until_reconnected():
+                seen = []
+                loop = asyncio.get_running_loop()
+                deadline = loop.time() + 5.0
+                while loop.time() < deadline:
+                    remaining = deadline - loop.time()
+                    state = await stream.recv(timeout_ms=max(1, int(remaining * 1000)))
+                    if state is None:
+                        break
+                    seen.append(state)
+                    if (
+                        mb.LifecycleState.Degraded in seen
+                        and seen[-1] == mb.LifecycleState.Ready
+                    ):
+                        return seen
+                raise AssertionError(f"did not observe reconnect, saw {seen}")
+
+            collector = asyncio.create_task(collect_until_reconnected())
+            await asyncio.sleep(0)
+            try:
+                await rc.submit_order(
+                    "EURUSD", "buy", 0.1, sl=1.0800, client_order_id="rc-dc"
+                )
+            except mb.ExecutionUnknown:
+                pass
+            else:
+                raise AssertionError("expected ExecutionUnknown on pipe disconnect")
+
+            seen = await asyncio.wait_for(collector, 6.0)
+            assert mb.LifecycleState.Degraded in seen
+            assert seen[-1] == mb.LifecycleState.Ready
+            assert rc.is_ready() is True
+            acct = await rc.account_info()
+            assert acct.balance == 10_000.0
+            # Reconnected fake server starts with fresh state.
+            assert await rc.positions() == []
+        finally:
+            await rc.shutdown()
+        assert rc.state() == mb.LifecycleState.Stopped
+
+    asyncio.run(run_async())
+
+
+def test_reconnecting_client_priority_queues_accept_concurrent_operations():
+    async def run_async():
+        rc = testing.connect_fake_reconnecting(strategy_magic=88)
+        try:
+            await rc.wait_ready(timeout_ms=2000)
+            results = await asyncio.gather(
+                rc.account_info(),
+                rc.terminal_info(),
+                rc.copy_rates("EURUSD", "M1", 1_700_000_040, 1_700_000_280),
+                rc.submit_order(
+                    "EURUSD", "buy", 0.1, sl=1.0800, client_order_id="prio-1"
+                ),
+                rc.submit_order(
+                    "GBPUSD", "buy", 0.2, sl=1.2500, client_order_id="prio-2"
+                ),
+                rc.reconcile(),
+            )
+            acct, term, rates, created1, created2, report = results
+            assert acct.balance == 10_000.0
+            assert term.build == 4620
+            assert len(rates) == 5
+            assert created1.state == mb.OrderState.Filled
+            assert created2.state == mb.OrderState.Filled
+            assert len(await rc.positions()) == 2
+            assert len(await rc.pending_orders()) == 0
+            assert report is not None
+
+            await rc.reconcile()
+            book = await rc.position_book()
+            assert "PositionBook(open=2" in repr(book)
+            assert {p.symbol for p in book.open_positions} == {"EURUSD", "GBPUSD"}
+            assert {p.magic for p in book.open_positions} == {88}
+        finally:
+            await rc.shutdown()
+        assert rc.state() == mb.LifecycleState.Stopped
+
+    asyncio.run(run_async())

@@ -16,6 +16,8 @@ mod constants;
 mod errors;
 mod numpy_out;
 mod order_manager;
+#[cfg(feature = "async")]
+mod session_gateway;
 mod streaming;
 use constants::{
     order_type_name, parse_copy_ticks_flags, parse_order_type, parse_timeframe, PyOrderTypeArg,
@@ -4638,16 +4640,67 @@ fn connect_fake_async(
     })
 }
 
+#[cfg(feature = "async")]
+#[pyfunction]
+#[pyo3(signature = (
+    *,
+    balance=10000.0,
+    equity=10000.0,
+    currency="USD",
+    reject_retcode=None,
+    disconnect_on_order_send=false,
+    execute_before_disconnect=false,
+    strategy_magic=mt5_bridge::EA_DEFAULT_MAGIC,
+    initial_backoff_ms=100,
+    max_backoff_ms=10000,
+    backoff_factor=2.0,
+    max_reconnect_attempts=None,
+    config=None,
+))]
+#[allow(clippy::too_many_arguments)]
+fn connect_fake_reconnecting(
+    balance: f64,
+    equity: f64,
+    currency: &str,
+    reject_retcode: Option<u32>,
+    disconnect_on_order_send: bool,
+    execute_before_disconnect: bool,
+    strategy_magic: u64,
+    initial_backoff_ms: u64,
+    max_backoff_ms: u64,
+    backoff_factor: f64,
+    max_reconnect_attempts: Option<u32>,
+    config: Option<session_gateway::PySessionConfig>,
+) -> PyResult<session_gateway::PyReconnectingClient> {
+    session_gateway::PyReconnectingClient::connect_fake_with_config(
+        balance,
+        equity,
+        currency,
+        reject_retcode,
+        disconnect_on_order_send,
+        execute_before_disconnect,
+        strategy_magic,
+        initial_backoff_ms,
+        max_backoff_ms,
+        backoff_factor,
+        max_reconnect_attempts,
+        config,
+    )
+}
+
 #[pymodule]
 fn _mt5_bridge_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
     constants::register(m)?;
     errors::register(m)?;
     order_manager::register(m)?;
     #[cfg(feature = "async")]
+    session_gateway::register(m)?;
+    #[cfg(feature = "async")]
     {
         let testing_mod = PyModule::new(m.py(), "testing")?;
         testing_mod.add_function(wrap_pyfunction!(connect_fake, &testing_mod)?)?;
         testing_mod.add_function(wrap_pyfunction!(connect_fake_async, &testing_mod)?)?;
+        testing_mod.add_function(wrap_pyfunction!(connect_fake_reconnecting, &testing_mod)?)?;
         m.add_submodule(&testing_mod)?;
     }
     m.add_class::<Client>()?;

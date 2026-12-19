@@ -1667,6 +1667,16 @@ pub struct PyPosition {
     pub symbol: String,
     #[pyo3(get, set)]
     pub comment: String,
+    #[pyo3(get, set)]
+    pub identifier: u64,
+    #[pyo3(get, set)]
+    pub reason: i32,
+    #[pyo3(get, set)]
+    pub time_msc: i64,
+    #[pyo3(get, set)]
+    pub time_update: i64,
+    #[pyo3(get, set)]
+    pub time_update_msc: i64,
 }
 
 #[pymethods]
@@ -1704,6 +1714,11 @@ impl From<Position> for PyPosition {
             swap: p.swap,
             symbol: p.symbol,
             comment: p.comment,
+            identifier: p.identifier,
+            reason: p.reason,
+            time_msc: p.time_msc,
+            time_update: p.time_update,
+            time_update_msc: p.time_update_msc,
         }
     }
 }

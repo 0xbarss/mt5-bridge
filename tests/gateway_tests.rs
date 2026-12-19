@@ -82,6 +82,11 @@ impl TradingBackend for TestBroker {
             swap: 0.0,
             symbol: req.symbol.clone(),
             comment: req.comment.clone(),
+            identifier: 0,
+            reason: 0,
+            time_msc: 0,
+            time_update: 0,
+            time_update_msc: 0,
         };
         g.positions.push(pos);
         Ok(TradeResult {

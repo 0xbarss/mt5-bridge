@@ -652,6 +652,46 @@ fn ea_terminal_info_layout_matches_rust_wire_order() {
 }
 
 #[test]
+fn ea_positions_response_layout_matches_rust_wire_order() {
+    let ea = ea_source();
+    let body = &ea[ea
+        .find("void HandlePositionsGet(")
+        .expect("HandlePositionsGet")..];
+    let body = &body[..body.find("\n}\n").unwrap()];
+    let packs = [
+        "PackU64(data, ticket)",
+        "PackI64(data, pos_time)",
+        "PackI32(data, pos_type)",
+        "PackU64(data, pos_magic)",
+        "PackF64(data, volume)",
+        "PackF64(data, price_open)",
+        "PackF64(data, sl)",
+        "PackF64(data, tp)",
+        "PackF64(data, price_curr)",
+        "PackF64(data, profit)",
+        "PackF64(data, swap)",
+        "PackFixedString32(data, sym)",
+        "PackFixedString32(data, comment)",
+        "PackU64(data, pos_id)",
+        "PackI32(data, pos_reason)",
+        "PackI64(data, pos_time_msc)",
+        "PackI64(data, pos_time_upd)",
+        "PackI64(data, pos_time_upd_msc)",
+    ];
+    let positions: Vec<usize> = packs
+        .iter()
+        .map(|k| {
+            body.find(k)
+                .unwrap_or_else(|| panic!("EA HandlePositionsGet missing {k}"))
+        })
+        .collect();
+    assert!(
+        positions.windows(2).all(|w| w[0] < w[1]),
+        "EA packs Mt5Position fields in the wrong order: {positions:?}"
+    );
+}
+
+#[test]
 fn ea_deals_request_layout_matches_rust_wire_order() {
     // Request order is from, to, magic, symbol, ticket, position, offset, max_items.
     let ea = ea_source();

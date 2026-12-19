@@ -146,7 +146,7 @@ pub struct Mt5TradeResult {
     pub price: f64,
 }
 
-/// Wire format for open position (148 bytes).
+/// Wire format for open position (184 bytes).
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[repr(C, packed)]
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -164,6 +164,11 @@ pub struct Mt5Position {
     pub swap: f64,
     pub symbol: [u8; 32],
     pub comment: [u8; 32],
+    pub identifier: u64,
+    pub reason: i32,
+    pub time_msc: i64,
+    pub time_update: i64,
+    pub time_update_msc: i64,
 }
 
 impl Default for Mt5Position {
@@ -182,6 +187,11 @@ impl Default for Mt5Position {
             swap: 0.0,
             symbol: [0u8; 32],
             comment: [0u8; 32],
+            identifier: 0,
+            reason: 0,
+            time_msc: 0,
+            time_update: 0,
+            time_update_msc: 0,
         }
     }
 }
@@ -556,7 +566,7 @@ const_assert_eq!(std::mem::size_of::<Mt5SymInfo>(), 569);
 const_assert_eq!(std::mem::size_of::<Mt5Rate>(), 60);
 const_assert_eq!(std::mem::size_of::<Mt5Tick>(), 44);
 const_assert_eq!(std::mem::size_of::<Mt5TradeResult>(), 44);
-const_assert_eq!(std::mem::size_of::<Mt5Position>(), 148);
+const_assert_eq!(std::mem::size_of::<Mt5Position>(), 184);
 const_assert_eq!(std::mem::size_of::<Mt5Order>(), 244);
 const_assert_eq!(std::mem::size_of::<Mt5Deal>(), 204);
 const_assert_eq!(std::mem::size_of::<PacketHdr>(), 16);
@@ -575,7 +585,7 @@ assert_eq_size!(Mt5SymInfo, [u8; 569]);
 assert_eq_size!(Mt5Rate, [u8; 60]);
 assert_eq_size!(Mt5Tick, [u8; 44]);
 assert_eq_size!(Mt5TradeResult, [u8; 44]);
-assert_eq_size!(Mt5Position, [u8; 148]);
+assert_eq_size!(Mt5Position, [u8; 184]);
 assert_eq_size!(Mt5Order, [u8; 244]);
 assert_eq_size!(Mt5Deal, [u8; 204]);
 assert_eq_size!(PacketHdr, [u8; 16]);

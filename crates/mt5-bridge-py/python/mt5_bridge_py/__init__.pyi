@@ -554,6 +554,11 @@ class PyPosition:
     swap: float
     symbol: str
     comment: str
+    identifier: int
+    reason: int
+    time_msc: int
+    time_update: int
+    time_update_msc: int
     def __init__(self) -> None: ...
 
 class PyWorkingOrder:

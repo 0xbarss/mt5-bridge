@@ -377,6 +377,11 @@ fn test_broker_snapshot_reconciliation_complex() {
             profit: 40.0,
             symbol: "EURUSD".to_string(),
             comment: "".to_string(),
+            identifier: 0,
+            reason: 0,
+            time_msc: 0,
+            time_update: 0,
+            time_update_msc: 0,
         },
         Position {
             ticket: 9003,
@@ -392,6 +397,11 @@ fn test_broker_snapshot_reconciliation_complex() {
             profit: 20.0,
             symbol: "USDJPY".to_string(),
             comment: "external new".to_string(),
+            identifier: 0,
+            reason: 0,
+            time_msc: 0,
+            time_update: 0,
+            time_update_msc: 0,
         },
     ];
 
@@ -466,6 +476,11 @@ fn test_unknown_state_and_recovery() {
         profit: 10.0,
         symbol: "EURUSD".to_string(),
         comment: "".to_string(),
+        identifier: 0,
+        reason: 0,
+        time_msc: 0,
+        time_update: 0,
+        time_update_msc: 0,
     }];
 
     let trans = book.apply_snapshot(&broker_positions);

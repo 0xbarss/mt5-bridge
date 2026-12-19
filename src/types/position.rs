@@ -18,6 +18,11 @@ pub struct Position {
     pub swap: f64,
     pub symbol: String,
     pub comment: String,
+    pub identifier: u64,
+    pub reason: i32,
+    pub time_msc: i64,
+    pub time_update: i64,
+    pub time_update_msc: i64,
 }
 
 impl Position {
@@ -60,6 +65,11 @@ impl Position {
             swap: raw.swap,
             symbol: sym,
             comment: cmt,
+            identifier: raw.identifier,
+            reason: raw.reason,
+            time_msc: raw.time_msc,
+            time_update: raw.time_update,
+            time_update_msc: raw.time_update_msc,
         }
     }
 

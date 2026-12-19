@@ -446,6 +446,11 @@ pub struct Position {
     pub swap: f64,
     pub symbol: String,
     pub comment: String,
+    pub identifier: u64,
+    pub reason: i32,
+    pub time_msc: i64,
+    pub time_update: i64,
+    pub time_update_msc: i64,
 }
 ```
 

@@ -683,6 +683,11 @@ fn netting_account_fill_is_attributed_by_deals_not_the_merged_position_volume() 
         swap: 0.0,
         symbol: "EURUSD".to_string(),
         comment: "pre-existing".to_string(),
+        identifier: 0,
+        reason: 0,
+        time_msc: 0,
+        time_update: 0,
+        time_update_msc: 0,
     });
     broker.push_fault(Fault::ExecuteThenLoseResponse);
     let mut mgr = manager();
@@ -732,6 +737,11 @@ fn netting_without_deal_history_cannot_attribute_the_fill_and_stays_unknown() {
         swap: 0.0,
         symbol: "EURUSD".to_string(),
         comment: "pre-existing".to_string(),
+        identifier: 0,
+        reason: 0,
+        time_msc: 0,
+        time_update: 0,
+        time_update_msc: 0,
     });
     broker.push_fault(Fault::ExecuteThenLoseResponse);
     let mut mgr = manager();
@@ -772,6 +782,11 @@ fn hedging_selects_the_correct_ticket_among_same_symbol_positions() {
         swap: 0.0,
         symbol: "EURUSD".to_string(),
         comment: "manual".to_string(),
+        identifier: 0,
+        reason: 0,
+        time_msc: 0,
+        time_update: 0,
+        time_update_msc: 0,
     });
 
     // Use history-less mode so position matching (not deals) is what's exercised.
@@ -806,6 +821,11 @@ fn positions_of_other_strategies_are_never_touched_or_claimed() {
         swap: 0.0,
         symbol: "EURUSD".to_string(),
         comment: "other strategy".to_string(),
+        identifier: 0,
+        reason: 0,
+        time_msc: 0,
+        time_update: 0,
+        time_update_msc: 0,
     });
     let mut mgr = manager();
     let report = mgr.reconcile(&broker).unwrap();
@@ -848,6 +868,11 @@ fn matching_position() -> Position {
         swap: 0.0,
         symbol: "EURUSD".to_string(),
         comment: format!("cid:{}", wire_id("attr-1")),
+        identifier: 0,
+        reason: 0,
+        time_msc: 0,
+        time_update: 0,
+        time_update_msc: 0,
     }
 }
 

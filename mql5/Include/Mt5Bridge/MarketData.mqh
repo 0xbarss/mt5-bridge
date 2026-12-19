@@ -546,6 +546,16 @@ void HandlePositionsGet(long h, const uchar &payload[], uint len) {
         double profit     = PositionGetDouble(POSITION_PROFIT);
         double swap       = PositionGetDouble(POSITION_SWAP);
         string comment    = PositionGetString(POSITION_COMMENT);
+        ulong pos_id      = (ulong)PositionGetInteger(POSITION_IDENTIFIER);
+        int pos_reason    = (int)PositionGetInteger(POSITION_REASON);
+        long pos_time_msc   = PositionGetInteger(POSITION_TIME_MSC);
+        long pos_time_upd   = PositionGetInteger(POSITION_TIME_UPDATE);
+        long pos_time_upd_msc = PositionGetInteger(POSITION_TIME_UPDATE_MSC);
+        if (InpConvertToUTC) {
+            pos_time_msc   -= GetServerUtcOffset((datetime)(pos_time_msc / 1000)) * 1000;
+            pos_time_upd   -= GetServerUtcOffset((datetime)pos_time_upd);
+            pos_time_upd_msc -= GetServerUtcOffset((datetime)(pos_time_upd_msc / 1000)) * 1000;
+        }
 
         PackU64(data, ticket);
         PackI64(data, pos_time);
@@ -560,6 +570,11 @@ void HandlePositionsGet(long h, const uchar &payload[], uint len) {
         PackF64(data, swap);
         PackFixedString32(data, sym);
         PackFixedString32(data, comment);
+        PackU64(data, pos_id);
+        PackI32(data, pos_reason);
+        PackI64(data, pos_time_msc);
+        PackI64(data, pos_time_upd);
+        PackI64(data, pos_time_upd_msc);
 
         count++;
     }

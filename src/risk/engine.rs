@@ -364,6 +364,11 @@ mod tests {
                 swap: 0.0,
                 symbol: "EURUSD".into(),
                 comment: String::new(),
+                identifier: 0,
+                reason: 0,
+                time_msc: 0,
+                time_update: 0,
+                time_update_msc: 0,
             })
             .collect();
         let dec = engine
@@ -396,6 +401,11 @@ mod tests {
             swap: 0.0,
             symbol: "EURUSD".into(),
             comment: String::new(),
+            identifier: 0,
+            reason: 0,
+            time_msc: 0,
+            time_update: 0,
+            time_update_msc: 0,
         }];
         // 8.0 + 1.0 = 9.0 <= 10.0 allowed
         let dec = engine

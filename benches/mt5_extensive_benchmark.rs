@@ -148,6 +148,11 @@ fn main() {
             profit: 5.0,
             symbol: "EURUSD".to_string(),
             comment: "".to_string(),
+            identifier: 0,
+            reason: 0,
+            time_msc: 0,
+            time_update: 0,
+            time_update_msc: 0,
         });
     }
     bench("position_book (1,000 pos snapshot)", 100, || {

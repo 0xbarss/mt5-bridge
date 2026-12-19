@@ -184,9 +184,14 @@ fn main() {
         swap: 0.0,
         symbol: raw_deal.symbol,
         comment: raw_deal.comment,
+        identifier: 0,
+        reason: 0,
+        time_msc: 0,
+        time_update: 0,
+        time_update_msc: 0,
     };
     bench(
-        "position_from_raw (148-byte wire decoding)",
+        "position_from_raw (184-byte wire decoding)",
         500_000,
         || {
             black_box(Position::from_raw(black_box(raw_pos)));

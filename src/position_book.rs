@@ -794,6 +794,11 @@ mod tests {
             profit: 5.0,
             symbol: "EURUSD".to_string(),
             comment: "sync".to_string(),
+            identifier: 0,
+            reason: 0,
+            time_msc: 0,
+            time_update: 0,
+            time_update_msc: 0,
         }];
 
         let transitions = book.apply_snapshot(&broker_positions);

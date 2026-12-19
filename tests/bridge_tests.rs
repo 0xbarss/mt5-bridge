@@ -661,6 +661,11 @@ fn test_position_wire_decoding_and_helpers() {
         swap: -2.30,
         symbol,
         comment,
+        identifier: 5555,
+        reason: 3,
+        time_msc: 1700000000123,
+        time_update: 1700000100,
+        time_update_msc: 1700000100456,
     };
 
     let pos = Position::from_raw(raw);
@@ -680,6 +685,11 @@ fn test_position_wire_decoding_and_helpers() {
     assert_eq!(pos.swap, -2.30);
     assert_eq!(pos.symbol, "EURUSD");
     assert_eq!(pos.comment, "cid:ord-1234");
+    assert_eq!(pos.identifier, 5555);
+    assert_eq!(pos.reason, 3);
+    assert_eq!(pos.time_msc, 1700000000123);
+    assert_eq!(pos.time_update, 1700000100);
+    assert_eq!(pos.time_update_msc, 1700000100456);
 
     // Test Sell position
     raw.position_type = 1;
@@ -1043,7 +1053,7 @@ fn test_all_wire_abi_layouts_and_sizes() {
     assert_eq!(std::mem::size_of::<Mt5Rate>(), 60);
     assert_eq!(std::mem::size_of::<Mt5Tick>(), 44);
     assert_eq!(std::mem::size_of::<Mt5TradeResult>(), 44);
-    assert_eq!(std::mem::size_of::<Mt5Position>(), 148);
+    assert_eq!(std::mem::size_of::<Mt5Position>(), 184);
     assert_eq!(std::mem::size_of::<Mt5Order>(), 244);
     assert_eq!(std::mem::size_of::<Mt5Deal>(), 204);
     assert_eq!(std::mem::size_of::<PacketHdr>(), 16);

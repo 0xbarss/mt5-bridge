@@ -405,6 +405,10 @@ impl FakeEaServer {
                                 p.extend_from_slice(&(s.len() as u32).to_le_bytes());
                                 p.extend_from_slice(s.as_bytes());
                             }
+                            p.extend_from_slice(&(b"new_york_dst".len() as u32).to_le_bytes());
+                            p.extend_from_slice(b"new_york_dst");
+                            p.extend_from_slice(&(3 * 3600i32).to_le_bytes()); // server_utc_offset_seconds
+                            p.extend_from_slice(&[1]); // convert_to_utc
                             let _ = write_frame(
                                 &mut server_stream,
                                 PacketKind::Response,

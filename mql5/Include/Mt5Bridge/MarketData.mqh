@@ -1137,6 +1137,9 @@ void HandleTerminalInfo(long h) {
     PackStr(data, TerminalInfoString(TERMINAL_PATH));
     PackStr(data, TerminalInfoString(TERMINAL_DATA_PATH));
     PackStr(data, TerminalInfoString(TERMINAL_COMMONDATA_PATH));
+    PackStr(data, ServerTimeConventionName());
+    PackI32(data, (int)GetServerUtcOffset(TimeTradeServer()));
+    PackU8(data, (uchar)(InpConvertToUTC ? 1 : 0));
     SendOkData(h, data, (uint)ArraySize(data));
 }
 

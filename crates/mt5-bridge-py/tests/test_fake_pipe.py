@@ -62,6 +62,9 @@ def test_fake_pipe_account_market_and_ping():
     assert term.path == r"C:\Program Files\MetaTrader 5"
     assert term.data_path == r"C:\Users\Trader\AppData\Roaming\MetaQuotes\Terminal\FAKE"
     assert term.commondata_path == r"C:\Users\Trader\AppData\Roaming\MetaQuotes\Terminal\Common"
+    assert term.server_time_convention == "new_york_dst"
+    assert term.server_utc_offset_seconds == 10800
+    assert term.convert_to_utc is True
     assert "TerminalInfo(build=4620" in repr(term)
 
     term_kw = mb.PyTerminalInfo(build=4700, connected=True, trade_allowed=True, name="Custom")
@@ -1418,6 +1421,9 @@ def test_session_config_validation_and_reconnecting_client_operations():
             assert acct.balance == 10_000.0
             term = await rc.terminal_info()
             assert term.build == 4620
+            assert term.server_time_convention == "new_york_dst"
+            assert term.server_utc_offset_seconds == 10800
+            assert term.convert_to_utc is True
             assert await rc.positions() == []
             assert await rc.pending_orders() == []
             assert await rc.deals(0, 2_000_000_000) == []

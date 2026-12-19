@@ -740,6 +740,10 @@ fn test_terminal_info_from_wire_payload_roundtrip_and_trailing_bytes() {
         payload.extend_from_slice(&(s.len() as u32).to_le_bytes());
         payload.extend_from_slice(s.as_bytes());
     }
+    payload.extend_from_slice(&(b"new_york_dst".len() as u32).to_le_bytes());
+    payload.extend_from_slice(b"new_york_dst");
+    payload.extend_from_slice(&(3 * 3600i32).to_le_bytes()); // server_utc_offset_seconds
+    payload.extend_from_slice(&[1]); // convert_to_utc
 
     let info = TerminalInfo::from_wire_payload(&payload).expect("valid terminal_info payload");
     assert!(info.community_account);
@@ -764,6 +768,9 @@ fn test_terminal_info_from_wire_payload_roundtrip_and_trailing_bytes() {
     assert_eq!(info.path, "C:\\MT5");
     assert_eq!(info.data_path, "C:\\MT5\\Data");
     assert_eq!(info.commondata_path, "C:\\MT5\\Common");
+    assert_eq!(info.server_time_convention, "new_york_dst");
+    assert_eq!(info.server_utc_offset_seconds, 3 * 3600);
+    assert!(info.convert_to_utc);
 
     let mut with_trailing = payload.clone();
     with_trailing.push(0x99);

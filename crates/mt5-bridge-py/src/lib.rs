@@ -356,6 +356,12 @@ pub struct PyTerminalInfo {
     pub data_path: String,
     #[pyo3(get, set)]
     pub commondata_path: String,
+    #[pyo3(get, set)]
+    pub server_time_convention: String,
+    #[pyo3(get, set)]
+    pub server_utc_offset_seconds: i32,
+    #[pyo3(get, set)]
+    pub convert_to_utc: bool,
 }
 
 #[pymethods]
@@ -385,6 +391,9 @@ impl PyTerminalInfo {
         path="",
         data_path="",
         commondata_path="",
+        server_time_convention="",
+        server_utc_offset_seconds=0,
+        convert_to_utc=false,
     ))]
     #[allow(clippy::too_many_arguments)]
     fn new(
@@ -410,6 +419,9 @@ impl PyTerminalInfo {
         path: &str,
         data_path: &str,
         commondata_path: &str,
+        server_time_convention: &str,
+        server_utc_offset_seconds: i32,
+        convert_to_utc: bool,
     ) -> Self {
         Self {
             community_account,
@@ -434,6 +446,9 @@ impl PyTerminalInfo {
             path: path.to_string(),
             data_path: data_path.to_string(),
             commondata_path: commondata_path.to_string(),
+            server_time_convention: server_time_convention.to_string(),
+            server_utc_offset_seconds,
+            convert_to_utc,
         }
     }
 
@@ -470,6 +485,9 @@ impl From<TerminalInfo> for PyTerminalInfo {
             path: t.path,
             data_path: t.data_path,
             commondata_path: t.commondata_path,
+            server_time_convention: t.server_time_convention,
+            server_utc_offset_seconds: t.server_utc_offset_seconds,
+            convert_to_utc: t.convert_to_utc,
         }
     }
 }

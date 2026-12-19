@@ -49,6 +49,12 @@ pub struct TerminalInfo {
     pub data_path: String,
     /// Shared terminal common data directory path.
     pub commondata_path: String,
+    /// Active server-time convention ("fixed", "new_york_dst", "europe_dst").
+    pub server_time_convention: String,
+    /// Active server-to-UTC offset in seconds (0 when UTC conversion is disabled).
+    pub server_utc_offset_seconds: i32,
+    /// Whether history timestamps are converted to UTC (`InpConvertToUTC` on the EA).
+    pub convert_to_utc: bool,
 }
 
 impl TerminalInfo {
@@ -78,6 +84,9 @@ impl TerminalInfo {
             path: reader.read_str()?,
             data_path: reader.read_str()?,
             commondata_path: reader.read_str()?,
+            server_time_convention: reader.read_str()?,
+            server_utc_offset_seconds: reader.read_i32()?,
+            convert_to_utc: reader.read_u8()? != 0,
         };
         if reader.remaining() != 0 {
             return Err(Mt5Error::Other(format!(

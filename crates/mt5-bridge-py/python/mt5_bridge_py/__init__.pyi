@@ -153,6 +153,9 @@ class PyTerminalInfo:
     path: str
     data_path: str
     commondata_path: str
+    server_time_convention: str
+    server_utc_offset_seconds: int
+    convert_to_utc: bool
     def __init__(
         self,
         *,
@@ -178,6 +181,9 @@ class PyTerminalInfo:
         path: str = "",
         data_path: str = "",
         commondata_path: str = "",
+        server_time_convention: str = "",
+        server_utc_offset_seconds: int = 0,
+        convert_to_utc: bool = False,
     ) -> None: ...
     def __repr__(self) -> str: ...
 

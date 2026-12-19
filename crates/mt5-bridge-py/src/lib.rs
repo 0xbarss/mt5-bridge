@@ -19,6 +19,8 @@ mod order_manager;
 #[cfg(feature = "async")]
 mod session_gateway;
 mod streaming;
+#[cfg(feature = "wal")]
+mod wal;
 use constants::{
     order_type_name, parse_copy_ticks_flags, parse_order_type, parse_timeframe, PyOrderTypeArg,
     PyTimeframeArg,
@@ -4832,6 +4834,8 @@ fn _mt5_bridge_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
     constants::register(m)?;
     errors::register(m)?;
     order_manager::register(m)?;
+    #[cfg(feature = "wal")]
+    wal::register(m)?;
     #[cfg(feature = "async")]
     session_gateway::register(m)?;
     #[cfg(feature = "async")]

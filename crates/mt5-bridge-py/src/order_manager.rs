@@ -11,7 +11,7 @@ use mt5_bridge::reconciliation::{
 use mt5_bridge::types::{
     comment_matches_client_order_id as rust_comment_matches_client_order_id,
     parse_wire_id as rust_parse_wire_id, wire_id as rust_wire_id, OrderRequest, OrderState,
-    TrackedOrder,
+    OrderType, TrackedOrder,
 };
 
 use crate::constants::{order_type_name, parse_order_type, PyOrderTypeArg};
@@ -277,6 +277,63 @@ impl From<TrackedOrder> for PyTrackedOrder {
             error_message: o.error_message,
             absent_observations: o.absent_observations,
             first_absent_at: o.first_absent_at,
+        }
+    }
+}
+
+/// Rebuild a Rust [`TrackedOrder`] from a `PyTrackedOrder` for WAL persistence.
+///
+/// Fields that have no Python counterpart (`mismatches`, `rejection`, `fills`)
+/// are defaulted to empty; they are not exposed through the Python bindings.
+impl From<PyTrackedOrder> for TrackedOrder {
+    fn from(p: PyTrackedOrder) -> Self {
+        let order_type = match p.order_type.to_ascii_lowercase().as_str() {
+            "buy" => OrderType::Buy,
+            "sell" => OrderType::Sell,
+            "buy_limit" => OrderType::BuyLimit,
+            "sell_limit" => OrderType::SellLimit,
+            "buy_stop" => OrderType::BuyStop,
+            "sell_stop" => OrderType::SellStop,
+            _other => OrderType::Buy, // defensive default; callers should use valid names
+        };
+        let state = match p.state {
+            PyOrderState::Created => OrderState::Created,
+            PyOrderState::Submitting => OrderState::Submitting,
+            PyOrderState::Accepted => OrderState::Accepted,
+            PyOrderState::PartiallyFilled => OrderState::PartiallyFilled,
+            PyOrderState::Filled => OrderState::Filled,
+            PyOrderState::Cancelled => OrderState::Cancelled,
+            PyOrderState::Rejected => OrderState::Rejected,
+            PyOrderState::Unknown => OrderState::Unknown,
+            PyOrderState::Reconciled => OrderState::Reconciled,
+            PyOrderState::Mismatched => OrderState::Mismatched,
+        };
+        Self {
+            client_order_id: p.client_order_id,
+            wire_id: p.wire_id,
+            symbol: p.symbol,
+            order_type,
+            requested_volume: p.requested_volume,
+            requested_price: p.requested_price,
+            requested_stop_loss: p.requested_stop_loss,
+            requested_take_profit: p.requested_take_profit,
+            filled_volume: p.filled_volume,
+            remaining_volume: p.remaining_volume,
+            average_price: p.average_price,
+            order_ticket: p.order_ticket,
+            deal_ticket: p.deal_ticket,
+            deal_tickets: p.deal_tickets,
+            position_ticket: p.position_ticket,
+            state,
+            magic: p.magic,
+            created_at: p.created_at,
+            updated_at: p.updated_at,
+            error_message: p.error_message,
+            absent_observations: p.absent_observations,
+            first_absent_at: p.first_absent_at,
+            mismatches: Vec::new(),
+            rejection: None,
+            fills: Default::default(),
         }
     }
 }

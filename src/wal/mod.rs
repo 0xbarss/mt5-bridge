@@ -14,4 +14,4 @@ pub mod store;
 pub use format::{crc32, WalConfig, CRC_POLY_IEEE, CRC_POLY_V2};
 #[cfg(feature = "json-journal")]
 pub use migration::{migrate_json_to_wal, wal_to_json};
-pub use store::WalOrderStore;
+pub use store::{WalOrderStore, WalVerifyReport};

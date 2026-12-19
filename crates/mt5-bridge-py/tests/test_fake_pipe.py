@@ -1682,6 +1682,106 @@ def test_reconnecting_client_recovers_after_pipe_disconnect():
     asyncio.run(run_async())
 
 
+def test_wal_store_roundtrip_and_verify():
+    import tempfile
+    import os
+
+    with tempfile.NamedTemporaryFile(suffix=".wal", delete=False) as f:
+        wal_path = f.name
+    try:
+        config = mb.WalConfig()
+        assert config.max_wal_entries == 2000
+        assert config.max_wal_bytes == 5 * 1024 * 1024
+        assert config.sync_intent is True
+        assert config.migrate_legacy_json is True
+
+        # Builder-style mutation via setters
+        config.max_wal_entries = 100
+        config.sync_intent = False
+        assert config.max_wal_entries == 100
+        assert config.sync_intent is False
+
+        store = mb.WalOrderStore(wal_path, config)
+
+        # Empty store verifies cleanly and loads nothing
+        report = store.verify()
+        assert report.valid is True
+        assert report.discarded_bytes == 0
+        assert store.load() == []
+
+        # Create an order via OrderManager, then journal it to WAL
+        client = testing.connect_fake(balance=10_000.0, equity=10_000.0, currency="USD")
+        om = mb.OrderManager(77)
+        created = om.submit_order(
+            client, "EURUSD", "buy", 0.5, 1.0850, sl=1.0800, tp=1.0900,
+            client_order_id="wal-cid-1",
+        )
+        assert created.client_order_id == "wal-cid-1"
+        assert created.state == mb.OrderState.Filled
+
+        store.record_intent(created)
+        store.flush()
+
+        loaded = store.load()
+        assert len(loaded) == 1
+        assert loaded[0].client_order_id == "wal-cid-1"
+        assert loaded[0].symbol == "EURUSD"
+        assert loaded[0].state == mb.OrderState.Filled
+        assert loaded[0].magic == 77
+
+        report = store.verify()
+        assert report.valid is True
+        assert report.entries_count == 1
+
+        # Save/load snapshot with two orders
+        created2 = om.submit_order(
+            client, "GBPUSD", "sell", 0.2, 1.2500, sl=1.2450, tp=1.2550,
+            client_order_id="wal-cid-2",
+        )
+        store.save([created, created2])
+
+        loaded = store.load()
+        assert len(loaded) == 2
+        cids = {o.client_order_id for o in loaded}
+        assert cids == {"wal-cid-1", "wal-cid-2"}
+
+        # Prune wal-cid-1, keep wal-cid-2
+        store.prune(["wal-cid-2"])
+        loaded = store.load()
+        assert len(loaded) == 1
+        assert loaded[0].client_order_id == "wal-cid-2"
+
+        client.shutdown()
+    finally:
+        os.unlink(wal_path)
+        snap_path = wal_path.replace(".wal", ".snap")
+        if os.path.exists(snap_path):
+            os.unlink(snap_path)
+
+
+def test_wal_verify_report_fields():
+    import tempfile
+    import os
+
+    with tempfile.NamedTemporaryFile(suffix=".wal", delete=False) as f:
+        wal_path = f.name
+    try:
+        store = mb.WalOrderStore(wal_path)
+        report = store.verify()
+        assert isinstance(report.valid, bool)
+        assert isinstance(report.valid_end, int)
+        assert isinstance(report.file_len, int)
+        assert isinstance(report.discarded_bytes, int)
+        assert isinstance(report.entries_count, int)
+        assert report.valid is True
+        assert report.valid_end == report.file_len
+    finally:
+        os.unlink(wal_path)
+        snap_path = wal_path.replace(".wal", ".snap")
+        if os.path.exists(snap_path):
+            os.unlink(snap_path)
+
+
 def test_reconnecting_client_priority_queues_accept_concurrent_operations():
     async def run_async():
         rc = testing.connect_fake_reconnecting(strategy_magic=88)

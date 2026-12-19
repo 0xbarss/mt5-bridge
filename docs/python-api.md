@@ -72,6 +72,9 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 | `BookLevel` | `BookLevel(price=0.0, volume=0.0)` | `price`, `volume` |
 | `BookSnapshot` | `BookSnapshot(symbol="", time_msc=0, bids=None, asks=None)` | `symbol`, `time_msc`, `bids` (`list[BookLevel]`), `asks` (`list[BookLevel]`); `imbalance(levels)`, `weighted_mid()` |
 | `BookStream` | `BookStream(symbol, throttle_ms=100)` | `on_event(event)`, `snapshot(time_msc)`, `maybe_emit(time_msc)`, `reset()`, `bid_levels`, `ask_levels` |
+| `WalConfig` | `WalConfig()` | `max_wal_entries`, `max_wal_bytes`, `sync_intent`, `migrate_legacy_json`; builders `with_max_entries`, `with_max_bytes`, `with_sync_intent`, `with_migrate_legacy_json` |
+| `WalOrderStore` | `WalOrderStore(path, config=None)` | Durable write-ahead-log order store; `save`, `load`, `record_intent`, `record_update`, `prune`, `flush`, `verify`, `path` |
+| `WalVerifyReport` | Returned by `WalOrderStore.verify()` | `valid`, `valid_end`, `file_len`, `discarded_bytes`, `entries_count` |
 
 ### Data Class Methods
 

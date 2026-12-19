@@ -245,7 +245,7 @@ void HandleOrderSend(long h, const uchar &payload[], uint len) {
 
     // Emergency kill switch check
     if (InpEnableKillSwitch) {
-        Print("MT5Bridge: order rejected — emergency kill switch is active");
+        Print("MT5Bridge: order rejected — sym=", sym, " emergency kill switch is active");
         SendError(h);
         return;
     }
@@ -273,7 +273,7 @@ void HandleOrderSend(long h, const uchar &payload[], uint len) {
     }
 
     if (!MathIsValidNumber(volume) || volume <= 0.0) {
-        Print("MT5Bridge: invalid order volume: ", volume);
+        Print("MT5Bridge: invalid order volume: ", volume, " for sym=", sym);
         SendError(h);
         return;
     }
@@ -309,7 +309,7 @@ void HandleOrderSend(long h, const uchar &payload[], uint len) {
     if (!MathIsValidNumber(price) || price < 0.0 ||
         !MathIsValidNumber(sl) || sl < 0.0 ||
         !MathIsValidNumber(tp) || tp < 0.0) {
-        Print("MT5Bridge: non-finite or negative price/SL/TP parameters");
+        Print("MT5Bridge: non-finite or negative price/SL/TP parameters for sym=", sym);
         SendError(h);
         return;
     }
@@ -319,7 +319,7 @@ void HandleOrderSend(long h, const uchar &payload[], uint len) {
     // Rust side refuses such orders too; the EA enforces it as well so a
     // malformed request from any other client cannot slip through.
     if (sl <= 0.0) {
-        Print("MT5Bridge: refusing an order without a stop loss (sl=", DoubleToString(sl, 8), ")");
+        Print("MT5Bridge: refusing an order without a stop loss — sym=", sym, " (sl=", DoubleToString(sl, 8), ")");
         SendError(h);
         return;
     }
@@ -356,7 +356,7 @@ void HandleOrderSend(long h, const uchar &payload[], uint len) {
             order_type = ORDER_TYPE_SELL_STOP;
             break;
         default:
-            Print("MT5Bridge: unsupported order type: ", otype);
+            Print("MT5Bridge: unsupported order type: ", otype, " for sym=", sym);
             SendError(h);
             return;
     }
@@ -379,7 +379,7 @@ void HandleOrderSend(long h, const uchar &payload[], uint len) {
     if (req_price > 0.0 && MathAbs(snapped_p - req_price) > 1e-9) {
         Print("MT5Bridge: order price ", DoubleToString(req_price, sym_digits),
               " snapped to ", DoubleToString(snapped_p, sym_digits),
-              " (tick size ", DoubleToString(tick_size, sym_digits), ")");
+              " (tick size ", DoubleToString(tick_size, sym_digits), ") for sym=", sym);
         req_price = snapped_p;
     }
     const bool buy_side = IsBuySideOrder(order_type);
@@ -387,14 +387,14 @@ void HandleOrderSend(long h, const uchar &payload[], uint len) {
     if (sl > 0.0 && MathAbs(snapped_sl - sl) > 1e-9) {
         Print("MT5Bridge: SL ", DoubleToString(sl, sym_digits),
               " snapped to ", DoubleToString(snapped_sl, sym_digits),
-              " (tick size ", DoubleToString(tick_size, sym_digits), ")");
+              " (tick size ", DoubleToString(tick_size, sym_digits), ") for sym=", sym);
         sl = snapped_sl;
     }
     double snapped_tp = SnapToTick(tp, tick_size, sym_digits, buy_side ? SNAP_UP : SNAP_DOWN);
     if (tp > 0.0 && MathAbs(snapped_tp - tp) > 1e-9) {
         Print("MT5Bridge: TP ", DoubleToString(tp, sym_digits),
               " snapped to ", DoubleToString(snapped_tp, sym_digits),
-              " (tick size ", DoubleToString(tick_size, sym_digits), ")");
+              " (tick size ", DoubleToString(tick_size, sym_digits), ") for sym=", sym);
         tp = snapped_tp;
     }
 
@@ -404,7 +404,8 @@ void HandleOrderSend(long h, const uchar &payload[], uint len) {
             double p_steps = req_price / tick_size;
             if (MathAbs(p_steps - MathRound(p_steps)) > 1e-4) {
                 Print("MT5Bridge: order price ", DoubleToString(req_price, 5),
-                      " not aligned to tick size ", DoubleToString(tick_size, 5));
+                      " not aligned to tick size ", DoubleToString(tick_size, 5),
+                      " for sym=", sym);
                 SendError(h);
                 return;
             }
@@ -413,7 +414,8 @@ void HandleOrderSend(long h, const uchar &payload[], uint len) {
             double sl_steps = sl / tick_size;
             if (MathAbs(sl_steps - MathRound(sl_steps)) > 1e-4) {
                 Print("MT5Bridge: SL ", DoubleToString(sl, 5),
-                      " not aligned to tick size ", DoubleToString(tick_size, 5));
+                      " not aligned to tick size ", DoubleToString(tick_size, 5),
+                      " for sym=", sym);
                 SendError(h);
                 return;
             }
@@ -422,7 +424,8 @@ void HandleOrderSend(long h, const uchar &payload[], uint len) {
             double tp_steps = tp / tick_size;
             if (MathAbs(tp_steps - MathRound(tp_steps)) > 1e-4) {
                 Print("MT5Bridge: TP ", DoubleToString(tp, 5),
-                      " not aligned to tick size ", DoubleToString(tick_size, 5));
+                      " not aligned to tick size ", DoubleToString(tick_size, 5),
+                      " for sym=", sym);
                 SendError(h);
                 return;
             }
@@ -435,14 +438,14 @@ void HandleOrderSend(long h, const uchar &payload[], uint len) {
             if (sl > 0.0 && (bid - sl) < min_stop_dist - 1e-8) {
                 Print("MT5Bridge: Buy SL ", DoubleToString(sl, 5),
                       " violates stops level (bid=", DoubleToString(bid, 5),
-                      ", min_dist=", DoubleToString(min_stop_dist, 5), ")");
+                      ", min_dist=", DoubleToString(min_stop_dist, 5), ") for sym=", sym);
                 SendError(h);
                 return;
             }
             if (tp > 0.0 && (tp - bid) < min_stop_dist - 1e-8) {
                 Print("MT5Bridge: Buy TP ", DoubleToString(tp, 5),
                       " violates stops level (bid=", DoubleToString(bid, 5),
-                      ", min_dist=", DoubleToString(min_stop_dist, 5), ")");
+                      ", min_dist=", DoubleToString(min_stop_dist, 5), ") for sym=", sym);
                 SendError(h);
                 return;
             }
@@ -450,14 +453,14 @@ void HandleOrderSend(long h, const uchar &payload[], uint len) {
             if (sl > 0.0 && (sl - ask) < min_stop_dist - 1e-8) {
                 Print("MT5Bridge: Sell SL ", DoubleToString(sl, 5),
                       " violates stops level (ask=", DoubleToString(ask, 5),
-                      ", min_dist=", DoubleToString(min_stop_dist, 5), ")");
+                      ", min_dist=", DoubleToString(min_stop_dist, 5), ") for sym=", sym);
                 SendError(h);
                 return;
             }
             if (tp > 0.0 && (ask - tp) < min_stop_dist - 1e-8) {
                 Print("MT5Bridge: Sell TP ", DoubleToString(tp, 5),
                       " violates stops level (ask=", DoubleToString(ask, 5),
-                      ", min_dist=", DoubleToString(min_stop_dist, 5), ")");
+                      ", min_dist=", DoubleToString(min_stop_dist, 5), ") for sym=", sym);
                 SendError(h);
                 return;
             }
@@ -465,25 +468,29 @@ void HandleOrderSend(long h, const uchar &payload[], uint len) {
     } else if (action == TRADE_ACTION_PENDING) {
         if (order_type == ORDER_TYPE_BUY_LIMIT && (ask - req_price) < min_stop_dist - 1e-8) {
             Print("MT5Bridge: Buy Limit price ", DoubleToString(req_price, 5),
-                  " violates stops level from current ask ", DoubleToString(ask, 5));
+                  " violates stops level from current ask ", DoubleToString(ask, 5),
+                  " for sym=", sym);
             SendError(h);
             return;
         }
         if (order_type == ORDER_TYPE_BUY_STOP && (req_price - ask) < min_stop_dist - 1e-8) {
             Print("MT5Bridge: Buy Stop price ", DoubleToString(req_price, 5),
-                  " violates stops level from current ask ", DoubleToString(ask, 5));
+                  " violates stops level from current ask ", DoubleToString(ask, 5),
+                  " for sym=", sym);
             SendError(h);
             return;
         }
         if (order_type == ORDER_TYPE_SELL_LIMIT && (req_price - bid) < min_stop_dist - 1e-8) {
             Print("MT5Bridge: Sell Limit price ", DoubleToString(req_price, 5),
-                  " violates stops level from current bid ", DoubleToString(bid, 5));
+                  " violates stops level from current bid ", DoubleToString(bid, 5),
+                  " for sym=", sym);
             SendError(h);
             return;
         }
         if (order_type == ORDER_TYPE_SELL_STOP && (bid - req_price) < min_stop_dist - 1e-8) {
             Print("MT5Bridge: Sell Stop price ", DoubleToString(req_price, 5),
-                  " violates stops level from current bid ", DoubleToString(bid, 5));
+                  " violates stops level from current bid ", DoubleToString(bid, 5),
+                  " for sym=", sym);
             SendError(h);
             return;
         }
@@ -491,26 +498,30 @@ void HandleOrderSend(long h, const uchar &payload[], uint len) {
         if (order_type == ORDER_TYPE_BUY_LIMIT || order_type == ORDER_TYPE_BUY_STOP) {
             if (sl > 0.0 && (req_price - sl) < min_stop_dist - 1e-8) {
                 Print("MT5Bridge: Buy pending SL ", DoubleToString(sl, 5),
-                      " violates stops level relative to price ", DoubleToString(req_price, 5));
+                      " violates stops level relative to price ", DoubleToString(req_price, 5),
+                      " for sym=", sym);
                 SendError(h);
                 return;
             }
             if (tp > 0.0 && (tp - req_price) < min_stop_dist - 1e-8) {
                 Print("MT5Bridge: Buy pending TP ", DoubleToString(tp, 5),
-                      " violates stops level relative to price ", DoubleToString(req_price, 5));
+                      " violates stops level relative to price ", DoubleToString(req_price, 5),
+                      " for sym=", sym);
                 SendError(h);
                 return;
             }
         } else if (order_type == ORDER_TYPE_SELL_LIMIT || order_type == ORDER_TYPE_SELL_STOP) {
             if (sl > 0.0 && (sl - req_price) < min_stop_dist - 1e-8) {
                 Print("MT5Bridge: Sell pending SL ", DoubleToString(sl, 5),
-                      " violates stops level relative to price ", DoubleToString(req_price, 5));
+                      " violates stops level relative to price ", DoubleToString(req_price, 5),
+                      " for sym=", sym);
                 SendError(h);
                 return;
             }
             if (tp > 0.0 && (req_price - tp) < min_stop_dist - 1e-8) {
                 Print("MT5Bridge: Sell pending TP ", DoubleToString(tp, 5),
-                      " violates stops level relative to price ", DoubleToString(req_price, 5));
+                      " violates stops level relative to price ", DoubleToString(req_price, 5),
+                      " for sym=", sym);
                 SendError(h);
                 return;
             }
@@ -606,7 +617,7 @@ void HandleOrderSend(long h, const uchar &payload[], uint len) {
         }
         SendOkData(h, data, (uint)ArraySize(data));
     } else {
-        Print("MT5Bridge: OrderSend failed retcode=", res.retcode);
+        Print("MT5Bridge: OrderSend failed — sym=", sym, " type=", otype, " vol=", volume, " retcode=", res.retcode);
         SendResponse(h, -1, data, (uint)ArraySize(data));
     }
 }
@@ -677,7 +688,7 @@ void HandleOrderClose(long h, const uchar &payload[], uint len) {
                             pend_res.retcode == TRADE_RETCODE_DONE_PARTIAL)) {
                 SendOkData(h, pend_data, (uint)ArraySize(pend_data));
             } else {
-                Print("MT5Bridge: OrderRemove failed retcode=", pend_res.retcode);
+                Print("MT5Bridge: OrderRemove failed — ticket=", ticket, " retcode=", pend_res.retcode);
                 SendResponse(h, -1, pend_data, (uint)ArraySize(pend_data));
             }
             return;
@@ -769,7 +780,7 @@ void HandleOrderClose(long h, const uchar &payload[], uint len) {
                res.retcode == TRADE_RETCODE_DONE_PARTIAL)) {
         SendOkData(h, data, (uint)ArraySize(data));
     } else {
-        Print("MT5Bridge: OrderClose failed retcode=", res.retcode);
+        Print("MT5Bridge: OrderClose failed — ticket=", ticket, " retcode=", res.retcode);
         SendResponse(h, -1, data, (uint)ArraySize(data));
     }
 }
@@ -872,7 +883,7 @@ void HandleOrderModify(long h, const uchar &payload[], uint len) {
             if (target_sl != sl) {
                 Print("MT5Bridge: modify SL ", DoubleToString(sl, sym_digits),
                       " snapped to ", DoubleToString(target_sl, sym_digits),
-                      " (tick size ", DoubleToString(tick_size, sym_digits), ")");
+                      " (tick size ", DoubleToString(tick_size, sym_digits), ") for sym=", sym);
             }
         }
 
@@ -886,29 +897,29 @@ void HandleOrderModify(long h, const uchar &payload[], uint len) {
             if (target_tp != tp) {
                 Print("MT5Bridge: modify TP ", DoubleToString(tp, sym_digits),
                       " snapped to ", DoubleToString(target_tp, sym_digits),
-                      " (tick size ", DoubleToString(tick_size, sym_digits), ")");
+                      " (tick size ", DoubleToString(tick_size, sym_digits), ") for sym=", sym);
             }
         }
 
         if (ptype == POSITION_TYPE_BUY) {
             if (target_sl > 0.0 && (bid - target_sl) < min_dist - 1e-8) {
-                Print("MT5Bridge: modify Buy SL ", DoubleToString(target_sl, 5), " violates stops level from bid ", DoubleToString(bid, 5));
+                Print("MT5Bridge: modify Buy SL ", DoubleToString(target_sl, 5), " violates stops level from bid ", DoubleToString(bid, 5), " for sym=", sym);
                 SendModifyError(h, 10016, ticket, true); // TRADE_RETCODE_INVALID_STOPS
                 return;
             }
             if (target_tp > 0.0 && (target_tp - bid) < min_dist - 1e-8) {
-                Print("MT5Bridge: modify Buy TP ", DoubleToString(target_tp, 5), " violates stops level from bid ", DoubleToString(bid, 5));
+                Print("MT5Bridge: modify Buy TP ", DoubleToString(target_tp, 5), " violates stops level from bid ", DoubleToString(bid, 5), " for sym=", sym);
                 SendModifyError(h, 10016, ticket, true); // TRADE_RETCODE_INVALID_STOPS
                 return;
             }
         } else if (ptype == POSITION_TYPE_SELL) {
             if (target_sl > 0.0 && (target_sl - ask) < min_dist - 1e-8) {
-                Print("MT5Bridge: modify Sell SL ", DoubleToString(target_sl, 5), " violates stops level from ask ", DoubleToString(ask, 5));
+                Print("MT5Bridge: modify Sell SL ", DoubleToString(target_sl, 5), " violates stops level from ask ", DoubleToString(ask, 5), " for sym=", sym);
                 SendModifyError(h, 10016, ticket, true); // TRADE_RETCODE_INVALID_STOPS
                 return;
             }
             if (target_tp > 0.0 && (ask - target_tp) < min_dist - 1e-8) {
-                Print("MT5Bridge: modify Sell TP ", DoubleToString(target_tp, 5), " violates stops level from ask ", DoubleToString(ask, 5));
+                Print("MT5Bridge: modify Sell TP ", DoubleToString(target_tp, 5), " violates stops level from ask ", DoubleToString(ask, 5), " for sym=", sym);
                 SendModifyError(h, 10016, ticket, true); // TRADE_RETCODE_INVALID_STOPS
                 return;
             }
@@ -962,7 +973,7 @@ void HandleOrderModify(long h, const uchar &payload[], uint len) {
             if (target_sl != sl) {
                 Print("MT5Bridge: modify pending SL ", DoubleToString(sl, sym_digits),
                       " snapped to ", DoubleToString(target_sl, sym_digits),
-                      " (tick size ", DoubleToString(tick_size, sym_digits), ")");
+                      " (tick size ", DoubleToString(tick_size, sym_digits), ") for sym=", sym);
             }
         }
 
@@ -976,18 +987,18 @@ void HandleOrderModify(long h, const uchar &payload[], uint len) {
             if (target_tp != tp) {
                 Print("MT5Bridge: modify pending TP ", DoubleToString(tp, sym_digits),
                       " snapped to ", DoubleToString(target_tp, sym_digits),
-                      " (tick size ", DoubleToString(tick_size, sym_digits), ")");
+                      " (tick size ", DoubleToString(tick_size, sym_digits), ") for sym=", sym);
             }
         }
 
         if (tick_size > 0.0) {
             if (target_sl > 0.0 && MathAbs(target_sl / tick_size - MathRound(target_sl / tick_size)) > 1e-4) {
-                Print("MT5Bridge: modify pending SL ", DoubleToString(target_sl, 5), " not aligned to tick size ", DoubleToString(tick_size, 5));
+                Print("MT5Bridge: modify pending SL ", DoubleToString(target_sl, 5), " not aligned to tick size ", DoubleToString(tick_size, 5), " for sym=", sym);
                 SendModifyError(h, 10015, ticket, false); // TRADE_RETCODE_INVALID_PRICE
                 return;
             }
             if (target_tp > 0.0 && MathAbs(target_tp / tick_size - MathRound(target_tp / tick_size)) > 1e-4) {
-                Print("MT5Bridge: modify pending TP ", DoubleToString(target_tp, 5), " not aligned to tick size ", DoubleToString(tick_size, 5));
+                Print("MT5Bridge: modify pending TP ", DoubleToString(target_tp, 5), " not aligned to tick size ", DoubleToString(tick_size, 5), " for sym=", sym);
                 SendModifyError(h, 10015, ticket, false); // TRADE_RETCODE_INVALID_PRICE
                 return;
             }
@@ -995,23 +1006,23 @@ void HandleOrderModify(long h, const uchar &payload[], uint len) {
 
         if (otype == ORDER_TYPE_BUY_LIMIT || otype == ORDER_TYPE_BUY_STOP) {
             if (target_sl > 0.0 && (ord_price - target_sl) < min_dist - 1e-8) {
-                Print("MT5Bridge: modify pending Buy SL violates stops level relative to price");
+                Print("MT5Bridge: modify pending Buy SL violates stops level relative to price for sym=", sym);
                 SendModifyError(h, 10016, ticket, false); // TRADE_RETCODE_INVALID_STOPS
                 return;
             }
             if (target_tp > 0.0 && (target_tp - ord_price) < min_dist - 1e-8) {
-                Print("MT5Bridge: modify pending Buy TP violates stops level relative to price");
+                Print("MT5Bridge: modify pending Buy TP violates stops level relative to price for sym=", sym);
                 SendModifyError(h, 10016, ticket, false); // TRADE_RETCODE_INVALID_STOPS
                 return;
             }
         } else if (otype == ORDER_TYPE_SELL_LIMIT || otype == ORDER_TYPE_SELL_STOP) {
             if (target_sl > 0.0 && (target_sl - ord_price) < min_dist - 1e-8) {
-                Print("MT5Bridge: modify pending Sell SL violates stops level relative to price");
+                Print("MT5Bridge: modify pending Sell SL violates stops level relative to price for sym=", sym);
                 SendModifyError(h, 10016, ticket, false); // TRADE_RETCODE_INVALID_STOPS
                 return;
             }
             if (target_tp > 0.0 && (ord_price - target_tp) < min_dist - 1e-8) {
-                Print("MT5Bridge: modify pending Sell TP violates stops level relative to price");
+                Print("MT5Bridge: modify pending Sell TP violates stops level relative to price for sym=", sym);
                 SendModifyError(h, 10016, ticket, false); // TRADE_RETCODE_INVALID_STOPS
                 return;
             }
@@ -1051,7 +1062,7 @@ void HandleOrderModify(long h, const uchar &payload[], uint len) {
                res.retcode == TRADE_RETCODE_DONE_PARTIAL)) {
         SendOkData(h, data, (uint)ArraySize(data));
     } else {
-        Print("MT5Bridge: OrderModify failed retcode=", res.retcode);
+        Print("MT5Bridge: OrderModify failed — ticket=", ticket, " retcode=", res.retcode);
         SendResponse(h, -1, data, (uint)ArraySize(data));
     }
 }

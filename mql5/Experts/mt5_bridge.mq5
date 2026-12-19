@@ -213,7 +213,7 @@ void OnTimer() {
             uint mode = PIPE_READMODE_BYTE | PIPE_NOWAIT;
             SetNamedPipeHandleState(g_client, mode, 0, 0);
             g_authenticated = false;
-            Print("MT5Bridge: Rust client connected (unauthenticated)");
+            Print("MT5Bridge: Rust client connected (unauthenticated) on pipe=", g_client);
         }
         return;
     }
@@ -241,7 +241,7 @@ void OnTimer() {
 
         uint expected_pay_len = UnpackU32(peek_hdr, 0);
         if (expected_pay_len > MAX_PAYLOAD_SIZE) {
-            Print("MT5Bridge: payload length ", expected_pay_len, " exceeds MAX_PAYLOAD_SIZE; dropping client");
+            Print("MT5Bridge: payload length ", expected_pay_len, " exceeds MAX_PAYLOAD_SIZE; dropping client on pipe=", g_client);
             ResetPipeServer("exceeded MAX_PAYLOAD_SIZE");
             return;
         }

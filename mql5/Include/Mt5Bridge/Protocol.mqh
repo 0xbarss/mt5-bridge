@@ -235,7 +235,7 @@ bool PipeWriteExact(long h, const uchar &data[], uint len) {
         } else {
             // Buffer full or client not reading: time out after 1000ms (1,000,000 us) to avoid freezing chart thread
             if (GetMicrosecondCount() - start_us > 1000000) {
-                Print("MT5Bridge: PipeWriteExact timed out (1000ms), pipe congested or client unresponsive");
+                Print("MT5Bridge: PipeWriteExact timed out (1000ms) on pipe=", h, ", pipe congested or client unresponsive");
                 return false;
             }
             Sleep(1);

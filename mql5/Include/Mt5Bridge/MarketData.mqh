@@ -722,7 +722,7 @@ void HandleDealsGet(long h, const uchar &payload[], uint len) {
         );
     }
     if (!selected) {
-        Print("MT5Bridge: HistorySelect failed for deals query, error=", GetLastError());
+        Print("MT5Bridge: HistorySelect failed for deals query, from=", from_utc, " to=", to_utc, " error=", GetLastError());
         SendError(h);
         return;
     }
@@ -805,7 +805,7 @@ void HandleHistoryOrdersTotal(long h, const uchar &payload[], uint len) {
     long to_offset   = GetServerUtcOffset((datetime)to_utc);
 
     if (!HistorySelect((datetime)(from_utc + from_offset), (datetime)(to_utc + to_offset))) {
-        Print("MT5Bridge: HistorySelect failed for orders total query, error=", GetLastError());
+        Print("MT5Bridge: HistorySelect failed for orders total query, from=", from_utc, " to=", to_utc, " error=", GetLastError());
         SendError(h);
         return;
     }
@@ -848,7 +848,7 @@ void HandleHistoryOrdersGet(long h, const uchar &payload[], uint len) {
         selected = HistorySelect((datetime)(from_utc + from_offset), (datetime)(to_utc + to_offset));
     }
     if (!selected) {
-        Print("MT5Bridge: HistorySelect failed for orders query, error=", GetLastError());
+        Print("MT5Bridge: HistorySelect failed for orders query, from=", from_utc, " to=", to_utc, " error=", GetLastError());
         SendError(h);
         return;
     }
@@ -1191,7 +1191,7 @@ bool DispatchRequest(long h) {
     g_current_req_id = req_id;
 
     if (pay_len > MAX_PAYLOAD_SIZE) {
-        Print("MT5Bridge: request payload length ", pay_len, " exceeds limit (", MAX_PAYLOAD_SIZE, ")");
+        Print("MT5Bridge: request payload length ", pay_len, " exceeds limit (", MAX_PAYLOAD_SIZE, ") for cmd=", cmd, " req_id=", g_current_req_id);
         return false;
     }
 
@@ -1202,7 +1202,7 @@ bool DispatchRequest(long h) {
 
     // Enforce authentication on all commands except CMD_INIT
     if (!g_authenticated && cmd != CMD_INIT) {
-        Print("MT5Bridge: unauthenticated request rejected (cmd=", cmd, "). Client must authenticate via CMD_INIT.");
+        Print("MT5Bridge: unauthenticated request rejected (cmd=", cmd, ", req_id=", g_current_req_id, "). Client must authenticate via CMD_INIT.");
         SendError(h);
         return true;
     }
@@ -1244,7 +1244,7 @@ bool DispatchRequest(long h) {
         case CMD_TICKS_FROM:         HandleCopyTicksFrom(h, payload, pay_len);    break;
         case CMD_TICKS_RANGE:        HandleCopyTicksRange(h, payload, pay_len);   break;
         default:
-            Print("MT5Bridge: unknown cmd=", cmd);
+            Print("MT5Bridge: unknown cmd=", cmd, " req_id=", g_current_req_id);
             SendError(h);
             break;
     }

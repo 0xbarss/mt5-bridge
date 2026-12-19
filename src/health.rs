@@ -244,6 +244,7 @@ pub fn doctor(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::constants::EA_DEFAULT_MAGIC;
     use crate::error::Mt5Error;
     use crate::reconciliation::StrategyMagic;
     use crate::types::AccountInfo;
@@ -262,7 +263,7 @@ mod tests {
     }
 
     fn test_manager() -> OrderManager {
-        OrderManager::new(StrategyMagic::const_new(20240101).unwrap())
+        OrderManager::new(StrategyMagic::const_new(EA_DEFAULT_MAGIC).unwrap())
     }
 
     #[test]

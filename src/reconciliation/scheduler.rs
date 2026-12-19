@@ -256,7 +256,7 @@ mod tests {
     use std::sync::Arc;
     use tokio::time;
 
-    const MAGIC: u64 = 424242;
+    const MAGIC: u64 = 999999;
 
     /// Minimal simulated backend for scheduler tests.
     struct TestBackend {

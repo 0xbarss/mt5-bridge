@@ -1420,6 +1420,7 @@ impl OrderManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::constants::EA_DEFAULT_MAGIC;
 
     #[cfg(feature = "serde_json")]
     #[test]
@@ -1428,27 +1429,27 @@ mod tests {
         assert!(StrategyMagic::const_new(0).is_none());
         assert!(StrategyMagic::try_from(0).is_err());
 
-        let magic = StrategyMagic::new(20240101).expect("valid magic");
-        assert_eq!(magic.get(), 20240101);
-        assert_eq!(magic.as_non_zero().get(), 20240101);
-        assert_eq!(u64::from(magic), 20240101);
-        assert_eq!(NonZeroU64::from(magic).get(), 20240101);
+        let magic = StrategyMagic::new(EA_DEFAULT_MAGIC).expect("valid magic");
+        assert_eq!(magic.get(), EA_DEFAULT_MAGIC);
+        assert_eq!(magic.as_non_zero().get(), EA_DEFAULT_MAGIC);
+        assert_eq!(u64::from(magic), EA_DEFAULT_MAGIC);
+        assert_eq!(NonZeroU64::from(magic).get(), EA_DEFAULT_MAGIC);
 
-        let const_magic = StrategyMagic::const_new(20240101).expect("valid const magic");
+        let const_magic = StrategyMagic::const_new(EA_DEFAULT_MAGIC).expect("valid const magic");
         assert_eq!(const_magic, magic);
-        assert_eq!(magic, 20240101);
-        assert_eq!(20240101, magic);
+        assert_eq!(magic, EA_DEFAULT_MAGIC);
+        assert_eq!(EA_DEFAULT_MAGIC, magic);
 
-        let from_nz = StrategyMagic::from(NonZeroU64::new(20240101).unwrap());
+        let from_nz = StrategyMagic::from(NonZeroU64::new(EA_DEFAULT_MAGIC).unwrap());
         assert_eq!(from_nz, magic);
 
-        let from_try = StrategyMagic::try_from(20240101).expect("try_from valid");
+        let from_try = StrategyMagic::try_from(EA_DEFAULT_MAGIC).expect("try_from valid");
         assert_eq!(from_try, magic);
 
-        assert_eq!(format!("{magic}"), "20240101");
+        assert_eq!(format!("{magic}"), EA_DEFAULT_MAGIC.to_string());
 
         let serialized = serde_json::to_string(&magic).expect("serialize");
-        assert_eq!(serialized, "20240101");
+        assert_eq!(serialized, EA_DEFAULT_MAGIC.to_string());
         let deserialized: StrategyMagic =
             serde_json::from_str(&serialized).expect("deserialize valid");
         assert_eq!(deserialized, magic);
@@ -1492,37 +1493,37 @@ mod tests {
 
     #[test]
     fn valid_constructors_succeed() {
-        let magic = StrategyMagic::new(20240101).expect("valid magic");
+        let magic = StrategyMagic::new(EA_DEFAULT_MAGIC).expect("valid magic");
 
         let mgr1 = OrderManager::new(magic);
-        assert_eq!(mgr1.strategy_magic(), 20240101);
+        assert_eq!(mgr1.strategy_magic(), EA_DEFAULT_MAGIC);
         assert_eq!(mgr1.magic(), magic);
 
-        let mgr2 = OrderManager::try_new(20240101).expect("try_new");
-        assert_eq!(mgr2.strategy_magic(), 20240101);
+        let mgr2 = OrderManager::try_new(EA_DEFAULT_MAGIC).expect("try_new");
+        assert_eq!(mgr2.strategy_magic(), EA_DEFAULT_MAGIC);
         assert_eq!(mgr2.magic(), magic);
 
         let mgr3 = OrderManager::with_policy(magic, SafetyPolicy::default());
-        assert_eq!(mgr3.strategy_magic(), 20240101);
+        assert_eq!(mgr3.strategy_magic(), EA_DEFAULT_MAGIC);
 
-        let mgr4 = OrderManager::try_with_policy(20240101, SafetyPolicy::default())
+        let mgr4 = OrderManager::try_with_policy(EA_DEFAULT_MAGIC, SafetyPolicy::default())
             .expect("try_with_policy");
-        assert_eq!(mgr4.strategy_magic(), 20240101);
+        assert_eq!(mgr4.strategy_magic(), EA_DEFAULT_MAGIC);
     }
 
     #[test]
     fn submit_order_magic_defaults_to_strategy_magic() {
-        let manager = OrderManager::try_new(20240101).expect("valid manager");
+        let manager = OrderManager::try_new(EA_DEFAULT_MAGIC).expect("valid manager");
         let mut req = OrderRequest::buy("EURUSD", 0.1);
         assert_eq!(req.magic, None);
         let res = manager.check_idempotency_and_magic(&mut req);
         assert!(res.is_ok());
-        assert_eq!(req.magic, Some(20240101));
+        assert_eq!(req.magic, Some(EA_DEFAULT_MAGIC));
     }
 
     #[test]
     fn submit_order_magic_rejects_mismatched_magic() {
-        let manager = OrderManager::try_new(20240101).expect("valid manager");
+        let manager = OrderManager::try_new(EA_DEFAULT_MAGIC).expect("valid manager");
         let mut req = OrderRequest::buy("EURUSD", 0.1).magic(999999);
         let res = manager.check_idempotency_and_magic(&mut req);
         match res {
@@ -1531,7 +1532,7 @@ mod tests {
                 actual_magic,
                 ..
             }) => {
-                assert_eq!(expected_magic, 20240101);
+                assert_eq!(expected_magic, EA_DEFAULT_MAGIC);
                 assert_eq!(actual_magic, 999999);
             }
             other => panic!("expected OwnershipMismatch, got {other:?}"),
@@ -1605,7 +1606,7 @@ mod tests {
 
     #[test]
     fn submit_order_rejects_missing_stop_loss_before_backend_is_called() {
-        let magic = StrategyMagic::new(20240101).expect("valid magic");
+        let magic = StrategyMagic::new(EA_DEFAULT_MAGIC).expect("valid magic");
         let backend = RecordingBackend::default();
         let mut manager = OrderManager::new(magic); // default policy: require_stop_loss = true
 
@@ -1620,7 +1621,7 @@ mod tests {
 
     #[test]
     fn submit_order_allows_unprotected_order_when_require_stop_loss_is_disabled() {
-        let magic = StrategyMagic::new(20240101).expect("valid magic");
+        let magic = StrategyMagic::new(EA_DEFAULT_MAGIC).expect("valid magic");
         let backend = RecordingBackend::default();
         let policy = SafetyPolicy {
             require_stop_loss: false,
@@ -1638,7 +1639,7 @@ mod tests {
 
     #[test]
     fn submit_order_with_stop_loss_passes_under_default_policy() {
-        let magic = StrategyMagic::new(20240101).expect("valid magic");
+        let magic = StrategyMagic::new(EA_DEFAULT_MAGIC).expect("valid magic");
         let backend = RecordingBackend::default();
         let mut manager = OrderManager::new(magic);
 

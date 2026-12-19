@@ -22,22 +22,22 @@ Single-operation latency and throughput for the hot path components (500k iterat
 
 | Benchmark Component | Avg Latency | Throughput | Notes |
 | :--- | :---: | :---: | :--- |
-| `price_to_ticks` | **3.9 ns** | ~259,144,698 ops/sec | Fast integer rounding with float-division bias |
-| `ticks_to_price` | **4.5 ns** | ~220,292,849 ops/sec | Monotonic decimal scaling |
-| `wire_id` (Crockford base32) | **35.8 ns** | ~27,911,968 ops/sec | 64-bit non-cryptographic wire token hashing |
-| `OrderRequest::validate` | **19.3 ns** | ~51,694,480 ops/sec | Preflight bounds and character set validation |
-| `deal_from_raw` (152B decoding) | **52.4 ns** | ~19,073,545 ops/sec | Zero-copy ABI deserialization |
-| `position_from_raw` (148B) | **49.7 ns** | ~20,102,590 ops/sec | Zero-copy ABI deserialization |
-| `tick_from_event` (88B push tick) | **21.9 ns** | ~45,679,237 ops/sec | Protocol v5+ push tick event decoding |
-| `trade_event_from_raw` (176B) | **50.5 ns** | ~19,803,717 ops/sec | Protocol v5+ trade transaction decoding |
-| `book_event_from_raw` (72B) | **21.2 ns** | ~47,076,679 ops/sec | Protocol v5+ DOM depth event decoding |
-| `event_bus_dispatch_tick` | **91.9 ns** | ~10,884,270 ops/sec | Tokio broadcast fanout to symbol subscribers |
-| `event_bus_dispatch_trade` | **89.4 ns** | ~11,188,351 ops/sec | Tokio broadcast trade event distribution |
-| `tick_sub.try_recv` (`Latest`) | **92.2 ns** | ~10,847,188 ops/sec | Low-latency execution stream retrieval |
-| `tick_sub.try_recv` (`Lossless`) | **95.1 ns** | ~10,518,872 ops/sec | Lossless recording stream retrieval |
-| `submit_order` (single-owner) | **57,356.0 ns** | ~17,435 ops/sec | Order validation + dispatch (with valid SL) |
-| `reconcile_snapshot` (50 orders) | **18,509.4 ns** | ~54,027 ops/sec | Multi-attribute snapshot & deal matching |
-| `SharedOrderManager` (4 threads) | **581.7 ns** | ~1,719,136 ops/sec | Multi-threaded lock & journal throughput |
+| `price_to_ticks` | **3.8 ns** | ~264,352,350 ops/sec | Fast integer rounding with float-division bias |
+| `ticks_to_price` | **4.5 ns** | ~224,146,093 ops/sec | Monotonic decimal scaling |
+| `wire_id` (Crockford base32) | **29.7 ns** | ~33,633,535 ops/sec | 64-bit non-cryptographic wire token hashing |
+| `OrderRequest::validate` | **18.4 ns** | ~54,495,809 ops/sec | Preflight bounds and character set validation |
+| `deal_from_raw` (204-byte decoding) | **59.8 ns** | ~16,728,089 ops/sec | Zero-copy ABI deserialization (protocol v9 deal record) |
+| `position_from_raw` (184-byte decoding) | **48.3 ns** | ~20,707,673 ops/sec | Zero-copy ABI deserialization |
+| `tick_from_event` (88-byte push tick) | **20.2 ns** | ~49,616,273 ops/sec | Protocol v9 push tick event decoding |
+| `trade_event_from_raw` (176B) | **50.3 ns** | ~19,893,058 ops/sec | Protocol v9 trade transaction decoding |
+| `book_event_from_raw` (72B) | **21.1 ns** | ~47,453,678 ops/sec | Protocol v9 DOM depth event decoding |
+| `event_bus_dispatch_tick` | **93.3 ns** | ~10,717,845 ops/sec | Tokio broadcast fanout to symbol subscribers |
+| `event_bus_dispatch_trade` | **87.4 ns** | ~11,438,467 ops/sec | Tokio broadcast trade event distribution |
+| `tick_sub.try_recv` (`Latest`) | **93.8 ns** | ~10,655,540 ops/sec | Low-latency execution stream retrieval |
+| `tick_sub.try_recv` (`Lossless`) | **94.6 ns** | ~10,575,927 ops/sec | Lossless recording stream retrieval |
+| `submit_order` (single-owner) | **55,319.9 ns** | ~18,077 ops/sec | Order validation + dispatch (with valid SL) |
+| `reconcile_snapshot` (50 orders) | **14,096.4 ns** | ~70,940 ops/sec | Multi-attribute snapshot & deal matching |
+| `SharedOrderManager` (4 threads) | **623.6 ns** | ~1,603,695 ops/sec | Multi-threaded lock & journal throughput |
 
 ---
 
@@ -47,12 +47,12 @@ Percentile latency distribution over 100k samples (min / avg / p50 / p90 / p99 /
 
 | Operation | Min (ns) | Avg (ns) | p50 (ns) | p90 (ns) | p99 (ns) | p99.9 (ns) | Max (ns) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `tick_arithmetic` (price_to_ticks) | 23 | 25.3 | 25 | 28 | 29 | 33 | 20,436 |
-| `wire_id` (Crockford base32) | 50 | 61.0 | 61 | 66 | 74 | 108 | 7,051 |
-| `order_request` (build + validate) | 54 | 59.6 | 58 | 60 | 88 | 119 | 5,863 |
-| `trade_event_from_raw` (decode) | 56 | 60.6 | 59 | 61 | 93 | 132 | 7,655 |
-| `position_book` (`apply_trade_event`) | 150 | 306.6 | 185 | 277 | 1,022 | 2,848 | 2,189,405 |
-| `wal` (`record_intent` buffer) | 2,593 | 6,016.6 | 2,643 | 2,710 | 3,746 | 8,926 | 8,754,588 |
+| `tick_arithmetic` (price_to_ticks) | 20 | 27.7 | 25 | 28 | 31 | 36 | 85,684 |
+| `wire_id` (Crockford base32) | 49 | 63.4 | 55 | 62 | 94 | 240 | 138,107 |
+| `order_request` (build + validate) | 54 | 113.9 | 84 | 111 | 152 | 292 | 780,565 |
+| `trade_event_from_raw` (decode) | 53 | 97.1 | 96 | 110 | 125 | 275 | 262,983 |
+| `position_book` (`apply_trade_event`) | 154 | 395.9 | 277 | 374 | 1,450 | 4,292 | 2,282,980 |
+| `wal` (`record_intent` buffer) | 2,588 | 7,697.9 | 3,317 | 3,569 | 5,089 | 24,486 | 11,237,722 |
 
 ---
 
@@ -64,12 +64,12 @@ Percentile latency distribution over 100k samples (min / avg / p50 / p90 / p99 /
 | :--- | :--- |
 | Samples | 50,000 |
 | Min latency | 104 ns |
-| Avg latency | 114.9 ns |
-| p50 (median) | 113 ns |
-| p95 | 126 ns |
-| p99 | 139 ns |
-| Max latency | 8,266 ns |
-| Jitter (std dev) | 48.6 ns |
+| Avg latency | 113.2 ns |
+| p50 (median) | 109 ns |
+| p95 | 128 ns |
+| p99 | 157 ns |
+| Max latency | 38,599 ns |
+| Jitter (std dev) | 176.6 ns |
 
 ### 1→8 Bar push fanout
 
@@ -78,8 +78,8 @@ Percentile latency distribution over 100k samples (min / avg / p50 / p90 / p99 /
 | Fanout cycles | 10,000 |
 | Subscribers | 8 |
 | Total delivery ops | 80,000 |
-| Throughput | 29,826,351 delivery ops/sec |
-| ns per delivery | 33.5 ns |
+| Throughput | 38,173,512 delivery ops/sec |
+| ns per delivery | 26.2 ns |
 
 ### Lag draining (`StreamMode::Latest`)
 
@@ -95,11 +95,11 @@ Percentile latency distribution over 100k samples (min / avg / p50 / p90 / p99 /
 
 | Benchmark | Iterations | Latency | Throughput | Notes |
 | :--- | :---: | :---: | :---: | :--- |
-| `rates_to_bars` conversion (10k chunks) | 100 | 17,846.2 ns | ~56,034 ops/sec | Raw `Mt5Rate` → clean `Bar` conversion |
-| `position_book` (1,000 pos snapshot) | 100 | 81,980.6 ns | ~12,198 ops/sec | `PositionBook::apply_snapshot` with 1,000 positions |
-| `wal` (10,000 updates batch) | 10,000 | 4,021.7 ns | ~248,653 ops/sec | `WalOrderStore::record_update` batch ingest |
-| `wal` (compaction prune 10k orders) | 10 | 15,516.3 ns | ~64,448 ops/sec | Prune + compact 10k client order IDs |
-| `shared_mgr` concurrent (8 threads, 5k ops each) | 40,000 total | 932.7 ns | ~1,072,120 ops/sec | `SharedOrderManager` multi-threaded submission |
+| `rates_to_bars` conversion (10k chunks) | 100 | 19,032.5 ns | ~52,542 ops/sec | Raw `Mt5Rate` → clean `Bar` conversion |
+| `position_book` (1,000 pos snapshot) | 100 | 79,255.6 ns | ~12,617 ops/sec | `PositionBook::apply_snapshot` with 1,000 positions |
+| `wal` (10,000 updates batch) | 10,000 | 4,659.8 ns | ~214,601 ops/sec | `WalOrderStore::record_update` batch ingest |
+| `wal` (compaction prune 10k orders) | 10 | 16,440.5 ns | ~60,825 ops/sec | Prune + compact 10k client order IDs |
+| `shared_mgr` concurrent (8 threads, 5k ops each) | 40,000 total | 998.5 ns | ~1,001,532 ops/sec | `SharedOrderManager` multi-threaded submission |
 
 ---
 
@@ -109,11 +109,14 @@ Measured in release profile across in-process duplex transport and live Wine Nam
 
 | Scenario | P50 Latency | P99 / Throughput | Notes |
 | :--- | :---: | :---: | :--- |
-| Offline duplex `ping` | **30 µs** | P99 **52 µs** / **32.5k req/s** | Single-client multiplexed round-trip |
-| Offline duplex `order_send` | **11 µs** | P99 **18 µs** / **82.6k req/s** | Transport + frame serialization |
-| Offline 32-thread `ping` | **71 µs** | P99 **122 µs** / **415.7k req/s** | Multi-threaded client contention |
-| Offline `Mt5Manager` (1 → 10 terminals) | **28 → 40 µs** | **34.3k → 217.8k req/s** | Linear multi-terminal scaling |
-| Offline 10-terminal slow-terminal isolation | **20 µs** | P99 **73 µs** / **323.0k req/s** | 9 healthy terminals unaffected while 1 stalls 101 ms |
+| Offline duplex `ping` | **13 µs** | P99 **43 µs** / **63.8k req/s** | Single-client multiplexed round-trip |
+| Offline duplex `account_info` | **13 µs** | P99 **23 µs** / **69.4k req/s** | Transport + frame serialization |
+| Offline duplex `symbol_tick` | **18 µs** | P99 **69 µs** / **41.9k req/s** | Transport + frame serialization |
+| Offline duplex `positions` | **13 µs** | P99 **35 µs** / **68.4k req/s** | Transport + frame serialization |
+| Offline duplex `order_send` | **12 µs** | P99 **29 µs** / **72.5k req/s** | Transport + frame serialization |
+| Offline 32-thread `ping` | **70 µs** | P99 **200 µs** / **406.3k req/s** | Multi-threaded client contention |
+| Offline `Mt5Manager` (1 → 10 terminals) | **10 → 25 µs** | **82.9k → 316.1k req/s** | Linear multi-terminal scaling |
+| Offline 10-terminal slow-terminal isolation | **26 µs** | P99 **106 µs** / **286.0k req/s** | 9 healthy terminals unaffected while 1 stalls 101 ms |
 | Live Wine MT5 `ping` | **1,226 µs** | **726.9 req/s** | Single-client Named Pipe → EA (`mt5_bridge.ex5`) |
 | Live Wine MT5 `account_info` / `symbol_tick` / `positions` | **1,196–1,254 µs** | **644.1–679.8 req/s** | End-to-end live terminal queries |
 | Live Wine MT5 `copy_bars(1000×M1)` | **2,668 µs** | **374.2 req/s** (~374k bars/s) | Bulk OHLCV frame transfer |
@@ -123,7 +126,7 @@ Measured in release profile across in-process duplex transport and live Wine Nam
 
 ## 6. Python Bindings & Live Multi-Terminal Dispatch
 
-Measured under Wine Python 3.11.9 (`mt5_bridge_py 0.6.0`) against two live MT5 terminals (`mt5bridge` and `mt5bridge_2`, `secret='test'`):
+Measured under Wine Python 3.14.10 (`mt5_bridge_py 0.8.0`) against two live MT5 terminals (`mt5bridge` and `mt5bridge_2`, `secret='test'`):
 
 | Metric | Value | Notes |
 | :--- | :--- | :--- |
@@ -144,7 +147,7 @@ Measured under Wine Python 3.11.9 (`mt5_bridge_py 0.6.0`) against two live MT5 t
 - **MSRV pinned at 1.81** for CI; `clap` pinned to 4.4.18 (clap_lex 0.6.0) for MSRV compatibility
 - **Transport**: Direct Rust Windows Named Pipe transport (`tokio::net::windows::named_pipe`)
 - **MQL5 EA**: compiled under Wine MetaEditor, 0 errors / 0 warnings
-- **Python**: 3.11.9 under Wine, `mt5_bridge_py 0.6.0`
+- **Python**: 3.14.10 under Wine, `mt5_bridge_py 0.8.0`
 
 ---
 

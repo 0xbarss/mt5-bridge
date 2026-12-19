@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+### Changed
+
+### Fixed
+
+## [0.8.0] - 2026-12-19
+
+### Added
+
 - **Wide symbol info (protocol v9):** `symbol_info()`, `symbols_page()`, `SymbolInfo`, and `PySymbolInfo` now expose all 96 official MetaTrader 5 `symbol_info()` fields (trading modes, stops/freeze levels, volume limits, swaps, margins, sessions, quotes, descriptive strings, and more). `CMD_SYM_INFO` returns a 569-byte packed `Mt5SymInfo` numeric prefix followed by 12 length-prefixed UTF-8 strings (minimum payload 617 bytes); `CMD_SYMBOLS_GET` entries use `[u32 payload_len][wide symbol payload]` framing.
 - **Wide working order info (protocol v9):** `pending_orders()` / `WorkingOrder` / `PyWorkingOrder` now expose all 24 official MT5 order fields, adding setup/completion timestamps in milliseconds, expiration, `type_time`, `type_filling`, `state`, `position_id`, `position_by_id`, `reason`, `price_stoplimit`, and `external_id`. Each `CMD_ORDERS_GET` entry is now a 244-byte packed `Mt5Order` (previously 140 bytes).
 - **Wide account info (protocol v9):** `account_info()` / `AccountInfo` / `PyAccountInfo` now expose the full official MT5 account data set (login, trade mode, leverage, limit orders, margin modes, trade permissions, FIFO/currency digits, balances, credit, broker-reported `profit` and `margin_level`, margin levels, assets/liabilities, blocked commission, and `name`/`server`/`currency`/`company`). The `CMD_ACCOUNT` response is now a 151-byte packed numeric prefix followed by four length-prefixed UTF-8 strings; the minimum payload is 167 bytes.
@@ -32,6 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** `PROTOCOL_VERSION` bumped from `8` to `9` across Rust and MQL5 for the widened `CMD_ACCOUNT`, `CMD_SYM_INFO`, `CMD_ORDERS_GET`, and re-framed `CMD_SYMBOLS_GET` payloads.
 - **Breaking (Rust):** `AccountInfo.free_margin` renamed to `margin_free`; the derived `profit()` and `margin_level()` helper methods were replaced by broker-reported `profit` and `margin_level` fields. `AccountInfo` now implements `Default`.
 - **Breaking (Python):** `PyAccountInfo.profit()` and `PyAccountInfo.margin_level()` methods were replaced by broker-reported `profit` and `margin_level` fields. `free_margin` remains a read/write alias for `margin_free`. The first six constructor arguments keep their positional order, with the remaining account fields accepted as keyword-only arguments.
+- **Version bump:** Bumped crate version from `0.7.0` to `0.8.0` across `Cargo.toml`, `Cargo.lock`, `crates/mt5-bridge-py/{Cargo.toml,Cargo.lock,pyproject.toml}`, `fuzz/{Cargo.toml,Cargo.lock}`, and `docs/api-reference.md`.
 
 ### Changed
 

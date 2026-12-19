@@ -67,7 +67,7 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 | `AsyncDisconnectSubscription` | Returned by `async_client.subscribe_disconnect()` | `recv(timeout_ms=None)`, `try_recv()`, `async for` |
 | `ConflatedTickSubscription` | Returned by `reconnecting_client.subscribe_conflated_ticks(symbol)` | `symbol`, `latest()`, `recv(timeout_ms=None)`, `try_recv()`, `async for` |
 | `PositionBook` | Returned by `reconnecting_client.position_book()` | `open_positions`, `closed_positions`, `has_unknown`, `get(ticket)` |
-| `BookPosition` | Entry in `PositionBook.open_positions` / `closed_positions` | `position_ticket`, `magic`, `symbol`, `direction`, `volume`, `state`, `stop_loss`, `take_profit`, `entry_price`, `deals`, `exit_price`, `exit_time`, `exit_reason` |
+| `BookPosition` | Entry in `PositionBook.open_positions` / `closed_positions` | `position_ticket`, `magic`, `symbol`, `direction`, `volume`, `state`, `stop_loss`, `take_profit`, `entry_price`, `average_entry_price`, `realized_profit`, `deals`, `exit_price`, `exit_time`, `exit_reason` |
 | `BookDeal` | Entry in `BookPosition.deals` | `deal_ticket`, `order_ticket`, `position_ticket`, `time`, `entry`, `direction`, `volume`, `price`, `reason`, `comment` |
 | `BookLevel` | `BookLevel(price=0.0, volume=0.0)` | `price`, `volume` |
 | `BookSnapshot` | `BookSnapshot(symbol="", time_msc=0, bids=None, asks=None)` | `symbol`, `time_msc`, `bids` (`list[BookLevel]`), `asks` (`list[BookLevel]`); `imbalance(levels)`, `weighted_mid()` |
@@ -497,7 +497,7 @@ Invalid values raise `ValueError`. A `SessionConfig` instance can be passed as `
 | `has_unknown` | `bool` | `True` if any position has unknown state |
 | `get(ticket)` | `Optional[BookPosition]` | Look up a position by ticket (open or closed) |
 
-`BookPosition` fields: `position_ticket`, `magic`, `symbol`, `direction`, `volume`, `initial_volume`, `entry_price`, `entry_time`, `stop_loss`, `take_profit`, `state` ("open"/"closing"/"closed"/"unknown"/"pending"), `deals` (list of `BookDeal`), `exit_price`, `exit_time`, `exit_reason`, `last_deal_ticket`, `last_updated`.
+`BookPosition` fields: `position_ticket`, `magic`, `symbol`, `direction`, `volume`, `initial_volume`, `entry_price`, `average_entry_price` (volume-weighted average entry / weighted-average fill, equal to `entry_price`), `realized_profit` (price-units x volume from FIFO lot matching of the position's deal history; `0.0` with no exit deals), `entry_time`, `stop_loss`, `take_profit`, `state` ("open"/"closing"/"closed"/"unknown"/"pending"), `deals` (list of `BookDeal`), `exit_price`, `exit_time`, `exit_reason`, `last_deal_ticket`, `last_updated`.
 
 `BookDeal` fields: `deal_ticket`, `order_ticket`, `position_ticket`, `time`, `entry`, `direction`, `volume`, `price`, `reason`, `comment`.
 

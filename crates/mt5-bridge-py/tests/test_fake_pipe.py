@@ -1551,6 +1551,8 @@ def test_session_config_validation_and_reconnecting_client_operations():
             assert bp.state == "open"
             assert abs(bp.stop_loss - 1.0800) < 1e-9
             assert bp.deals == []
+            assert abs(bp.average_entry_price - bp.entry_price) < 1e-9
+            assert bp.realized_profit == 0.0
             assert "BookPosition(ticket=" in repr(bp)
             assert book.get(ticket) is not None
             assert book.get(ticket).position_ticket == ticket

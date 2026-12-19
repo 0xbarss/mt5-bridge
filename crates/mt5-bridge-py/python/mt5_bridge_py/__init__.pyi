@@ -991,6 +991,7 @@ class BookPosition:
     volume: float
     initial_volume: float
     entry_price: float
+    average_entry_price: float
     entry_time: int
     stop_loss: float
     take_profit: float
@@ -1001,6 +1002,7 @@ class BookPosition:
     exit_reason: str | None
     last_deal_ticket: int
     last_updated: int
+    realized_profit: float
 
 class PositionBook:
     open_positions: list[BookPosition]

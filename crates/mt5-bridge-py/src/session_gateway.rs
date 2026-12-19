@@ -837,6 +837,8 @@ pub struct PyBookPosition {
     #[pyo3(get)]
     pub entry_price: f64,
     #[pyo3(get)]
+    pub average_entry_price: f64,
+    #[pyo3(get)]
     pub entry_time: i64,
     #[pyo3(get)]
     pub stop_loss: f64,
@@ -856,6 +858,8 @@ pub struct PyBookPosition {
     pub last_deal_ticket: u64,
     #[pyo3(get)]
     pub last_updated: i64,
+    #[pyo3(get)]
+    pub realized_profit: f64,
 }
 
 impl From<&BookPosition> for PyBookPosition {
@@ -868,6 +872,7 @@ impl From<&BookPosition> for PyBookPosition {
             volume: p.volume,
             initial_volume: p.initial_volume,
             entry_price: p.entry_price,
+            average_entry_price: p.average_entry_price(),
             entry_time: p.entry_time,
             stop_loss: p.stop_loss,
             take_profit: p.take_profit,
@@ -878,6 +883,7 @@ impl From<&BookPosition> for PyBookPosition {
             exit_reason: p.exit_reason.map(deal_reason_name),
             last_deal_ticket: p.last_deal_ticket,
             last_updated: p.last_updated,
+            realized_profit: p.realized_profit(),
         }
     }
 }

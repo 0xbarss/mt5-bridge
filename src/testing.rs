@@ -420,6 +420,24 @@ impl FakeEaServer {
                             .await;
                             false
                         }
+                        x if x == ProtocolCmd::Version as u16 => {
+                            let mut p = Vec::new();
+                            p.extend_from_slice(&4620i32.to_le_bytes()); // build
+                            p.extend_from_slice(&4620i32.to_le_bytes()); // mql_build
+                            let date = b"Dec 19 2026";
+                            p.extend_from_slice(&(date.len() as u32).to_le_bytes());
+                            p.extend_from_slice(date);
+                            let _ = write_frame(
+                                &mut server_stream,
+                                PacketKind::Response,
+                                cmd_id,
+                                1,
+                                req_id,
+                                &p,
+                            )
+                            .await;
+                            false
+                        }
                         x if x == ProtocolCmd::SymTick as u16 => {
                             let _sym = read_wire_str(&mut reader);
                             let tick = Mt5Tick {

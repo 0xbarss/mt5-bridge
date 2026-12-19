@@ -45,6 +45,9 @@ pub enum Mt5Error {
     #[error("TerminalInfo query failed (status {0})")]
     TerminalInfoFailed(i32),
 
+    #[error("Version query failed (status {0})")]
+    VersionFailed(i32),
+
     #[error("OrderSend failed for symbol '{symbol}' (retcode {retcode}: {description})")]
     OrderSendFailed {
         symbol: String,

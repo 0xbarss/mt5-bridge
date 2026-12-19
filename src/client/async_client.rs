@@ -16,6 +16,7 @@ use crate::error::Result;
 use crate::gateway::executor::BlockingExecutor;
 use crate::types::{
     AccountInfo, Bar, CopyTicksFlags, Deal, HistoryOrder, Rate, TerminalInfo, Tick, Timeframe,
+    VersionInfo,
 };
 use std::sync::Arc;
 use std::time::Duration;
@@ -176,6 +177,16 @@ impl AsyncMt5Client {
             .run(Duration::from_secs(10), "terminal_info", move || {
                 inner.terminal_info()
             })
+            .await
+    }
+
+    /// Query MetaTrader 5 terminal and EA version information.
+    ///
+    /// Wraps [`Mt5Client::version`] in a blocking task.
+    pub async fn version(&self) -> Result<VersionInfo> {
+        let inner = Arc::clone(&self.inner);
+        self.pool
+            .run(Duration::from_secs(10), "version", move || inner.version())
             .await
     }
 

@@ -147,6 +147,19 @@ fn test_live_terminal_info() {
 }
 
 #[test]
+fn test_live_version() {
+    let (client, _guard) = require_client_or_skip!("test_live_version");
+
+    let ver = client.version().expect("version failed");
+    assert!(ver.build > 0, "Terminal build should be positive");
+    assert!(ver.mql_build > 0, "MQL5 build should be positive");
+    assert!(
+        !ver.release_date.is_empty(),
+        "Release date should be non-empty"
+    );
+}
+
+#[test]
 fn test_live_copy_rates_and_bars() {
     let (client, _guard) = require_client_or_skip!("test_live_copy_rates_and_bars");
 

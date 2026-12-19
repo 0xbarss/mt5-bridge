@@ -1143,6 +1143,21 @@ void HandleTerminalInfo(long h) {
     SendOkData(h, data, (uint)ArraySize(data));
 }
 
+// ── Version (protocol v9) ─────────────────────────────────────────────────────
+
+// Returns terminal version, build number, and release date.
+// Response payload (matches Rust client in src/client/client_impl/direct.rs):
+//   [i32 build][i32 mql_build][u32 release_date_len][release_date bytes]
+void HandleVersion(long h) {
+    uchar data[];
+    int build = (int)TerminalInfoInteger(TERMINAL_BUILD);
+    PackI32(data, build);          // build (TERMINAL_BUILD)
+    PackI32(data, build);          // mql_build (same as terminal build)
+    string release_date = TimeToString(__DATE__);  // release date (__DATE__)
+    PackStr(data, release_date);   // release date (__DATE__)
+    SendOkData(h, data, (uint)ArraySize(data));
+}
+
 // ── Request dispatcher ────────────────────────────────────────────────────────
 
 bool DispatchRequest(long h) {
@@ -1206,6 +1221,7 @@ bool DispatchRequest(long h) {
         case CMD_CALENDAR_COUNTRIES: HandleCalendarCountries(h);                break;
         case CMD_STATS:              HandleStats(h);                             break;
         case CMD_TERMINAL_INFO:      HandleTerminalInfo(h);                      break;
+        case CMD_VERSION:            HandleVersion(h);                           break;
         case CMD_RATES_FROM:         HandleCopyRatesFrom(h, payload, pay_len);   break;
         case CMD_RATES_FROM_POS:     HandleCopyRatesFromPos(h, payload, pay_len); break;
         case CMD_TICKS_FROM:         HandleCopyTicksFrom(h, payload, pay_len);    break;

@@ -1311,6 +1311,14 @@ impl PyReconnectingClient {
         Ok(crate::PyTerminalInfo::from(info))
     }
 
+    async fn version(&self) -> PyResult<crate::PyVersionInfo> {
+        let handle = self.handle.clone();
+        let info = self
+            .run_gateway(async move { handle.version().await })
+            .await?;
+        Ok(crate::PyVersionInfo::from(info))
+    }
+
     async fn ping(&self) -> PyResult<()> {
         let handle = self.handle.clone();
         self.run_gateway(async move { handle.ping().await }).await

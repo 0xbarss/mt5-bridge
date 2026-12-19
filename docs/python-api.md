@@ -59,6 +59,7 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 | `PyCalendarEvent` | `PyCalendarEvent()` | `id`, `time`, `country`, `currency`, `importance`, `title`, `actual`, `forecast`, `previous` |
 | `PyEvent` | `PyEvent(event_type, payload)` | `event_type` (u16), `payload` (bytes) |
 | `PyTerminalInfo` | `PyTerminalInfo()` | `community_account`, `community_connection`, `connected`, `dlls_allowed`, `trade_allowed`, `tradeapi_disabled`, `email_enabled`, `ftp_enabled`, `notifications_enabled`, `mqid`, `build`, `maxbars`, `codepage`, `ping_last`, `community_balance`, `retransmission`, `company`, `name`, `language`, `path`, `data_path`, `commondata_path`, `server_time_convention`, `server_utc_offset_seconds`, `convert_to_utc` |
+| `PyVersionInfo` | `PyVersionInfo()` | `build`, `mql_build`, `release_date` |
 | `SessionConfig` | `SessionConfig(initial_backoff_ms=100, max_backoff_ms=10000, backoff_factor=2.0, max_reconnect_attempts=None)` | `initial_backoff_ms`, `max_backoff_ms`, `backoff_factor`, `max_reconnect_attempts` |
 | `SessionStateStream` | Returned by `client.session_state_stream()` | `current`, `latest()`, `recv(timeout_ms=None)`, `try_recv()`, `wait_ready(timeout_ms=None)` |
 | `AsyncSessionStateStream` | Returned by `async_client.session_state_stream()` | `current`, `latest()`, `recv(timeout_ms=None)`, `try_recv()`, `wait_ready(timeout_ms=None)`, `async for` |
@@ -88,6 +89,7 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 - `PyCalendarEvent.is_released()` -> bool (True if actual is set)
 - `PyEvent.__repr__` -> str
 - `PyTerminalInfo.server_time_convention` -> str: active server-time convention ("fixed", "new_york_dst", "europe_dst"); `PyTerminalInfo.server_utc_offset_seconds` -> int: active server-to-UTC offset in seconds (0 when UTC conversion is disabled); `PyTerminalInfo.convert_to_utc` -> bool: whether history timestamps are converted to UTC (`InpConvertToUTC` on the EA)
+- `PyVersionInfo.__repr__` -> str
 
 ---
 
@@ -146,6 +148,7 @@ assert disc.recv(1000) is True  # disconnect notification
 | `client.stats()` | `PyBridgeStats` | Bridge uptime, requests, drops, latency (percentiles populated by the `metrics` feature) |
 | `client.account_info()` | `PyAccountInfo` | Full account info (settings, balances, margin, broker details) |
 | `client.terminal_info()` | `PyTerminalInfo` | Terminal status, capabilities, connectivity, build, ping, and paths |
+| `client.version()` | `PyVersionInfo` | Terminal build, MQL5/EA build, and EA compilation date |
 | `client.symbol_info(symbol)` | `PySymbolInfo` | Contract specs |
 | `client.symbol_tick(symbol)` | `PyTick` | Latest quote |
 | `client.symbols_total()` | `int` | Total symbols |
@@ -239,6 +242,7 @@ MT5 order comments are limited to 31 bytes. Comments longer than the limit are t
 | Method | Returns | Description |
 | :--- | :--- | :--- |
 | `await client.ping()` | `PyPingResult` | Server time, RTT |
+| `await client.version()` | `PyVersionInfo` | Terminal build, MQL5/EA build, and EA compilation date |
 | `await client.stats()` | `PyBridgeStats` | Bridge stats |
 | `await client.account_info()` | `PyAccountInfo` | Account info |
 | `await client.symbol_info(symbol)` | `PySymbolInfo` | Contract specs |
@@ -408,6 +412,7 @@ Invalid values raise `ValueError`. A `SessionConfig` instance can be passed as `
 | :--- | :--- | :--- |
 | `await rc.account_info()` | `PyAccountInfo` | Account info |
 | `await rc.terminal_info()` | `PyTerminalInfo` | Terminal info |
+| `await rc.version()` | `PyVersionInfo` | Terminal build, MQL5/EA build, and EA compilation date |
 | `await rc.ping()` | `None` | Ping |
 | `await rc.positions(magic=None, symbol=None)` | `list[PyPosition]` | Open positions |
 | `await rc.pending_orders(magic=None, symbol=None)` | `list[PyWorkingOrder]` | Working pending orders |

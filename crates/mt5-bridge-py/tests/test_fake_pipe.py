@@ -73,6 +73,18 @@ def test_fake_pipe_account_market_and_ping():
     assert term_kw.trade_allowed is True
     assert term_kw.name == "Custom"
 
+    ver = client.version()
+    assert isinstance(ver, mb.PyVersionInfo)
+    assert ver.build == 4620
+    assert ver.mql_build == 4620
+    assert ver.release_date == "Dec 19 2026"
+    assert "VersionInfo(build=4620" in repr(ver)
+
+    ver_kw = mb.PyVersionInfo(build=4700, mql_build=4700, release_date="Jan 1 2027")
+    assert ver_kw.build == 4700
+    assert ver_kw.mql_build == 4700
+    assert ver_kw.release_date == "Jan 1 2027"
+
     ping = client.ping()
     assert ping.protocol >= 1
 
@@ -1424,6 +1436,12 @@ def test_session_config_validation_and_reconnecting_client_operations():
             assert term.server_time_convention == "new_york_dst"
             assert term.server_utc_offset_seconds == 10800
             assert term.convert_to_utc is True
+
+            ver = await rc.version()
+            assert ver.build == 4620
+            assert ver.mql_build == 4620
+            assert ver.release_date == "Dec 19 2026"
+
             assert await rc.positions() == []
             assert await rc.pending_orders() == []
             assert await rc.deals(0, 2_000_000_000) == []

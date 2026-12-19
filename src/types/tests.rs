@@ -777,3 +777,23 @@ fn test_terminal_info_from_wire_payload_roundtrip_and_trailing_bytes() {
     let err = TerminalInfo::from_wire_payload(&with_trailing).unwrap_err();
     assert!(err.to_string().contains("trailing bytes"));
 }
+
+#[test]
+fn test_version_info_from_wire_payload_roundtrip_and_trailing_bytes() {
+    let mut payload = Vec::new();
+    payload.extend_from_slice(&4620i32.to_le_bytes()); // build
+    payload.extend_from_slice(&4620i32.to_le_bytes()); // mql_build
+    let date = b"Dec 19 2026";
+    payload.extend_from_slice(&(date.len() as u32).to_le_bytes());
+    payload.extend_from_slice(date);
+
+    let info = VersionInfo::from_wire_payload(&payload).expect("valid version payload");
+    assert_eq!(info.build, 4620);
+    assert_eq!(info.mql_build, 4620);
+    assert_eq!(info.release_date, "Dec 19 2026");
+
+    let mut with_trailing = payload.clone();
+    with_trailing.push(0x99);
+    let err = VersionInfo::from_wire_payload(&with_trailing).unwrap_err();
+    assert!(err.to_string().contains("trailing bytes"));
+}

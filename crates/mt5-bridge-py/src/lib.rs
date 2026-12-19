@@ -42,7 +42,7 @@ use mt5_bridge::client::{Mt5Client, Mt5Manager, TerminalConfig, TerminalHandle, 
 use mt5_bridge::error::Mt5Error;
 use mt5_bridge::types::{
     AccountInfo, Bar, BridgeStats, DealEntry, HistoryResult, HistoryState, Level, OrderRequest,
-    PingResult, Rate, SymbolInfo, TerminalInfo, Tick, TradeResult,
+    PingResult, Rate, SymbolInfo, TerminalInfo, Tick, TradeResult, VersionInfo,
 };
 use mt5_bridge::{CalendarEvent, Deal, HistoryOrder, Position, WorkingOrder};
 #[cfg(feature = "async")]
@@ -488,6 +488,47 @@ impl From<TerminalInfo> for PyTerminalInfo {
             server_time_convention: t.server_time_convention,
             server_utc_offset_seconds: t.server_utc_offset_seconds,
             convert_to_utc: t.convert_to_utc,
+        }
+    }
+}
+
+#[pyclass]
+#[derive(Clone, PartialEq, Eq)]
+pub struct PyVersionInfo {
+    #[pyo3(get, set)]
+    pub build: i32,
+    #[pyo3(get, set)]
+    pub mql_build: i32,
+    #[pyo3(get, set)]
+    pub release_date: String,
+}
+
+#[pymethods]
+impl PyVersionInfo {
+    #[new]
+    #[pyo3(signature = (*, build=0, mql_build=0, release_date=""))]
+    fn new(build: i32, mql_build: i32, release_date: &str) -> Self {
+        Self {
+            build,
+            mql_build,
+            release_date: release_date.to_string(),
+        }
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "VersionInfo(build={}, mql_build={}, release_date={})",
+            self.build, self.mql_build, self.release_date
+        )
+    }
+}
+
+impl From<VersionInfo> for PyVersionInfo {
+    fn from(v: VersionInfo) -> Self {
+        Self {
+            build: v.build,
+            mql_build: v.mql_build,
+            release_date: v.release_date,
         }
     }
 }
@@ -2103,6 +2144,11 @@ impl Client {
         Ok(PyTerminalInfo::from(info).into_pyobject(py)?.unbind())
     }
 
+    fn version<'py>(&self, py: Python<'py>) -> PyResult<Py<PyVersionInfo>> {
+        let info = py.detach(|| self.inner.version()).map_err(to_py_err)?;
+        Ok(PyVersionInfo::from(info).into_pyobject(py)?.unbind())
+    }
+
     fn symbol_info<'py>(&self, py: Python<'py>, symbol: &str) -> PyResult<Py<PySymbolInfo>> {
         let info = py
             .detach(|| self.inner.symbol_info(symbol))
@@ -2971,6 +3017,13 @@ impl AsyncClient {
         let inner = Arc::clone(&self.inner);
         let info = self.run_blocking(move || inner.terminal_info()).await?;
         Ok(PyTerminalInfo::from(info))
+    }
+
+    /// Query MetaTrader 5 terminal and EA version information.
+    async fn version(&self) -> PyResult<PyVersionInfo> {
+        let inner = Arc::clone(&self.inner);
+        let info = self.run_blocking(move || inner.version()).await?;
+        Ok(PyVersionInfo::from(info))
     }
 
     /// Symbol properties (point size, tick value, tick size, lot limits, digits).
@@ -4734,6 +4787,7 @@ fn _mt5_bridge_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyAsyncTerminalHandle>()?;
     m.add_class::<PyAccountInfo>()?;
     m.add_class::<PyTerminalInfo>()?;
+    m.add_class::<PyVersionInfo>()?;
     m.add_class::<PySymbolInfo>()?;
     m.add_class::<PyTick>()?;
     m.add_class::<PyBar>()?;

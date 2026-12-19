@@ -105,6 +105,7 @@ fn command_ids_agree_across_rust_and_ea() {
         ("CMD_TICKS_RANGE", ProtocolCmd::TicksRange),
         ("CMD_HISTORY_ORDERS_TOTAL", ProtocolCmd::HistoryOrdersTotal),
         ("CMD_HISTORY_ORDERS_GET", ProtocolCmd::HistoryOrdersGet),
+        ("CMD_VERSION", ProtocolCmd::Version),
     ];
     for (name, cmd) in table {
         assert_eq!(define(&ea, name), cmd as u64, "EA {name}");
@@ -131,6 +132,7 @@ fn command_ids_agree_across_rust_and_ea() {
     assert!(
         ea.contains("case CMD_HISTORY_ORDERS_GET:") && ea.contains("void HandleHistoryOrdersGet(")
     );
+    assert!(ea.contains("case CMD_VERSION:") && ea.contains("void HandleVersion("));
     assert!(ea.contains("case CMD_SUBSCRIBE_TICKS:") && ea.contains("void HandleSubscribeTicks("));
     assert!(ea.contains("case CMD_SUBSCRIBE_TRADE:") && ea.contains("void HandleSubscribeTrade("));
     assert!(ea.contains("case CMD_SUBSCRIBE_BARS:") && ea.contains("void HandleSubscribeBars("));

@@ -112,6 +112,7 @@ Error codes (`status < 0`):
 | `32` | `CMD_TICKS_RANGE` | Req → Resp | Historical tick range query: symbol, `date_from` (UTC seconds), `date_to` (UTC seconds), `flags`; returns status `-2` when over single-frame cap (client bisects). |
 | `33` | `CMD_HISTORY_ORDERS_TOTAL` | Req → Resp | Historical order count in a UTC range: `from` (`int64`), `to` (`int64`); response status is the number of historical orders and has no payload. |
 | `34` | `CMD_HISTORY_ORDERS_GET` | Req → Resp | Historical orders (filled, canceled, expired, rejected): `from` (`int64`), `to` (`int64`), `ticket_filter` (`uint64`, `0` = unset), `position_filter` (`uint64`, `0` = unset), `max_items` (`int32`). A non-zero ticket or position filter searches all available history and ignores the date range. Response status is the total matching count and payload contains up to `max_items` 244-byte `Mt5Order` records. |
+| `35` | `CMD_VERSION` | Req → Resp | Terminal and EA version: `build` (`int32`, `TERMINAL_BUILD`), `mql_build` (`int32`, `MQL_BUILD_NUMBER`), `release_date` (length-prefixed string, `__DATE__`). |
 
 ---
 

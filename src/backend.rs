@@ -14,7 +14,7 @@ use crate::error::{Mt5Error, Result};
 use crate::types::{
     AccountInfo, CopyTicksFlags, Deal, DealEntry, HistoryOrder, HistoryResult, HistoryState, Level,
     OrderRequest, OrderType, Position, Rate, TerminalInfo, Tick, Timeframe, TradeResult,
-    WorkingOrder,
+    VersionInfo, WorkingOrder,
 };
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
@@ -134,6 +134,11 @@ pub trait TradingBackend {
     /// Terminal status, capabilities, connectivity, and paths.
     fn terminal_info(&self) -> Result<TerminalInfo> {
         Err(Mt5Error::UnsupportedFeature("TerminalInfo"))
+    }
+
+    /// Query MetaTrader 5 terminal and EA version information.
+    fn version(&self) -> Result<VersionInfo> {
+        Err(Mt5Error::UnsupportedFeature("Version"))
     }
 
     /// Fetch historical rates for a symbol and timeframe.
@@ -328,6 +333,10 @@ impl TradingBackend for Mt5Client {
 
     fn terminal_info(&self) -> Result<TerminalInfo> {
         Mt5Client::terminal_info(self)
+    }
+
+    fn version(&self) -> Result<VersionInfo> {
+        Mt5Client::version(self)
     }
 
     fn copy_rates(
@@ -535,6 +544,10 @@ impl<T: TradingBackend + ?Sized> TradingBackend for Arc<T> {
     fn terminal_info(&self) -> Result<TerminalInfo> {
         (**self).terminal_info()
     }
+
+    fn version(&self) -> Result<VersionInfo> {
+        (**self).version()
+    }
     fn copy_rates(
         &self,
         symbol: &str,
@@ -689,6 +702,10 @@ impl<T: TradingBackend + ?Sized> TradingBackend for &T {
     }
     fn terminal_info(&self) -> Result<TerminalInfo> {
         (**self).terminal_info()
+    }
+
+    fn version(&self) -> Result<VersionInfo> {
+        (**self).version()
     }
     fn copy_rates(
         &self,

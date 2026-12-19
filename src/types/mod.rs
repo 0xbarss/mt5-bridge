@@ -21,6 +21,7 @@ pub mod trade_event;
 pub mod trade_result;
 pub mod trade_rule;
 pub mod units;
+pub mod version;
 pub mod wire_id;
 pub mod working_order;
 
@@ -50,6 +51,7 @@ pub use trade_event::{BookEvent, EventEffect, Fill, RejectionEvidence, TradeEven
 pub use trade_result::TradeResult;
 pub use trade_rule::TradeRule;
 pub use units::{Magic, Points, Price, Symbol, Ticket, Volume};
+pub use version::VersionInfo;
 pub use wire_id::{
     comment_matches_client_order_id, parse_wire_id, truncate_utf8, wire_id,
     MAX_CLIENT_ORDER_ID_BYTES, MT5_COMMENT_MAX_BYTES, WIRE_COMMENT_PREFIX, WIRE_ID_LEN,

@@ -189,7 +189,7 @@ void HandleUnsubscribeBars(long h, const uchar &payload[], uint len) {
 }
 
 void CheckSubscribedBars() {
-    if (g_client == INVALID_HANDLE || !g_authenticated) return;
+    if (g_client == INVALID_HANDLE || !IsAuthenticated()) return;
     int total = ArraySize(g_bar_subscriptions);
     for (int i = 0; i < total; i++) {
         if (!g_bar_subscriptions[i].enabled) continue;
@@ -306,7 +306,7 @@ bool CheckAndUpdateTick(int sub_idx, const MqlTick &tick) {
 }
 
 void FlushTickQueue() {
-    if (g_client == INVALID_HANDLE || !g_authenticated || g_tick_queue_count == 0)
+    if (g_client == INVALID_HANDLE || !IsAuthenticated() || g_tick_queue_count == 0)
         return;
 
     int flushed = 0;
@@ -412,7 +412,7 @@ void EnqueueTrade(ulong deal, ulong order, ulong pos, long time, int trans_type,
 }
 
 void FlushTradeQueue() {
-    if (g_client == INVALID_HANDLE || !g_authenticated || g_trade_queue_count == 0)
+    if (g_client == INVALID_HANDLE || !IsAuthenticated() || g_trade_queue_count == 0)
         return;
 
     int flushed = 0;

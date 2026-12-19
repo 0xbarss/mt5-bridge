@@ -1201,7 +1201,7 @@ bool DispatchRequest(long h) {
     }
 
     // Enforce authentication on all commands except CMD_INIT
-    if (!g_authenticated && cmd != CMD_INIT) {
+    if (!IsAuthenticated() && cmd != CMD_INIT) {
         Print("MT5Bridge: unauthenticated request rejected (cmd=", cmd, ", req_id=", g_current_req_id, "). Client must authenticate via CMD_INIT.");
         SendError(h);
         return true;

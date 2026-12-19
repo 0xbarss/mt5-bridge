@@ -1,5 +1,10 @@
-bool g_authenticated = false;
+// Authentication state machine (replaces bare boolean g_authenticated).
+// States flow: Unauthenticated -> Authenticating -> Authenticated -> Stopped.
+enum AuthState { Unauthenticated, Authenticating, Authenticated, Stopped };
+AuthState g_auth_state = Unauthenticated;
 string g_pipe_path = "";
+
+bool IsAuthenticated() { return g_auth_state == Authenticated; }
 void HandleInit(long h, const uchar &payload[], uint len) {
     int off = 0;
     long req_login = 0;
@@ -9,7 +14,7 @@ void HandleInit(long h, const uchar &payload[], uint len) {
     if (!SafeUnpackI64(payload, off, len, req_login) ||
         !SafeUnpackStr(payload, off, len, req_password) ||
         !SafeUnpackStr(payload, off, len, req_server)) {
-        g_authenticated = false;
+        g_auth_state = Unauthenticated;
         SendError(h);
         return;
     }
@@ -19,7 +24,7 @@ void HandleInit(long h, const uchar &payload[], uint len) {
     if (!SafeUnpackU32(payload, off, len, proto_ver) || proto_ver != PROTOCOL_VERSION) {
         Print("MT5Bridge: auth failed — protocol version mismatch or missing (client=", proto_ver,
               ", server=", PROTOCOL_VERSION, ")");
-        g_authenticated = false;
+        g_auth_state = Unauthenticated;
         SendError(h);
         return;
     }
@@ -30,7 +35,7 @@ void HandleInit(long h, const uchar &payload[], uint len) {
     // If a shared pipe secret is configured on the EA, verify client supplied exact match
     if (StringLen(InpPipeSecret) > 0 && req_password != InpPipeSecret) {
         Print("MT5Bridge: auth failed — invalid shared secret / pipe token");
-        g_authenticated = false;
+        g_auth_state = Unauthenticated;
         SendError(h);
         return;
     }
@@ -39,7 +44,7 @@ void HandleInit(long h, const uchar &payload[], uint len) {
     if (req_login > 0 && req_login != actual_login) {
         Print("MT5Bridge: auth failed — requested login ", req_login,
               " does not match terminal login ", actual_login);
-        g_authenticated = false;
+        g_auth_state = Unauthenticated;
         SendError(h);
         return;
     }
@@ -53,20 +58,20 @@ void HandleInit(long h, const uchar &payload[], uint len) {
         if (s1 != s2) {
             Print("MT5Bridge: auth failed — requested server '", req_server,
                   "' does not match terminal server '", actual_server, "'");
-            g_authenticated = false;
+            g_auth_state = Unauthenticated;
             SendError(h);
             return;
         }
     }
 
-    g_authenticated = true;
+    g_auth_state = Authenticated;
     SendOk(h);
     Print("MT5Bridge: client authenticated (account: ", actual_login, ", server: ", actual_server, ")");
 }
 
 void HandleShutdown(long h) {
     SendOk(h);
-    g_authenticated = false;
+    g_auth_state = Unauthenticated;
     Print("MT5Bridge: client requested shutdown");
     // Client disconnect will be handled in the main loop.
 }

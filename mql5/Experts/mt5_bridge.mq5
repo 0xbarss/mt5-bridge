@@ -141,7 +141,7 @@ bool BindPipe(long my_gen) {
 void OnDeinit(const int reason) {
     EventKillTimer();
     g_running = false;
-    g_authenticated = false;
+    g_auth_state = Stopped;
 
     // Release any book subscriptions
     int book_total = ArraySize(g_book_subscriptions);
@@ -212,7 +212,7 @@ void OnTimer() {
             g_client = g_server;
             uint mode = PIPE_READMODE_BYTE | PIPE_NOWAIT;
             SetNamedPipeHandleState(g_client, mode, 0, 0);
-            g_authenticated = false;
+            g_auth_state = Unauthenticated;
             Print("MT5Bridge: Rust client connected (unauthenticated) on pipe=", g_client);
         }
         return;
@@ -272,7 +272,7 @@ void OnTimer() {
 
 // Low-latency event-driven tick handler (protocol v5+ push model)
 void OnTick() {
-    if (!g_running || g_client == INVALID_HANDLE || !g_authenticated) return;
+    if (!g_running || g_client == INVALID_HANDLE || !IsAuthenticated()) return;
 
     string sym = _Symbol;
     int total = ArraySize(g_tick_subscriptions);
@@ -296,7 +296,7 @@ void OnTick() {
 void OnTradeTransaction(const MqlTradeTransaction &trans,
                         const MqlTradeRequest &request,
                         const MqlTradeResult &result) {
-    if (!g_running || g_client == INVALID_HANDLE || !g_authenticated || !g_trade_subscription)
+    if (!g_running || g_client == INVALID_HANDLE || !IsAuthenticated() || !g_trade_subscription)
         return;
 
     string cmt = request.comment;
@@ -349,7 +349,7 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
 
 // Low-latency event-driven depth-of-market handler (protocol v6+ push model)
 void OnBookEvent(const string &symbol) {
-    if (!g_running || g_client == INVALID_HANDLE || !g_authenticated)
+    if (!g_running || g_client == INVALID_HANDLE || !IsAuthenticated())
         return;
 
     // Check if symbol is in book subscriptions

@@ -573,6 +573,9 @@ impl DirectClient {
         writer.push_u32(req.deviation.unwrap_or(10));
         writer.push_i64(req.expiration.unwrap_or(0));
         writer.push_u64(req.magic.unwrap_or(0));
+        // Optional trailing filling policy: 0 = auto (EA picks via GetSymbolFillingMode),
+        // 1 = FOK, 2 = IOC, 3 = RETURN. Old terminals ignore the trailing byte.
+        writer.push_u8(req.type_filling.map_or(0, |m| m.wire_code()));
 
         let timeout = self.conn.config().order_timeout;
         let outcome = self.request(ProtocolCmd::OrderSend, writer.into_bytes(), timeout);

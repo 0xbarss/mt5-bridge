@@ -24,8 +24,8 @@ mod streaming;
 #[cfg(feature = "wal")]
 mod wal;
 use constants::{
-    order_type_name, parse_copy_ticks_flags, parse_order_type, parse_timeframe, PyOrderTypeArg,
-    PyTimeframeArg,
+    order_type_name, parse_copy_ticks_flags, parse_filling_mode, parse_order_type, parse_timeframe,
+    PyFillingModeArg, PyOrderTypeArg, PyTimeframeArg,
 };
 use errors::to_py_err;
 use numpy_out::{
@@ -2611,7 +2611,7 @@ impl Client {
     /// Bypasses `OrderManager` idempotency/unknown-state gating and `RiskEngine`
     /// portfolio limits. Prefer `OrderManager.submit_order` for managed trading.
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (symbol, order_type, volume, price, sl=0.0, tp=0.0, comment="", deviation=None, expiration=None, magic=None, client_order_id=None))]
+    #[pyo3(signature = (symbol, order_type, volume, price, sl=0.0, tp=0.0, comment="", deviation=None, expiration=None, magic=None, client_order_id=None, type_filling=None))]
     fn order_send<'py>(
         &self,
         py: Python<'py>,
@@ -2626,8 +2626,10 @@ impl Client {
         expiration: Option<i64>,
         magic: Option<u64>,
         client_order_id: Option<String>,
+        type_filling: Option<PyFillingModeArg>,
     ) -> PyResult<Py<PyTradeResult>> {
         let ot = parse_order_type(order_type)?;
+        let filling = type_filling.map(parse_filling_mode).transpose()?;
         let req = OrderRequest {
             symbol: symbol.to_string(),
             order_type: ot,
@@ -2641,7 +2643,7 @@ impl Client {
             magic,
             client_order_id,
             stop_limit: 0.0,
-            type_filling: None,
+            type_filling: filling,
             type_time: None,
             position: None,
             position_by: None,
@@ -3621,7 +3623,7 @@ impl AsyncClient {
     /// Bypasses `OrderManager` idempotency/unknown-state gating and `RiskEngine`
     /// portfolio limits. Prefer `OrderManager.submit_order` for managed trading.
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (symbol, order_type, volume, price, sl=0.0, tp=0.0, comment="", deviation=None, expiration=None, magic=None, client_order_id=None))]
+    #[pyo3(signature = (symbol, order_type, volume, price, sl=0.0, tp=0.0, comment="", deviation=None, expiration=None, magic=None, client_order_id=None, type_filling=None))]
     async fn order_send(
         &self,
         symbol: &str,
@@ -3635,9 +3637,11 @@ impl AsyncClient {
         expiration: Option<i64>,
         magic: Option<u64>,
         client_order_id: Option<String>,
+        type_filling: Option<PyFillingModeArg>,
     ) -> PyResult<PyTradeResult> {
         let inner = Arc::clone(&self.inner);
         let ot = parse_order_type(order_type)?;
+        let filling = type_filling.map(parse_filling_mode).transpose()?;
         let symbol = symbol.to_string();
         let comment = comment.to_string();
         let result = self
@@ -3655,7 +3659,7 @@ impl AsyncClient {
                     magic,
                     client_order_id,
                     stop_limit: 0.0,
-                    type_filling: None,
+                    type_filling: filling,
                     type_time: None,
                     position: None,
                     position_by: None,

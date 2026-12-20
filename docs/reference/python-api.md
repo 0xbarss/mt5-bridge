@@ -263,7 +263,7 @@ client.shutdown()
 
 | Method | Returns | Description |
 | :--- | :--- | :--- |
-| `client.order_send(symbol, order_type, volume, price, sl=0.0, tp=0.0, comment="", deviation=None, expiration=None, magic=None)` | `PyTradeResult` | Market or pending order. order_type in {buy, sell, buy_limit, sell_limit, buy_stop, sell_stop} |
+| `client.order_send(symbol, order_type, volume, price, sl=0.0, tp=0.0, comment="", deviation=None, expiration=None, magic=None, type_filling=None)` | `PyTradeResult` | Market or pending order. `type_filling` in {FOK, IOC, RETURN} / ORDER_FILLING_* / int 0-2; `None` lets the EA auto-select via `GetSymbolFillingMode`. order_type in {buy, sell, buy_limit, sell_limit, buy_stop, sell_stop} |
 | `client.order_close(ticket)` | `PyTradeResult` | Close position / cancel pending order |
 | `client.order_close_with_magic(ticket, magic)` | `PyTradeResult` | Close with magic-number ownership check |
 | `client.order_modify(ticket, sl_mode, sl, tp_mode, tp)` | `PyTradeResult` | Modify SL/TP (modes: keep, clear, set) |

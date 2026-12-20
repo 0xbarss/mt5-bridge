@@ -731,6 +731,7 @@ impl FakeEaServer {
                             let _dev = reader.read_u32().unwrap_or(10);
                             let exp = reader.read_i64().unwrap_or(0);
                             let magic = reader.read_u64().unwrap_or(0);
+                            let _filling = reader.read_u8().unwrap_or(0);
 
                             if config.disconnect_on_order_send && !state.disconnected_once {
                                 state.disconnected_once = true;
@@ -2029,5 +2030,53 @@ mod tests {
             .unwrap();
         assert_eq!(res.retcode, 10009);
         assert_eq!(client.positions().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn fake_ea_server_order_send_with_type_filling() {
+        use crate::types::FillingMode;
+
+        let client = FakeEaServer::connect(FakeEaConfig::default()).unwrap();
+
+        // Caller-selected FOK filling mode is accepted on the wire.
+        let fok = client
+            .order_send(
+                &OrderRequest::buy("EURUSD", 0.1)
+                    .stop_loss(1.0800)
+                    .magic(42)
+                    .type_filling(FillingMode::Fok),
+            )
+            .unwrap();
+        assert_eq!(fok.retcode, 10009);
+
+        // Caller-selected IOC filling mode is accepted on the wire.
+        let ioc = client
+            .order_send(
+                &OrderRequest::buy("EURUSD", 0.1)
+                    .stop_loss(1.0800)
+                    .magic(42)
+                    .type_filling(FillingMode::Ioc),
+            )
+            .unwrap();
+        assert_eq!(ioc.retcode, 10009);
+
+        // Caller-selected RETURN filling mode is accepted on the wire.
+        let ret = client
+            .order_send(
+                &OrderRequest::buy("EURUSD", 0.1)
+                    .stop_loss(1.0800)
+                    .magic(42)
+                    .type_filling(FillingMode::Return),
+            )
+            .unwrap();
+        assert_eq!(ret.retcode, 10009);
+
+        // Default (None) still works: EA auto-selects via GetSymbolFillingMode.
+        let auto = client
+            .order_send(&OrderRequest::buy("EURUSD", 0.1).stop_loss(1.0800).magic(42))
+            .unwrap();
+        assert_eq!(auto.retcode, 10009);
+
+        assert_eq!(client.positions().unwrap().len(), 4);
     }
 }

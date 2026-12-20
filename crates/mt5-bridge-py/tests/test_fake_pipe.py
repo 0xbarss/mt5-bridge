@@ -244,6 +244,26 @@ def test_fake_pipe_rejected_order_raises_typed_error_with_retcode():
         client.shutdown()
 
 
+def test_fake_pipe_order_send_type_filling():
+    for filling in (mb.FILLING_MODE_FOK, mb.FILLING_MODE_IOC, mb.FILLING_MODE_RETURN):
+        client = testing.connect_fake()
+        try:
+            res = client.order_send(
+                "EURUSD", "buy", 0.1, 0.0, sl=1.0800, magic=42, type_filling=filling
+            )
+            assert res.retcode == 10009
+        finally:
+            client.shutdown()
+
+    # Default (no type_filling) still works.
+    client = testing.connect_fake()
+    try:
+        res = client.order_send("EURUSD", "buy", 0.1, 0.0, sl=1.0800, magic=42)
+        assert res.retcode == 10009
+    finally:
+        client.shutdown()
+
+
 def test_fake_pipe_disconnect_raises_execution_unknown_and_blocks_until_reconcile():
     client = testing.connect_fake(
         disconnect_on_order_send=True,

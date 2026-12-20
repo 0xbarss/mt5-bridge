@@ -82,7 +82,7 @@ Error codes (`status < 0`):
 | `2` | `CMD_SHUTDOWN` | Req → Resp | Clean disconnect and pipe teardown. |
 | `3` | `CMD_RATES` | Req → Resp | Historical OHLCV query: symbol, timeframe, from UTC, to UTC, max bars. |
 | `4` | `CMD_ACCOUNT` | Req → Resp | Query full account info: settings, balances, margin, and broker details (151-byte fixed prefix + 4 length-prefixed strings). |
-| `5` | `CMD_ORDER_SEND` | Req → Resp | Send market or pending trade order with idempotency cache. |
+| `5` | `CMD_ORDER_SEND` | Req → Resp | Send market or pending trade order with idempotency cache. Optional trailing `u8 type_filling` (`0`=auto/EA default, `1`=FOK, `2`=IOC, `3`=RETURN); absent clients keep EA-selected filling. |
 | `6` | `CMD_ORDER_CLOSE` | Req → Resp | Close position or delete pending order by ticket ID. |
 | `7` | `CMD_ORDER_MODIFY` | Req → Resp | Modify SL and TP levels on an open ticket. |
 | `8` | `CMD_SYM_TICK` | Req → Resp | Query current bid/ask quote tick for a symbol. |

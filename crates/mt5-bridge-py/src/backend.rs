@@ -10,7 +10,9 @@ use mt5_bridge::types::{
 use pyo3::prelude::*;
 use pyo3::types::PyTuple;
 
-use crate::constants::{order_type_name, parse_order_type, PyOrderTypeArg};
+use crate::constants::{
+    order_type_name, parse_filling_mode, parse_order_type, PyFillingModeArg, PyOrderTypeArg,
+};
 use crate::errors::to_py_err;
 use crate::{parse_level, PyAccountInfo, PyDeal, PyPosition, PyTradeResult, PyWorkingOrder};
 
@@ -239,7 +241,7 @@ impl PyDryRunBackend {
     /// Market orders fill immediately at the configured price. Pending orders
     /// stay working until a tick/bar drives the price through the level.
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (symbol, order_type, volume, price=0.0, sl=0.0, tp=0.0, comment="", magic=None, client_order_id=None))]
+    #[pyo3(signature = (symbol, order_type, volume, price=0.0, sl=0.0, tp=0.0, comment="", magic=None, client_order_id=None, type_filling=None))]
     fn order_send<'py>(
         &self,
         py: Python<'py>,
@@ -252,8 +254,10 @@ impl PyDryRunBackend {
         comment: &str,
         magic: Option<u64>,
         client_order_id: Option<String>,
+        type_filling: Option<PyFillingModeArg>,
     ) -> PyResult<Py<PyTradeResult>> {
         let ot = parse_order_type(order_type)?;
+        let filling = type_filling.map(parse_filling_mode).transpose()?;
         let req = OrderRequest {
             symbol: symbol.to_string(),
             order_type: ot,
@@ -267,7 +271,7 @@ impl PyDryRunBackend {
             magic,
             client_order_id,
             stop_limit: 0.0,
-            type_filling: None,
+            type_filling: filling,
             type_time: None,
             position: None,
             position_by: None,
@@ -601,7 +605,7 @@ impl PyReplayBackend {
 
     /// Raw order send that replays the next recorded order.
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (symbol, order_type, volume, price=0.0, sl=0.0, tp=0.0, comment="", magic=None, client_order_id=None))]
+    #[pyo3(signature = (symbol, order_type, volume, price=0.0, sl=0.0, tp=0.0, comment="", magic=None, client_order_id=None, type_filling=None))]
     fn order_send<'py>(
         &self,
         py: Python<'py>,
@@ -614,8 +618,10 @@ impl PyReplayBackend {
         comment: &str,
         magic: Option<u64>,
         client_order_id: Option<String>,
+        type_filling: Option<PyFillingModeArg>,
     ) -> PyResult<Py<PyTradeResult>> {
         let ot = parse_order_type(order_type)?;
+        let filling = type_filling.map(parse_filling_mode).transpose()?;
         let req = OrderRequest {
             symbol: symbol.to_string(),
             order_type: ot,
@@ -629,7 +635,7 @@ impl PyReplayBackend {
             magic,
             client_order_id,
             stop_limit: 0.0,
-            type_filling: None,
+            type_filling: filling,
             type_time: None,
             position: None,
             position_by: None,

@@ -81,6 +81,13 @@ void HandleOrderSend(long h, const uchar &payload[], uint len) {
     ulong magic = 0;
     SafeUnpackU64(payload, off, len, magic);
 
+    // Optional trailing filling policy: 0 = auto (EA picks via GetSymbolFillingMode),
+    // 1 = FOK, 2 = IOC, 3 = RETURN. Absent on older clients -> auto.
+    uchar filling_wire = 0;
+    if ((uint)off + 1 <= len) {
+        SafeUnpackU8(payload, off, len, filling_wire);
+    }
+
     // If magic enforcement is enabled, reject any order whose custom magic does not match InpMagicNumber
     if (InpEnforceMagicNumber && InpMagicNumber > 0 && magic > 0 && (long)magic != InpMagicNumber) {
         Print("MT5Bridge: rejected order — order magic (", magic,
@@ -401,7 +408,9 @@ void HandleOrderSend(long h, const uchar &payload[], uint len) {
     req.deviation   = deviation;
     req.magic       = (magic > 0) ? (long)magic : InpMagicNumber;
     req.comment     = comment;
-    req.type_filling= GetSymbolFillingMode(sym);
+    // Caller-selected filling policy takes precedence; 0 means auto (EA default).
+    // Wire codes are 1-based (1=FOK, 2=IOC, 3=RETURN); MT5 enum is 0-based.
+    req.type_filling = (filling_wire > 0) ? (ENUM_ORDER_TYPE_FILLING)(filling_wire - 1) : GetSymbolFillingMode(sym);
 
     if (expiration > 0) {
         req.type_time   = ORDER_TIME_SPECIFIED;

@@ -138,9 +138,9 @@ pub use trade::{Bracket, TradeManager, TrailingStop};
 pub use types::{
     calculate_sl_ticks, calculate_tp_ticks, comment_matches_client_order_id, parse_wire_id,
     price_to_ticks, ticks_to_price, truncate_utf8, wire_id, AccountInfo, AttributeMismatch, Bar,
-    BookEvent, BridgeStats, CopyTicksFlags, Deal, DealEntry, EventEffect, Fill, HistoryOrder,
-    HistoryResult, HistoryState, Level, Magic, MismatchKind, OrderCheckResult, OrderRequest,
-    OrderState, OrderType, OrderTypeTime, PingResult, Points, Position, Price, Rate,
+    BookEvent, BridgeStats, CopyTicksFlags, Deal, DealEntry, EventEffect, Fill, FillingMode,
+    HistoryOrder, HistoryResult, HistoryState, Level, Magic, MismatchKind, OrderCheckResult,
+    OrderRequest, OrderState, OrderType, OrderTypeTime, PingResult, Points, Position, Price, Rate,
     RejectionEvidence, StreamMode, Symbol, SymbolInfo, TerminalInfo, Tick, Ticket, Timeframe,
     TrackedOrder, TradeEvent, TradeResult, TradeRule, TradeSide, TradeStatus, VersionInfo, Volume,
     WorkingOrder, MAX_CLIENT_ORDER_ID_BYTES, MT5_COMMENT_MAX_BYTES, WIRE_COMMENT_PREFIX,

@@ -35,6 +35,11 @@ class OrderType(IntEnum):
     BUY_STOP_LIMIT = 6
     SELL_STOP_LIMIT = 7
 
+class FillingMode(IntEnum):
+    FOK = 0
+    IOC = 1
+    RETURN = 2
+
 class DealEntry(IntEnum):
     IN = 0
     OUT = 1
@@ -123,6 +128,10 @@ ORDER_TYPE_BUY_STOP: OrderType
 ORDER_TYPE_SELL_STOP: OrderType
 ORDER_TYPE_BUY_STOP_LIMIT: OrderType
 ORDER_TYPE_SELL_STOP_LIMIT: OrderType
+
+FILLING_MODE_FOK: FillingMode
+FILLING_MODE_IOC: FillingMode
+FILLING_MODE_RETURN: FillingMode
 
 DEAL_ENTRY_IN: DealEntry
 DEAL_ENTRY_OUT: DealEntry

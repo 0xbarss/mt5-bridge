@@ -2,7 +2,7 @@
 
 use std::str::FromStr;
 
-use mt5_bridge::{CopyTicksFlags, OrderType, Timeframe, EA_DEFAULT_MAGIC};
+use mt5_bridge::{CopyTicksFlags, FillingMode, OrderType, Timeframe, EA_DEFAULT_MAGIC};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyList, PyTuple};
@@ -41,6 +41,8 @@ const ORDER_TYPE_VARIANTS: &[(&str, i32)] = &[
     ("BUY_STOP_LIMIT", 6),
     ("SELL_STOP_LIMIT", 7),
 ];
+
+const FILLING_MODE_VARIANTS: &[(&str, i32)] = &[("FOK", 0), ("IOC", 1), ("RETURN", 2)];
 
 const DEAL_ENTRY_VARIANTS: &[(&str, i32)] = &[("IN", 0), ("OUT", 1), ("INOUT", 2), ("OUT_BY", 3)];
 
@@ -184,6 +186,34 @@ pub(crate) fn parse_order_type(arg: PyOrderTypeArg) -> PyResult<OrderType> {
     }
 }
 
+/// Input argument accepting either a filling-mode string (e.g. `"fok"`) or MT5
+/// `ENUM_ORDER_TYPE_FILLING` integer constant (`0`=FOK, `1`=IOC, `2`=RETURN).
+#[derive(Clone, Debug, FromPyObject)]
+pub(crate) enum PyFillingModeArg {
+    Str(String),
+    Int(i32),
+}
+
+/// Parse a filling mode from a string name or MT5 `ENUM_ORDER_TYPE_FILLING` integer constant.
+pub(crate) fn parse_filling_mode(arg: PyFillingModeArg) -> PyResult<FillingMode> {
+    match arg {
+        PyFillingModeArg::Str(s) => match s.to_ascii_lowercase().as_str() {
+            "fok" => Ok(FillingMode::Fok),
+            "ioc" => Ok(FillingMode::Ioc),
+            "return" => Ok(FillingMode::Return),
+            _ => Err(PyValueError::new_err(format!("unknown filling mode: {s}"))),
+        },
+        PyFillingModeArg::Int(v) => match v {
+            0 => Ok(FillingMode::Fok),
+            1 => Ok(FillingMode::Ioc),
+            2 => Ok(FillingMode::Return),
+            _ => Err(PyValueError::new_err(format!(
+                "unknown filling mode constant: {v}"
+            ))),
+        },
+    }
+}
+
 fn build_int_enum<'py>(
     py: Python<'py>,
     int_enum_cls: &Bound<'py, PyAny>,
@@ -251,6 +281,15 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
         "OrderType",
         "ORDER_TYPE_",
         ORDER_TYPE_VARIANTS,
+    )?;
+    register_enum_and_constants(
+        py,
+        m,
+        &constants_mod,
+        &int_enum_cls,
+        "FillingMode",
+        "FILLING_MODE_",
+        FILLING_MODE_VARIANTS,
     )?;
     register_enum_and_constants(
         py,

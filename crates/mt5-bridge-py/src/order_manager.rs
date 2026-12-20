@@ -14,7 +14,9 @@ use mt5_bridge::types::{
     OrderType, TrackedOrder,
 };
 
-use crate::constants::{order_type_name, parse_order_type, PyOrderTypeArg};
+use crate::constants::{
+    order_type_name, parse_filling_mode, parse_order_type, PyFillingModeArg, PyOrderTypeArg,
+};
 use crate::errors::{
     classify_retcode, to_py_err, ExecutionUnknown, PreflightRejected, PyRetcodeClass, Rejected,
     RiskRejected, Transmission,
@@ -624,7 +626,7 @@ impl PyOrderManager {
     }
 
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (client, symbol, order_type, volume, price=0.0, sl=0.0, tp=0.0, comment="", deviation=None, expiration=None, client_order_id=None))]
+    #[pyo3(signature = (client, symbol, order_type, volume, price=0.0, sl=0.0, tp=0.0, comment="", deviation=None, expiration=None, client_order_id=None, type_filling=None))]
     fn submit_order(
         &self,
         py: Python<'_>,
@@ -639,8 +641,10 @@ impl PyOrderManager {
         deviation: Option<u32>,
         expiration: Option<i64>,
         client_order_id: Option<String>,
+        type_filling: Option<PyFillingModeArg>,
     ) -> PyResult<PyTrackedOrder> {
         let ot = parse_order_type(order_type)?;
+        let filling = type_filling.map(parse_filling_mode).transpose()?;
         let req = OrderRequest {
             symbol: symbol.to_string(),
             order_type: ot,
@@ -654,7 +658,7 @@ impl PyOrderManager {
             magic: Some(self.inner.strategy_magic()),
             client_order_id,
             stop_limit: 0.0,
-            type_filling: None,
+            type_filling: filling,
             type_time: None,
             position: None,
             position_by: None,
@@ -667,7 +671,7 @@ impl PyOrderManager {
     }
 
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (client, previous_client_order_id, symbol, order_type, volume, price=0.0, sl=0.0, tp=0.0, comment="", deviation=None, expiration=None, client_order_id=None))]
+    #[pyo3(signature = (client, previous_client_order_id, symbol, order_type, volume, price=0.0, sl=0.0, tp=0.0, comment="", deviation=None, expiration=None, client_order_id=None, type_filling=None))]
     fn retry_order(
         &self,
         py: Python<'_>,
@@ -683,8 +687,10 @@ impl PyOrderManager {
         deviation: Option<u32>,
         expiration: Option<i64>,
         client_order_id: Option<String>,
+        type_filling: Option<PyFillingModeArg>,
     ) -> PyResult<PyTrackedOrder> {
         let ot = parse_order_type(order_type)?;
+        let filling = type_filling.map(parse_filling_mode).transpose()?;
         let req = OrderRequest {
             symbol: symbol.to_string(),
             order_type: ot,
@@ -698,7 +704,7 @@ impl PyOrderManager {
             magic: Some(self.inner.strategy_magic()),
             client_order_id,
             stop_limit: 0.0,
-            type_filling: None,
+            type_filling: filling,
             type_time: None,
             position: None,
             position_by: None,

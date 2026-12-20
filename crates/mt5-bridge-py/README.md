@@ -630,12 +630,12 @@ The parent `mt5-bridge` crate enforces:
 
 Created and maintained by [**0xbarss**](https://github.com/0xbarss).
 
-Contributions, bug reports, and feature suggestions are welcome! Please check out [**CONTRIBUTING.md**](../CONTRIBUTING.md) for development guidelines, testing instructions, and commit conventions before submitting pull requests. Feel free to open an issue or pull request at [**github.com/0xbarss/mt5-bridge**](https://github.com/0xbarss/mt5-bridge).
+Contributions, bug reports, and feature suggestions are welcome! Please check out [**CONTRIBUTING.md**](../../CONTRIBUTING.md) for development guidelines, testing instructions, and commit conventions before submitting pull requests. Feel free to open an issue or pull request at [**github.com/0xbarss/mt5-bridge**](https://github.com/0xbarss/mt5-bridge).
 
 ---
 
 ## License & Disclaimer
 
-This project is licensed under the **[MIT License](../LICENSE)**.
+This project is licensed under the **[MIT License](../../LICENSE)**.
 
 > **Disclaimer**: This is an **unofficial** open-source project and is not affiliated, associated, authorized, endorsed by, or in any way officially connected with MetaQuotes Ltd. or MetaTrader 5. Trading foreign exchange, CFDs, and cryptocurrencies carries a high level of risk. Always test your code on a Demo account before running live strategies.

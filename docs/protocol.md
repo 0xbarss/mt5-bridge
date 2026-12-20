@@ -65,7 +65,7 @@ Error codes (`status < 0`):
 | Code | Constant | Meaning |
 | :---: | :--- | :--- |
 | `-1` | `MT5_ERR_SEND_FAILED` | Transmission over pipe failed or timed out. |
-| `-2` | `MT5_ERR_UNKNOWN_EXECUTION` | Network/pipe dropped after send; order state is ambiguous. |
+| `-2` | `MT5_ERR_UNKNOWN_EXECUTION` | Network/pipe dropped after send; order state is ambiguous. For `CMD_TICKS_RANGE`, `-2` also indicates the request is over the single-frame payload cap and the client should bisect the range. |
 | `-3` | `MT5_ERR_PIPE_DISCONNECTED` | Named pipe disconnected or handle broken. |
 | `-4` | `MT5_ERR_SERVER_AUTH_FAILED` | Account credentials or secret token rejected. |
 | `-5` | `MT5_ERR_EA_REJECTED` | MQL5 preflight validation rejected request (e.g. invalid lot/stops). |

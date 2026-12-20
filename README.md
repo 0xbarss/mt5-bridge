@@ -21,8 +21,6 @@ A fast, lightweight, and unofficial native API bridge and client for **MetaTrade
 - [Key Features](#key-features)
 - [Quick Start](#quick-start)
 - [Documentation](#documentation)
-- [Repository Structure](#repository-structure)
-- [Testing & Quality Assurance](#testing--quality-assurance)
 - [Author & Contributions](#author--contributions)
 - [License & Disclaimer](#license--disclaimer)
 
@@ -120,6 +118,10 @@ Detailed documentation has been split into focused files under [`docs/`](docs):
 | [Troubleshooting](docs/troubleshooting.md) | Common issues & fixes |
 | [Examples](docs/examples.md) | Consolidated code examples (1–15 + Python) |
 | [Protocol Specification](docs/protocol.md) | Binary wire protocol, packet framing, command table, packed struct layouts |
+| [Migration Guide](docs/migration.md) | Protocol evolution and version-to-version migration |
+| [MetaTrader5 Migration](docs/metatrader5-migration.md) | Migrating from the official `MetaTrader5` Python package |
+| [EA Autostart](mql5/autostart/README.md) | Unattended terminal and Expert Advisor launch scripts |
+| [CHANGELOG](CHANGELOG.md) | Release notes and upgrade notes |
 
 ---
 

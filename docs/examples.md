@@ -39,9 +39,9 @@ Instead of hardcoding credentials, the client can automatically read:
 ## 2. Fetching Account Information
 
 ```rust,no_run
-# use mt5_bridge::Mt5Client;
-# fn main() -> Result<(), Box<dyn std::error::Error>> {
-# let client = Mt5Client::connect_with_secret("")?;
+use mt5_bridge::Mt5Client;
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+let client = Mt5Client::connect_with_secret("")?;
 let account = client.account_info()?;
 
 println!("Account:      {} ({}) on {}", account.login, account.name, account.server);
@@ -56,8 +56,8 @@ println!("Margin Level: {:.2}%", account.margin_level);
 println!("Leverage:     1:{:.0}", account.leverage);
 println!("Trade Mode:   {}", account.trade_mode);
 println!("Trade Allowed: {} (expert: {})", account.trade_allowed, account.trade_expert);
-# Ok(())
-# }
+Ok(())
+}
 ```
 
 ---
@@ -65,9 +65,9 @@ println!("Trade Allowed: {} (expert: {})", account.trade_allowed, account.trade_
 ## 3. Querying Symbol Specifications & Risk Helpers
 
 ```rust,no_run
-# use mt5_bridge::Mt5Client;
-# fn main() -> Result<(), Box<dyn std::error::Error>> {
-# let client = Mt5Client::connect_with_secret("")?;
+use mt5_bridge::Mt5Client;
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+let client = Mt5Client::connect_with_secret("")?;
 let info = client.symbol_info("EURUSD")?;
 
 println!("Symbol:     {}", info.symbol);
@@ -94,8 +94,8 @@ println!("Normalized Price: {}", valid_price); // Prints 1.08543
 // Helper 4: Accurate multi-asset 1-point move value
 let p_val = info.point_value(valid_lot);
 println!("1-point move value: ${:.5}", p_val);
-# Ok(())
-# }
+Ok(())
+}
 ```
 
 ---
@@ -103,9 +103,9 @@ println!("1-point move value: ${:.5}", p_val);
 ## 4. Fetching Historical OHLCV Bars & Technical Metrics
 
 ```rust,no_run
-# use mt5_bridge::Mt5Client;
-# fn main() -> Result<(), Box<dyn std::error::Error>> {
-# let client = Mt5Client::connect_with_secret("")?;
+use mt5_bridge::Mt5Client;
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+let client = Mt5Client::connect_with_secret("")?;
 use chrono::Utc;
 use mt5_bridge::Timeframe;
 
@@ -128,8 +128,8 @@ let raw_rates = client.copy_rates("EURUSD", Timeframe::M15, one_day_ago, now)?;
 if let Some(first) = raw_rates.first() {
     println!("First raw rate spread: {} points | Vol: {}", first.spread, first.volume);
 }
-# Ok(())
-# }
+Ok(())
+}
 ```
 
 ---
@@ -137,9 +137,9 @@ if let Some(first) = raw_rates.first() {
 ## 5. Downloading Deep Chunked History with Completeness
 
 ```rust,no_run
-# use mt5_bridge::Mt5Client;
-# fn main() -> Result<(), Box<dyn std::error::Error>> {
-# let client = Mt5Client::connect_with_secret("")?;
+use mt5_bridge::Mt5Client;
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+let client = Mt5Client::connect_with_secret("")?;
 use chrono::Utc;
 use mt5_bridge::Timeframe;
 
@@ -161,8 +161,8 @@ if !history.is_complete() {
         eprintln!("Missing broker history between {} and {}", gap_start, gap_end);
     }
 }
-# Ok(())
-# }
+Ok(())
+}
 ```
 
 ---
@@ -500,8 +500,8 @@ This structurally guarantees that checking idempotency, journaling write-ahead, 
 **Lock-free reads.** Writes are serialized, but reads are not. After every mutation the manager publishes an `OrderSnapshot` through `arc-swap`, so `get_order`, `export_orders`, `lifecycle`, and `snapshot()` never wait behind an in-flight broker call:
 
 ```rust,no_run
-# use mt5_bridge::{OrderManager, SharedOrderManager};
-# fn example() -> Result<(), Box<dyn std::error::Error>> {
+use mt5_bridge::{OrderManager, SharedOrderManager};
+fn example() -> Result<(), Box<dyn std::error::Error>> {
 let shared = SharedOrderManager::new(OrderManager::try_new(998877)?);
 
 // Non-blocking, consistent view as of the last completed mutation.
@@ -510,9 +510,9 @@ let state = snapshot.lifecycle;
 
 // Authoritative read that never waits: None means "unknown or manager busy".
 let latest = shared.try_get_order("ord-1");
-# let _ = (snapshot, state, latest);
-# Ok(())
-# }
+let _ = (snapshot, state, latest);
+Ok(())
+}
 ```
 
 The snapshot is slightly behind a mutation that is still in flight; use `try_get_order` (or retry) when the authoritative latest state is required.
@@ -522,22 +522,22 @@ The snapshot is slightly behind a mutation that is still in flight; use `try_get
 Rather than relying solely on periodic snapshot polling (which introduces latency and pipe overhead), `OrderManager` and `SharedOrderManager` directly consume live push trade notifications via `apply_trade_event`:
 
 ```rust,no_run
-# use mt5_bridge::{Mt5Client, OrderManager};
-# #[cfg(feature = "async")]
-# async fn example(client: &Mt5Client, mut manager: OrderManager) -> Result<(), Box<dyn std::error::Error>> {
-#     // Subscribe to real-time broker trade events (Protocol v5+)
-#     let mut trade_sub = client.subscribe_trade()?;
-#     
-#     // Background event processing loop; recv_checked() returns Err(StreamError::Lagged) when
-#     // the broadcast buffer overflows and events were skipped for this subscriber.
-#     tokio::spawn(async move {
-#         while let Ok(Some(event)) = trade_sub.recv_checked().await {
-#             // Incrementally updates local tracked orders with fills, deal tickets, and closes
-#             manager.apply_trade_event(&event);
-#         }
-#     });
-#     Ok(())
-# }
+use mt5_bridge::{Mt5Client, OrderManager};
+#[cfg(feature = "async")]
+async fn example(client: &Mt5Client, mut manager: OrderManager) -> Result<(), Box<dyn std::error::Error>> {
+    // Subscribe to real-time broker trade events:
+    let mut trade_sub = client.subscribe_trade()?;
+    
+    // Background event processing loop; recv_checked() returns Err(StreamError::Lagged) when
+    // the broadcast buffer overflows and events were skipped for this subscriber.
+    tokio::spawn(async move {
+        while let Ok(Some(event)) = trade_sub.recv_checked().await {
+            // Incrementally updates local tracked orders with fills, deal tickets, and closes
+            manager.apply_trade_event(&event);
+        }
+    });
+    Ok(())
+}
 ```
 
 This enables sub-millisecond local state transitions for fills and closes while reserving full snapshot reconciliation (`manager.reconcile(&client)`) for startup, reconnects, or periodic drift verification.
@@ -572,7 +572,7 @@ let tp_price = calculate_tp_ticks(entry_price, 100, true, tick_size, digits);
 Track the tick, trade, book, and bar subscriptions that should be restored after a reconnect:
 
 ```rust,no_run
-# fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
 use mt5_bridge::{Mt5Client, Timeframe};
 
 let client = Mt5Client::connect_with_secret("secret")?;
@@ -586,8 +586,8 @@ client.register_bars_subscription("EURUSD", Timeframe::M1);
 // Duplicate registration is idempotent; unregister removes the bookkeeping entry.
 client.register_tick_subscription("GBPUSD");
 client.unregister_tick_subscription("GBPUSD");
-# Ok(())
-# }
+Ok(())
+}
 ```
 
 These calls update the session's subscription set; the corresponding
@@ -601,7 +601,7 @@ calls perform the actual EA subscription.
 Query only the positions, pending orders, and deals that belong to one strategy:
 
 ```rust,no_run
-# fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
 use chrono::Utc;
 use mt5_bridge::{EA_DEFAULT_MAGIC, Mt5Client};
 
@@ -619,8 +619,8 @@ println!(
     orders.len(),
     deals.len()
 );
-# Ok(())
-# }
+Ok(())
+}
 ```
 
 Pass `None` for either filter to match all values, or use the unfiltered
@@ -670,22 +670,6 @@ async def main():
     await client.shutdown()
 
 asyncio.run(main())
-```
-
-## Example 14 — Subscription Registration (`14_subscriptions.rs`)
-
-Registers and unregisters tick, trade, book, and bar subscriptions on `Mt5Client` (including idempotent duplicate registration):
-
-```bash
-cargo run --example 14_subscriptions
-```
-
-## Example 15 — Filtered Queries (`15_filtered_queries.rs`)
-
-Queries open positions, pending orders, and historical deals filtered by magic number and symbol (`positions_filtered`, `pending_orders_filtered`, `deals_filtered`):
-
-```bash
-cargo run --example 15_filtered_queries
 ```
 
 ## Related Documents

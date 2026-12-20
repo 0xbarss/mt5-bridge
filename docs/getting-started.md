@@ -26,16 +26,17 @@ It connects a client process to MetaTrader 5 through a local Windows Named Pipe:
 1. Open MetaTrader 5.
 2. Click **File → Open Data Folder**.
 3. Navigate to `MQL5/Experts/` inside the opened folder.
-4. Copy [`mql5/Experts/mt5_bridge.mq5`](mql5/Experts/mt5_bridge.mq5) into that folder.
-5. In MT5, press **F4** to open **MetaEditor** (or double-click `mt5_bridge.mq5`).
-6. Press **F7** (Compile). Ensure `0 errors, 0 warnings`. This produces `mt5_bridge.ex5`.
-7. In the main MT5 terminal:
+4. Copy [`mql5/Experts/mt5_bridge.mq5`](../mql5/Experts/mt5_bridge.mq5) into that folder.
+5. Copy the [`mql5/Include/Mt5Bridge/`](../mql5/Include/Mt5Bridge/) directory into MT5's `MQL5/Include/` folder (the EA includes headers such as `Orders_Modify.mqh` from there).
+6. In MT5, press **F4** to open **MetaEditor** (or double-click `mt5_bridge.mq5`).
+7. Press **F7** (Compile). Ensure `0 errors, 0 warnings`. This produces `mt5_bridge.ex5`.
+8. In the main MT5 terminal:
    - **Tools → Options → Expert Advisors**: check **"Allow algorithmic trading"** and **"Allow DLL imports"** (essential — the EA imports `kernel32.dll` and `advapi32.dll` for its Windows named-pipe APIs; this is unrelated to the removed C++ bridge DLL).
    - **Charts tab**: set **"Max bars in chart"** to **"Unlimited"** (or `1000000`) so deep OHLCV queries are not truncated.
    - Click **OK**.
-8. Ensure the **"Algo Trading"** button in the top toolbar is **Green** (enabled).
-9. From the **Navigator** (Ctrl+N), expand **Expert Advisors**, find `mt5_bridge`, and drag it onto any active chart (e.g. EURUSD).
-10. Check the **Experts** tab. You should see:
+9. Ensure the **"Algo Trading"** button in the top toolbar is **Green** (enabled).
+10. From the **Navigator** (Ctrl+N), expand **Expert Advisors**, find `mt5_bridge`, and drag it onto any active chart (e.g. EURUSD).
+11. Check the **Experts** tab. You should see:
 
     ```text
     MT5Bridge: pipe server ready — waiting for Rust client
@@ -59,7 +60,7 @@ It connects a client process to MetaTrader 5 through a local Windows Named Pipe:
 
 ---
 
-## Step 2: Running on Linux via Wine
+## Step 2: Running on Linux via Wine (optional)
 
 MetaTrader 5 runs under Wine on Linux:
 
@@ -78,7 +79,7 @@ For Python, build `mt5_bridge_py` (`crates/mt5-bridge-py`) for `x86_64-pc-window
 
 ---
 
-## Step 4: Add the Rust Crate to Your Project
+## Step 3: Add the Rust Crate to Your Project
 
 ```bash
 cargo add mt5-bridge
@@ -109,7 +110,7 @@ mt5-bridge = { version = "0.8", features = ["async", "serde_json", "wal", "cli",
 
 ---
 
-## Step 5: Connect (Rust example)
+## Step 4: Connect (Rust example)
 
 ```rust,no_run
 use mt5_bridge::Mt5Client;

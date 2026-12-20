@@ -1,6 +1,6 @@
 # Rust API Reference
 
-Comprehensive reference for public structs, enums, methods, and functions in `mt5-bridge` (version 0.8.0).
+Comprehensive reference for public structs, enums, methods, and functions in `mt5-bridge`.
 
 ---
 
@@ -88,7 +88,7 @@ Comprehensive reference for public structs, enums, methods, and functions in `mt
 
 Real-time streaming built on Tokio async broadcast & mpsc channels (enabled via default `async` feature).
 
-### Real-Time Push Streaming (Protocol v5+)
+### Real-Time Push Streaming
 
 Event-driven streaming directly fed from MT5's `OnTick()`, `OnBookEvent()`, `OnTradeTransaction()`, and bar closing events:
 
@@ -356,7 +356,7 @@ pub struct Rate {
 
 Returned from `copy_rates_chunked_detailed`:
 ```rust
-# use mt5_bridge::{HistoryState, Rate};
+use mt5_bridge::{HistoryState, Rate};
 pub struct HistoryResult {
     pub rates: Vec<Rate>,
     pub state: HistoryState,
@@ -383,7 +383,7 @@ Standard chart intervals: M1, M2, M3, M4, M5, M6, M10, M12, M15, M20, M30, H1, H
 
 Fluent builder for trades:
 ```rust
-# use mt5_bridge::{OrderRequest, OrderType, EA_DEFAULT_MAGIC};
+use mt5_bridge::{OrderRequest, OrderType, EA_DEFAULT_MAGIC};
 let req = OrderRequest::buy("EURUSD", 0.1)
     .stop_loss(1.0800)
     .take_profit(1.0950)
@@ -438,7 +438,7 @@ pub struct TradeResult {
 ### `Position`
 
 ```rust
-# use mt5_bridge::OrderType;
+use mt5_bridge::OrderType;
 pub struct Position {
     pub ticket: u64,
     pub time: i64,
@@ -466,7 +466,7 @@ pub struct Position {
 ### `WorkingOrder`
 
 ```rust
-# use mt5_bridge::OrderType;
+use mt5_bridge::OrderType;
 pub struct WorkingOrder {
     pub ticket: u64,
     pub time_setup: i64,
@@ -500,7 +500,7 @@ pub struct WorkingOrder {
 Historical order (filled, canceled, expired, or rejected) from MT5 trade history. Inspect `state` (`ENUM_ORDER_STATE`) for the terminal outcome. Shares the 244-byte `Mt5Order` wire layout:
 
 ```rust
-# use mt5_bridge::OrderType;
+use mt5_bridge::OrderType;
 pub struct HistoryOrder {
     pub ticket: u64,
     pub time_setup: i64,
@@ -533,7 +533,7 @@ pub struct HistoryOrder {
 
 Completed trade execution from MT5 trade history:
 ```rust
-# use mt5_bridge::{DealEntry, OrderType};
+use mt5_bridge::{DealEntry, OrderType};
 pub struct Deal {
     pub ticket: u64, pub order: u64, pub position_id: u64, pub time: i64,
     pub time_msc: i64, pub direction: OrderType, pub entry: DealEntry, pub magic: u64,
@@ -596,7 +596,7 @@ All client methods return `Result<T, Mt5Error>`.
 | `PositionsFailed(status)` | Failed to query active open positions. |
 | `OrdersFailed(status)` | Failed to query working pending orders. |
 | `ReconciliationError(message)` | State mismatch during broker reconciliation. |
-| `AlreadyConnected` | Another client already connected in this process. |
+| `AlreadyConnected` | Another client already holds this named pipe (pipe access is exclusive per terminal). Use `Mt5Client::connect_with_pipe` with a distinct pipe name, or `Mt5Manager`, to connect to multiple terminals in the same process. |
 | `UnsupportedFeature(name)` | Requested feature or command is unsupported by the connected peer. |
 | `DealsFailed(status)` | Deal history query failed. |
 | `ClientOrderIdConflict { client_order_id, reason }` | Client order ID conflicts with an existing tracked order. |

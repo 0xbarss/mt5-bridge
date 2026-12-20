@@ -9,9 +9,9 @@ To connect to multiple MT5 terminals simultaneously on the same machine:
 3. In Rust or Python, either connect to each pipe from a single process using `Mt5Manager` (or `Mt5Client::connect_with_pipe`), or run separate processes with `MT5_PIPE_NAME`:
 
 ```rust,no_run
-# #[cfg(windows)]
-# #[allow(dead_code)]
-# fn demo() -> Result<(), mt5_bridge::Mt5Error> {
+#[cfg(windows)]
+#[allow(dead_code)]
+fn demo() -> Result<(), mt5_bridge::Mt5Error> {
 use mt5_bridge::{Mt5Manager, TerminalConfig};
 
 let manager = Mt5Manager::new();
@@ -28,9 +28,9 @@ let info2 = acct2.account_info()?;
 println!("Account 1 balance: {}, Account 2 balance: {}", info1.balance, info2.balance);
 
 manager.disconnect_all()?;
-# Ok(())
-# }
-# fn main() {}
+Ok(())
+}
+fn main() {}
 ```
 
 And in Python (both `asyncio.gather` and `ThreadPoolExecutor` run concurrently):

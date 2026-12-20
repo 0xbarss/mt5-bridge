@@ -12,7 +12,7 @@ cargo bench --bench mt5_extensive_benchmark
 cargo bench --bench pipe_benchmark
 ```
 
-> **Stop-loss requirement:** The bridge safety policy (`require_stop_loss`) rejects `order_send` / `submit_order` with `sl = 0`. Benchmarks that submit orders now include `.stop_loss(1.0800)` so they complete successfully.
+> **Stop-loss requirement:** The bridge safety policy (`require_stop_loss`) rejects `order_send` / `submit_order` with `sl = 0`. Benchmarks that submit orders include `.stop_loss(1.0800)` to satisfy the safety policy.
 
 ---
 
@@ -126,7 +126,7 @@ Measured in release profile across in-process duplex transport and live Wine Nam
 
 ## 6. Python Bindings & Live Multi-Terminal Dispatch
 
-Measured under Wine Python 3.14.10 (`mt5_bridge_py 0.8.0`) against two live MT5 terminals (`mt5bridge` and `mt5bridge_2`, `secret='test'`):
+Measured under Wine Python 3.14.10 (`mt5_bridge_py`) against two live MT5 terminals (`mt5bridge` and `mt5bridge_2`, `secret='test'`):
 
 | Metric | Value | Notes |
 | :--- | :--- | :--- |
@@ -136,7 +136,7 @@ Measured under Wine Python 3.14.10 (`mt5_bridge_py 0.8.0`) against two live MT5 
 | `register_event_callback(cb)` / `poll_event(ms)` | Live `PyEvent(event_type=1, payload_len=88)` | Streamed ticks delivered via per-client event bus |
 | `events_dropped_total()` / `get_orphan_count()` | `u64` counters | Event queue drop & orphan telemetry |
 | `async for event in client.events(): ...` | `PyEvent(event_type, payload)` | Async broadcast channel iterator |
-| Python test suites | **111/111** (`test_all_features.py`), **70/70** (`test_async_only.py`) | Zero failures against live MT5 |
+| Python test suites | All passing (`test_all_features.py`, `test_async_only.py`) | Zero failures against live MT5 |
 
 ---
 
@@ -147,7 +147,7 @@ Measured under Wine Python 3.14.10 (`mt5_bridge_py 0.8.0`) against two live MT5 
 - **MSRV pinned at 1.81** for CI; `clap` pinned to 4.4.18 (clap_lex 0.6.0) for MSRV compatibility
 - **Transport**: Direct Rust Windows Named Pipe transport (`tokio::net::windows::named_pipe`)
 - **MQL5 EA**: compiled under Wine MetaEditor, 0 errors / 0 warnings
-- **Python**: 3.14.10 under Wine, `mt5_bridge_py 0.8.0`
+- **Python**: 3.14.10 under Wine, `mt5_bridge_py`
 
 ---
 

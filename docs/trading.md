@@ -248,17 +248,17 @@ fn example(client: Mt5Client, req: OrderRequest) -> Result<(), Box<dyn std::erro
 `OrderManager` and `SharedOrderManager` directly consume live push trade notifications via `apply_trade_event`:
 
 ```rust,no_run
-# use mt5_bridge::{Mt5Client, OrderManager};
-# #[cfg(feature = "async")]
-# async fn example(client: &Mt5Client, mut manager: OrderManager) -> Result<(), Box<dyn std::error::Error>> {
-#     let mut trade_sub = client.subscribe_trade()?;
-#     tokio::spawn(async move {
-#         while let Ok(Some(event)) = trade_sub.recv_checked().await {
-#             manager.apply_trade_event(&event);
-#         }
-#     });
-#     Ok(())
-# }
+use mt5_bridge::{Mt5Client, OrderManager};
+#[cfg(feature = "async")]
+async fn example(client: &Mt5Client, mut manager: OrderManager) -> Result<(), Box<dyn std::error::Error>> {
+    let mut trade_sub = client.subscribe_trade()?;
+    tokio::spawn(async move {
+        while let Ok(Some(event)) = trade_sub.recv_checked().await {
+            manager.apply_trade_event(&event);
+        }
+    });
+    Ok(())
+}
 ```
 
 This enables sub-millisecond local state transitions for fills and closes while reserving full snapshot reconciliation (`manager.reconcile(&client)`) for startup, reconnects, or periodic drift verification.

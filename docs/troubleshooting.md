@@ -37,8 +37,8 @@
 
 ## 8. Python `order_send` rejected: "a stop loss is required for every order"
 
-- **Cause**: Bridge safety policy requires `sl > 0` on every order submission.
-- **Fix**: Always pass a non-zero `sl` (stop loss) when calling `order_send`. Orders without SL are intentionally rejected.
+- **Cause**: Bridge safety policy requires `sl > 0` on every order submission. The EA gate (`InpRequireSecret`/risk checks) and the client `SafetyPolicy` both enforce this; `SafetyPolicy` defaults to `require_stop_loss=True` but can be set to `require_stop_loss=False` to allow orders without a stop loss.
+- **Fix**: Always pass a non-zero `sl` (stop loss) when calling `order_send`, or set `SafetyPolicy(require_stop_loss=False)` on the `OrderManager` if your strategy intentionally submits orders without a stop loss.
 
 ## 9. Wheel build fails with `maturin build`
 

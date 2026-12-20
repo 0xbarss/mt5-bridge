@@ -2,13 +2,13 @@
 
 `mt5-bridge-py` provides PyO3 bindings for `mt5-bridge`, exposing a synchronous `Client`, an asynchronous `AsyncClient` (Tokio-backed), and a multi-terminal `Mt5Manager` to Python. All connect directly over Windows Named Pipes to the `mt5_bridge.mq5` Expert Advisor running inside MetaTrader 5.
 
-Install under Wine Python 3.11+:
+Install with pip:
 
 ```bash
-# Build the module (maturin) or use the prebuilt .pyd
-# Then:
-wine python.exe -m mt5_bridge_py
+pip install mt5-bridge-py
 ```
+
+PyPI currently provides Windows wheels only; it does not provide a native Linux wheel. Under Wine on Linux, build from source with maturin (see the [Python crate README](../../crates/mt5-bridge-py/README.md) for cross-compile instructions).
 
 ---
 
@@ -566,12 +566,12 @@ asyncio.run(main())
 ## Test Suites
 
 Offline smoke and fake-pipe tests (no live MT5 terminal required, run in CI):
-- `crates/mt5-bridge-py/tests/test_import.py` (8 tests: exports, exceptions, retcodes, `OrderManager`, `.pyi` stubs)
-- `crates/mt5-bridge-py/tests/test_fake_pipe.py` (17 tests: market data, filters, chunked history, NumPy/namedtuple/typed-column output, `OrderManager`, streaming, `AsyncClient`, latency metrics, session lifecycle, disconnect subscription, supervised reconnect, position book, tick conflation)
+- `crates/mt5-bridge-py/tests/test_import.py` (exports, exceptions, retcodes, `OrderManager`, `.pyi` stubs)
+- `crates/mt5-bridge-py/tests/test_fake_pipe.py` (market data, filters, chunked history, NumPy/namedtuple/typed-column output, `OrderManager`, streaming, `AsyncClient`, latency metrics, session lifecycle, disconnect subscription, supervised reconnect, position book, tick conflation)
 
 Live-terminal integration suites (run against a running MT5 terminal under Windows or Wine Python 3.11+):
-- `crates/mt5-bridge-py/tests/test_all_features.py` (9 integration test functions)
-- `crates/mt5-bridge-py/tests/test_async_only.py` (6 async integration test functions)
+- `crates/mt5-bridge-py/tests/test_all_features.py` (sync client end-to-end suite)
+- `crates/mt5-bridge-py/tests/test_async_only.py` (async client suite)
 
 | Category | Tests |
 | :--- | :--- |
@@ -597,6 +597,8 @@ MT5_PIPE_SECRET=test wine python.exe crates/mt5-bridge-py/tests/test_all_feature
 # Async-only test suite
 MT5_PIPE_SECRET=test wine python.exe crates/mt5-bridge-py/tests/test_async_only.py
 ```
+
+## Related Documents
 
 - [MetaTrader5 Migration Guide](metatrader5-migration.md) — migrating from the official `MetaTrader5` package
 - [Getting Started](getting-started.md) — installation, EA setup, Wine setup

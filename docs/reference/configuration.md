@@ -23,6 +23,7 @@ Set these in the EA inputs when attaching to a chart in MT5. All values can be o
 | `InpPipeSecret` | `string` | `""` | Shared secret token for client authentication. Set a non-empty value and use `connect_with_secret()` from the client. |
 | `InpRequireSecret` | `bool` | `true` | Require non-empty secret before allowing init. Set `false` to opt out (not recommended for production). |
 | `InpEnforceMagicNumber` | `bool` | `true` | Restrict send/modify/close to `InpMagicNumber`. Set `false` if multiple strategies share the terminal. |
+| `InpRequireStopLoss` | `bool` | `true` | Reject orders without a stop loss (`sl = 0`). Set `false` to allow unprotected orders when the strategy manages its own protection externally. |
 | `InpPipeSDDL` | `string` | `"D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;OW)"` | SDDL restricting pipe access to owner, SYSTEM, and admins (Windows only). |
 | `InpConvertToUTC` | `bool` | `true` | Convert broker history/tick timestamps to UTC. Set `false` for raw broker server timestamps. |
 | `InpTimerIntervalMs` | `int` | `1` | EA timer / pipe-drain loop frequency in ms. Lower = more responsive, higher CPU. |

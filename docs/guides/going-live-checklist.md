@@ -17,6 +17,7 @@ Use this checklist before running `mt5-bridge` against a live (non-demo) account
 - [ ] Pipe secret read from environment (`MT5_PIPE_SECRET`) or secrets manager — **never hardcoded**
 - [ ] Pipe secret never logged or leaked to stdout/files
 - [ ] `InpEnforceMagicNumber = true` and client magic matches `InpMagicNumber` (`EA_DEFAULT_MAGIC = 20240101`)
+- [ ] `InpRequireStopLoss = true` on the EA (default) — rejects orders without a stop loss; set `false` only if the strategy manages its own protection externally
 - [ ] `InpPipeSDDL` restricts pipe access to owner/SYSTEM/admins (Windows)
 - [ ] Broker account password **never** passed to `connect()` or `connect_with_pipe()` — `password` is the pipe secret
 

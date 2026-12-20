@@ -6,9 +6,11 @@ use super::client::Mt5Client;
 impl Mt5Client {
     /// Send a trading order (Market Buy/Sell or Limit/Stop orders).
     pub fn order_send(&self, req: &OrderRequest) -> Result<TradeResult> {
-        // `validate_for_submit` additionally requires a stop loss: an order
-        // without one would be placed unprotected.
-        req.validate_for_submit()?;
+        // Basic request validation only; stop-loss enforcement is delegated to
+        // the EA's InpRequireStopLoss input (and to OrderManager::submit_order's
+        // SafetyPolicy for managed orders). Direct clients do not add a second,
+        // redundant SL gate.
+        req.validate()?;
         self.direct.order_send(req)
     }
 

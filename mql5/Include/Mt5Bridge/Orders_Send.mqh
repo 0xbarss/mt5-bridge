@@ -167,11 +167,13 @@ void HandleOrderSend(long h, const uchar &payload[], uint len) {
         return;
     }
 
-    // A stop loss is mandatory. sl == 0.0 is the "no stop" sentinel that MT5
-    // understands, so accepting it would place the order unprotected. The
-    // Rust side refuses such orders too; the EA enforces it as well so a
-    // malformed request from any other client cannot slip through.
-    if (sl <= 0.0) {
+    // Stop loss policy controlled by InpRequireStopLoss (default true).
+    // sl == 0.0 is the "no stop" sentinel that MT5 understands. When
+    // InpRequireStopLoss is enabled, orders without SL are rejected so a
+    // malformed request from any client cannot slip through unprotected.
+    // Strategies that manage their own protection externally can set
+    // InpRequireStopLoss = false to allow unprotected orders.
+    if (InpRequireStopLoss && sl <= 0.0) {
         Print("MT5Bridge: refusing an order without a stop loss — sym=", sym, " (sl=", DoubleToString(sl, 8), ")");
         SendError(h);
         return;

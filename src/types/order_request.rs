@@ -648,12 +648,13 @@ impl OrderRequest {
         Ok(())
     }
 
-    /// Additional checks that apply to an order **on its way to the venue**.
+    /// Additional checks that apply to an order **on its way to the venue**, used by
+    /// [`OrderManager::submit_order`] when [`SafetyPolicy::require_stop_loss`] is set.
     ///
     /// A stop loss is mandatory: `0.0` is the "no stop" sentinel the terminal
     /// understands, so an order with it would be placed unprotected. The
-    /// Expert Advisor rejects such orders too, but the check belongs here as
-    /// well — one layer before the wire.
+    /// Expert Advisor rejects such orders too (`InpRequireStopLoss`), but the check
+    /// belongs here as well — one layer before the wire.
     pub fn validate_for_submit(&self) -> Result<(), Mt5Error> {
         self.validate_for_submit_with_policy(true)
     }
@@ -739,5 +740,42 @@ impl OrderRequest {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validate_for_submit_with_policy_allows_no_sl_when_opted_out() {
+        let req = OrderRequest::buy("EURUSD", 0.1); // stop_loss = 0.0
+        assert!(req.validate_for_submit_with_policy(false).is_ok());
+    }
+
+    #[test]
+    fn validate_for_submit_with_policy_rejects_no_sl_when_required() {
+        let req = OrderRequest::buy("EURUSD", 0.1); // stop_loss = 0.0
+        let err = req.validate_for_submit_with_policy(true).unwrap_err();
+        assert!(
+            err.to_string().contains("stop loss is required"),
+            "error should mention stop loss: {err}"
+        );
+    }
+
+    #[test]
+    fn validate_for_submit_with_policy_accepts_sl_when_required() {
+        let req = OrderRequest::buy("EURUSD", 0.1).stop_loss(1.0800);
+        assert!(req.validate_for_submit_with_policy(true).is_ok());
+    }
+
+    #[test]
+    fn validate_for_submit_rejects_no_sl_by_default() {
+        let req = OrderRequest::buy("EURUSD", 0.1); // stop_loss = 0.0
+        let err = req.validate_for_submit().unwrap_err();
+        assert!(
+            err.to_string().contains("stop loss is required"),
+            "error should mention stop loss: {err}"
+        );
     }
 }

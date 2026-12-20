@@ -2787,4 +2787,25 @@ mod tests {
         client.shutdown().unwrap();
         server_thread.join().unwrap();
     }
+
+    #[test]
+    fn order_send_uses_basic_validation_only_not_stop_loss() {
+        // Mt5Client::order_send uses plain validate(), so an order without SL
+        // passes client-side validation; the EA's InpRequireStopLoss decides.
+        let client = crate::testing::FakeEaServer::connect(Default::default()).unwrap();
+        let unprotected = OrderRequest::buy("EURUSD", 0.1); // stop_loss = 0.0
+                                                            // Client-side validation passes; wire round-trip to FakeEaServer succeeds.
+        let trade_res = client.order_send(&unprotected).unwrap();
+        assert_eq!(trade_res.order, 1000);
+        client.shutdown().unwrap();
+    }
+
+    #[test]
+    fn order_send_with_stop_loss_still_works() {
+        let client = crate::testing::FakeEaServer::connect(Default::default()).unwrap();
+        let protected = OrderRequest::buy("EURUSD", 0.1).stop_loss(1.0800);
+        let trade_res = client.order_send(&protected).unwrap();
+        assert_eq!(trade_res.order, 1000);
+        client.shutdown().unwrap();
+    }
 }

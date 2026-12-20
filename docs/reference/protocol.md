@@ -537,3 +537,4 @@ To achieve idempotent order submissions without exceeding MT5's 31-byte order-co
 | `InpMaxRequestsPerTimer` | 64 | EA default | Maximum requests drained per timer tick. |
 | `InpMaxTimerBudgetUs` | 5,000 µs | EA default | Execution time cap per timer tick to prevent UI starvation. |
 | `InpEnforceMagicNumber` | `true` | EA default | Rejects trades where magic does not match EA configuration. |
+| `InpRequireStopLoss` | `true` | EA default | Rejects orders without a stop loss (`sl = 0`) unless disabled. |

@@ -273,7 +273,7 @@ client.shutdown()
 
 MT5 order comments are limited to 31 bytes. Comments longer than the limit are truncated at a UTF-8 character boundary.
 
-> Bridge safety policy: `order_send` requires `sl > 0` (a stop loss is mandatory). Orders without SL are rejected with "a stop loss is required for every order".
+> Stop-loss policy: `order_send` defers stop-loss enforcement to the EA's `InpRequireStopLoss` input (default `true`), which rejects orders without a stop loss. Strategies that manage their own protection externally can set `InpRequireStopLoss = false` on the EA.
 
 ---
 

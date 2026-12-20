@@ -38,6 +38,7 @@ Set these in the EA inputs when attaching to a chart:
 | `InpPipeSecret` | `string` | `""` | Shared secret token for client authentication |
 | `InpRequireSecret` | `bool` | `true` | Require non-empty secret before allowing init (set `false` to opt out) |
 | `InpEnforceMagicNumber` | `bool` | `true` | Restrict send/modify/close to `InpMagicNumber` |
+| `InpRequireStopLoss` | `bool` | `true` | Reject orders without a stop loss (`sl = 0`) |
 | `InpPipeSDDL` | `string` | `"D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;OW)"` | SDDL restricting pipe access to owner, SYSTEM, admins |
 | `InpConvertToUTC` | `bool` | `true` | Convert broker history/tick timestamps to UTC |
 | `InpTimerIntervalMs` | `int` | `1` | EA timer / pipe-drain loop frequency (ms) |

@@ -126,7 +126,7 @@ Measured in release profile across in-process duplex transport and live Wine Nam
 
 ## 6. Python Bindings & Live Multi-Terminal Dispatch
 
-Measured under Wine Python 3.14.10 (`mt5_bridge_py`) against two live MT5 terminals (`mt5bridge` and `mt5bridge_2`, `secret='test'`):
+Measured under Wine Python 3.14.10 (`mt5_bridge_py`) against two live MT5 terminals (`mt5bridge` and `mt5bridge_2`, `secret=os.environ['MT5_PIPE_SECRET']`):
 
 | Metric | Value | Notes |
 | :--- | :--- | :--- |
@@ -153,7 +153,7 @@ Measured under Wine Python 3.14.10 (`mt5_bridge_py`) against two live MT5 termin
 
 ## Related Documents
 
-- [Architecture](../concepts/architecture.md) — concurrency model, latency expectations
-- [API Reference](../reference/rust-api.md) — `Mt5Client`, streaming, data structures
-- [Streaming](../guides/streaming.md) — push vs polling, backpressure policies
-- [Protocol Specification](../reference/protocol.md) — wire framing, command table, struct layouts
+- [Architecture](concepts/architecture.md) — concurrency model, latency expectations
+- [API Reference](reference/rust-api.md) — `Mt5Client`, streaming, data structures
+- [Streaming](guides/streaming.md) — push vs polling, backpressure policies
+- [Protocol Specification](reference/protocol.md) — wire framing, command table, struct layouts

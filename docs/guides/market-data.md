@@ -17,7 +17,7 @@ Fetching symbols, ticks, bars, rates, ticks, calendar events, and account/termin
 use mt5_bridge::Mt5Client;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let client = Mt5Client::connect_with_secret("test")?;
+    let client = Mt5Client::connect_with_secret(&std::env::var("MT5_PIPE_SECRET")?)?;
 
     let symbols = client.symbols()?;
     println!("{} symbols available", symbols.len());
@@ -30,9 +30,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ```
 
 ```python
+import os
 import mt5_bridge_py as mb
 
-client = mb.Client.connect_with_secret("test")
+client = mb.Client.connect_with_secret(os.environ["MT5_PIPE_SECRET"])
 symbols = client.symbols()
 print(f"{len(symbols)} symbols available")
 

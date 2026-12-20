@@ -8,17 +8,18 @@ Install with pip:
 pip install mt5-bridge-py
 ```
 
-PyPI currently provides Windows wheels only; it does not provide a native Linux wheel. Under Wine on Linux, build from source with maturin (see the [Python crate README](../../crates/mt5-bridge-py/README.md) for cross-compile instructions).
+Before installing, make sure the `mt5_bridge.mq5` Expert Advisor is compiled and attached to a chart in MT5 — see [Install the Expert Advisor](../getting-started/install-ea.md). For full installation details including Wine setup and cross-compilation, see [Quick Start — Python](../getting-started/quickstart-python.md) → Step 2.
 
 ---
 
 ## Quick Start
 
 ```python
+import os
 import mt5_bridge_py as mb
 
 # Connect using the pipe secret token
-client = mb.Client.connect_with_secret("test")
+client = mb.Client.connect_with_secret(os.environ["MT5_PIPE_SECRET"])
 
 # Account information
 acct = client.account_info()
@@ -126,6 +127,18 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 
 > **Pipe authentication, not broker login:** The Expert Advisor attaches to an already logged-in MT5 terminal. Never pass your live broker account password to `connect` or `connect_with_pipe`; pass the shared `InpPipeSecret` token instead, or use `connect_with_secret(secret)`. Setting `login`/`server` only validates that the client is talking to the expected terminal account and broker.
 
+### Client Types: `Client` vs `AsyncClient` vs `ReconnectingClient` vs `Mt5Manager`
+
+| | `Client` | `AsyncClient` | `ReconnectingClient` | `Mt5Manager` |
+|---|---|---|---|---|
+| **Interface** | Synchronous (blocking) | Async (Tokio-backed, never blocks event loop) | Async, supervised with auto-reconnect | Multi-terminal manager |
+| **Best for** | Simple scripts, blocking workflows | Asyncio apps, non-blocking I/O | Production bots needing auto-reconnect | Multiple terminals/accounts in one process |
+| **Reconnect** | Manual | Manual | Automatic with exponential backoff | Manual per terminal |
+| **Event streaming** | Callbacks + polling | Async iterator `client.events()` | Built-in conflated subscriptions | Per-terminal handles |
+| **Priority scheduling** | No | No | Yes (P1 trading > P2 market data > P3 bulk) | No |
+| **Tick conflation** | No | No | Yes (per-symbol watch channel) | No |
+
+
 ### Session Lifecycle
 
 | Method | Returns | Description |
@@ -142,18 +155,14 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 Example:
 
 ```python
-client = mb.Client.connect_with_secret("test")
+import os
+client = mb.Client.connect_with_secret(os.environ["MT5_PIPE_SECRET"])
 client.wait_ready(2000)
 print(client.session_state())  # LifecycleState.Ready
-
-stream = client.session_state_stream()
-print(stream.current)  # LifecycleState.Ready
-state = stream.recv(1000)  # blocks until next state change or timeout
-
-disc = client.subscribe_disconnect()
-assert disc.try_recv() is False
 client.shutdown()
-assert disc.recv(1000) is True  # disconnect notification
+```
+
+For full lifecycle streaming examples (`session_state_stream()`, `subscribe_disconnect()`, async iteration), see [Streaming](../guides/streaming.md) → Session Lifecycle Streams.
 
 ### Market Data
 
@@ -213,9 +222,10 @@ assert disc.recv(1000) is True  # disconnect notification
 `BookSnapshot` with imbalance and weighted-mid metrics:
 
 ```python
+import os
 import mt5_bridge_py as mb
 
-client = mb.Client.connect_with_secret("test")
+client = mb.Client.connect_with_secret(os.environ["MT5_PIPE_SECRET"])
 client.subscribe_book("EURUSD")
 
 stream = mb.BookStream("EURUSD", throttle_ms=100)
@@ -347,40 +357,7 @@ MT5 order comments are limited to 31 bytes. Comments longer than the limit are t
 
 ### Example: Async Event Streaming
 
-```python
-import asyncio
-import mt5_bridge_py as mb
-
-async def main():
-    client = mb.AsyncClient.connect_with_secret("test")
-
-    # Register a callback invoked on each event
-    def on_event(event_type: int, payload: bytes):
-        print(f"Event type={event_type}, payload_len={len(payload)}")
-
-    client.register_event_callback(on_event)
-
-    # Consume events via async iterator
-    count = 0
-    async for event in client.events():
-        print(f"PyEvent: type={event.event_type}, payload={event.payload[:20]}")
-        count += 1
-        if count >= 5:
-            break
-
-    # Queue observability
-    print(f"Dropped: {client.events_dropped_total()}")
-    print(f"Orphans: {client.get_orphan_count()}")
-
-    # Single poll
-    ev = client.poll_event(100)
-    if ev is not None:
-        print(f"Polled: type={ev.event_type}")
-
-    await client.shutdown()
-
-asyncio.run(main())
-```
+See [Streaming](../guides/streaming.md) → Python Event Streaming for the full async event streaming example.
 
 ### Concurrent Multi-Terminal Dispatch (`Mt5Manager`)
 
@@ -407,8 +384,8 @@ import mt5_bridge_py as mb
 async def trade_both_async():
     mgr = mb.Mt5Manager()
     h1, h2 = await asyncio.gather(
-        mgr.connect_async("term1", pipe_name="mt5bridge", secret="test"),
-        mgr.connect_async("term2", pipe_name="mt5bridge_2", secret="test"),
+        mgr.connect_async("term1", pipe_name="mt5bridge", secret=os.environ["MT5_PIPE_SECRET"]),
+        mgr.connect_async("term2", pipe_name="mt5bridge_2", secret=os.environ["MT5_PIPE_SECRET"]),
     )
     t1, t2 = await asyncio.gather(h1.symbol_tick("EURUSD"), h2.symbol_tick("EURUSD"))
     r1, r2 = await asyncio.gather(
@@ -421,8 +398,8 @@ async def trade_both_async():
 # Sync: concurrent multi-terminal calls via ThreadPoolExecutor (GIL released)
 def trade_both_sync():
     mgr = mb.Mt5Manager()
-    h1 = mgr.connect("term1", pipe_name="mt5bridge", secret="test")
-    h2 = mgr.connect("term2", pipe_name="mt5bridge_2", secret="test")
+    h1 = mgr.connect("term1", pipe_name="mt5bridge", secret=os.environ["MT5_PIPE_SECRET"])
+    h2 = mgr.connect("term2", pipe_name="mt5bridge_2", secret=os.environ["MT5_PIPE_SECRET"])
     with ThreadPoolExecutor(max_workers=2) as pool:
         f1 = pool.submit(h1.account_info)
         f2 = pool.submit(h2.account_info)
@@ -602,5 +579,5 @@ MT5_PIPE_SECRET=test wine python.exe crates/mt5-bridge-py/tests/test_async_only.
 
 - [MetaTrader5 Migration Guide](../migration/from-metatrader5.md) — migrating from the official `MetaTrader5` package
 - [Getting Started](../getting-started/install-ea.md) — installation, EA setup, Wine setup
-- [Benchmarks](benchmarks.md) — Python streaming performance stats
+- [Benchmarks](../benchmarks.md) — Python streaming performance stats
 - [Protocol Specification](protocol.md) — binary wire protocol used by the Python bindings

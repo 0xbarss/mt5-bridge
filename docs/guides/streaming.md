@@ -7,6 +7,25 @@
 
 Both are built on Tokio async broadcast & mpsc channels (enabled via the default `async` feature).
 
+### Push vs Polling Streams
+
+| | Push Streaming | Polling Streams |
+|---|---|---|
+| **Source** | MT5 `OnTick()`, `OnBookEvent()`, `OnTradeTransaction()`, bar close | Background task polls `symbol_tick()` / `copy_bars()` |
+| **Latency** | Lowest — event arrives as soon as MT5 emits it | Higher — bounded by poll interval |
+| **Backpressure** | `StreamMode::Latest` (drops stale) or `Lossless` (lag detection) | `DropLatest` (default) or `Block` |
+| **Best for** | Execution algorithms, real-time trading, dashboards | Fallback when push unavailable, data recording |
+| **Methods** | `subscribe_ticks`, `subscribe_book`, `subscribe_trade`, `subscribe_bars` | `stream_ticks`, `stream_bars` |
+
+### `StreamMode::Latest` vs `StreamMode::Lossless`
+
+| | `StreamMode::Latest` | `StreamMode::Lossless` |
+|---|---|---|
+| **Behavior on lag** | Drops stale backlog, delivers freshest quote | Retains all quotes, consumer may fall behind |
+| **Lag detection** | None | `RecvError::Lagged(skipped)` via `recv_checked()` |
+| **Best for** | Execution algorithms that need the freshest price | Recording, auditing, telemetry where completeness matters |
+| **Risk** | May miss intermediate quotes | Unbounded memory if consumer is very slow |
+
 ---
 
 ## Real-Time Push Streaming
@@ -18,7 +37,7 @@ use mt5_bridge::{Mt5Client, StreamMode};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let client = Mt5Client::connect_with_secret("my_pipe_secret")?;
+    let client = Mt5Client::connect_with_secret(&std::env::var("MT5_PIPE_SECRET")?)?;
 
     // Option A: Real-time event push subscription directly from MT5 OnTick()
     // StreamMode::Latest (default): Execution stream, drops stale quotes if consumer lags
@@ -67,7 +86,7 @@ use std::time::Duration;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let client = Arc::new(Mt5Client::connect_with_secret("my_pipe_secret")?);
+    let client = Arc::new(Mt5Client::connect_with_secret(&std::env::var("MT5_PIPE_SECRET")?)?);
 
     // Listen for newly closed 1-minute bars
     let mut rx = stream_bars(client, "EURUSD", Timeframe::M1, Duration::from_millis(500), false);
@@ -85,11 +104,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ### Polling Stream Functions
 
-| Function | Signature | Description |
-| :--- | :--- | :--- |
-| `stream_ticks` | `pub fn stream_ticks(client: Arc<Mt5Client>, symbol: &str, poll_interval: Duration) -> mpsc::Receiver<Result<Tick, StreamError>>` | Spawns background task polling `symbol_tick()`, deduplicates identical ticks. |
-| `stream_ticks_with_config` | `pub fn stream_ticks_with_config(client: Arc<Mt5Client>, symbol: &str, config: StreamConfig) -> mpsc::Receiver<Result<Tick, StreamError>>` | Tick streaming with explicit buffer size, interval, and backpressure policy. |
-| `stream_bars` | `pub fn stream_bars(client, symbol, timeframe, poll_interval, include_incomplete) -> mpsc::Receiver<Result<Bar, StreamError>>` | Emits completed `Bar` on candle close. Extended lookback for calendar intervals (W1, MN1). |
+The polling stream functions (`stream_ticks`, `stream_ticks_with_config`, `stream_bars`) are fully documented in the [API Reference](../reference/rust-api.md) → Polling-Based Streams.
 
 ---
 
@@ -111,10 +126,11 @@ The Python `AsyncClient` wraps the same event delivery system:
 
 ```python
 import asyncio
+import os
 import mt5_bridge_py as mb
 
 async def main():
-    client = mb.AsyncClient.connect_with_secret("test")
+    client = mb.AsyncClient.connect_with_secret(os.environ["MT5_PIPE_SECRET"])
 
     # Register a callback invoked on each streamed event
     def on_event(event_type: int, payload: bytes):
@@ -161,7 +177,8 @@ Both `Client` (sync) and `AsyncClient` (async) expose session lifecycle state st
 ### Sync Client
 
 ```python
-client = mb.Client.connect_with_secret("test")
+import os
+client = mb.Client.connect_with_secret(os.environ["MT5_PIPE_SECRET"])
 client.wait_ready(2000)
 
 stream = client.session_state_stream()
@@ -187,7 +204,8 @@ assert stream.recv(1000) == mb.LifecycleState.Stopped
 ### Async Client
 
 ```python
-client = mb.AsyncClient.connect_with_secret("test")
+import os
+client = mb.AsyncClient.connect_with_secret(os.environ["MT5_PIPE_SECRET"])
 await client.wait_ready(2000)
 
 stream = client.session_state_stream()
@@ -255,6 +273,6 @@ async for tick in sub:          # async iteration
 ## Related Documents
 
 - [API Reference](../reference/rust-api.md) — `Mt5Client` streaming method signatures
-- [Benchmarks](benchmarks.md) — push dispatch latency, fanout, jitter stats
+- [Benchmarks](../benchmarks.md) — push dispatch latency, fanout, jitter stats
 - [Architecture](../concepts/architecture.md) — event processing model, queue overflow & observability
 - [Protocol Specification](../reference/protocol.md) — wire framing for tick/trade/book/bar events

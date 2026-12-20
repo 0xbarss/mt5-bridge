@@ -99,5 +99,5 @@ wine target/x86_64-pc-windows-gnu/debug/examples/01_account_info.exe
 
 ## Related Documents
 
-- [CONTRIBUTING.md](../CONTRIBUTING.md) — contributing guidelines, commit conventions, PR process
+- [CONTRIBUTING.md](../../CONTRIBUTING.md) — contributing guidelines, commit conventions, PR process
 - [Going-Live Checklist](../guides/going-live-checklist.md) — pre-production verification checklist

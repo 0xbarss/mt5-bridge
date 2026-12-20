@@ -87,6 +87,6 @@
 
 ## Related Documents
 
-- [Getting Started](../getting-started/install-ea.md) — installation prerequisites and setup
-- [Architecture](../concepts/architecture.md) — security model, IPC, state machine
-- [API Reference](../reference/rust-api.md) — error variants and method signatures
+- [Getting Started](getting-started/install-ea.md) — installation prerequisites and setup
+- [Architecture](concepts/architecture.md) — security model, IPC, state machine
+- [API Reference](reference/rust-api.md) — error variants and method signatures

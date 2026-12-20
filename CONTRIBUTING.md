@@ -82,18 +82,123 @@ cargo check --examples
 
 ### Testing
 
-Run the test suite:
+Run the full test suite (all features, all crates):
 
 ```bash
-cargo test
+cargo test --all-features
 ```
 
-This verifies:
-- Wire struct memory layouts (`Mt5SymInfo`, `Mt5Rate`, `Mt5Tick`, `Mt5TradeResult`).
-- Timeframe mappings, conversions, and serialization.
-- Mathematical helpers (lot rounding, typical price, profit calculation).
+Run only the core crate tests:
 
----
+```bash
+cargo test --all-features -p mt5-bridge
+```
+
+Format and lint (both must pass clean before commit):
+
+```bash
+cargo fmt --all -- --check
+cargo fmt --all
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+```
+
+Production code (`src/`) must not use `.unwrap()` or `.expect()` — only test modules may.
+
+#### Live Wine Tests (Authoritative)
+
+Linux-native `cargo test` is only a smoke check. The authoritative verification is the Windows `.exe` test binaries executed under Wine against a running MetaTrader 5 terminal:
+
+```bash
+# Cross-compile the live integration test binary
+cargo test --all-features -p mt5-bridge --test live_integration --target x86_64-pc-windows-gnu --no-run
+
+# Run under Wine against live MT5 demo
+MT5_PIPE_SECRET=test MT5_DEMO_ACCOUNT=1 MT5_REQUIRE_LIVE=1 \
+  wine target/x86_64-pc-windows-gnu/debug/live_integration.exe
+```
+
+Before running live tests, confirm:
+1. MetaTrader 5 terminal is running under Wine.
+2. The compiled EA has been reloaded in the terminal.
+3. `MT5_PIPE_SECRET`, `MT5_DEMO_ACCOUNT`, `MT5_REQUIRE_LIVE` are set.
+
+#### Python Tests
+
+Run under Wine Python against live MT5:
+
+```bash
+# Sync client end-to-end suite
+MT5_PIPE_SECRET=test wine python.exe crates/mt5-bridge-py/tests/test_all_features.py
+
+# Async-only test suite
+MT5_PIPE_SECRET=test wine python.exe crates/mt5-bridge-py/tests/test_async_only.py
+
+# Module import smoke test
+wine python.exe crates/mt5-bridge-py/tests/test_import.py
+```
+
+#### MSRV
+
+MSRV is pinned at Rust 1.81 for CI. `clap` is pinned to 4.4.18 (clap_lex 0.6.0) for MSRV compatibility:
+
+```bash
+cargo +1.81.0 check --all-features
+```
+
+#### Fuzz Targets
+
+Fuzz targets are defined in `fuzz/Cargo.toml` under `fuzz/fuzz_targets/`. Run from the repo root:
+
+```bash
+cargo fuzz
+```
+
+#### Benchmarks
+
+```bash
+cargo bench --bench benchmarks
+cargo bench --bench latency_harness
+cargo bench --bench push_probe
+cargo bench --bench mt5_extensive_benchmark
+cargo bench --bench pipe_benchmark
+```
+
+#### Cross-Compile Examples for Wine
+
+```bash
+cargo build --all-features --examples --target x86_64-pc-windows-gnu
+```
+
+Run any example under Wine:
+
+```bash
+wine target/x86_64-pc-windows-gnu/debug/examples/01_account_info.exe
+```
+
+#### CI Checks
+
+The following jobs run on every push and pull request to `main` (see `.github/workflows/ci.yml`):
+
+| Job | Runs on | Description |
+|---|---|---|
+| `rust-check` | ubuntu-latest | `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings`, `cargo test --all-features --verbose`, `cargo doc --all-features --no-deps` |
+| `feature-matrix` | ubuntu-latest | `cargo check` and `cargo clippy -D warnings` for each feature combination: `--no-default-features`, `async`, `serde_json`, `wal`, `--all-features` |
+| `dependency-audit` | ubuntu-latest | `cargo deny check` and `cargo audit` |
+| `coverage` | ubuntu-latest | `cargo llvm-cov --all-features` (uploaded to Codecov) |
+| `msrv` | ubuntu-latest | `cargo check --all-features` on Rust 1.81.0 |
+| `fuzz` | ubuntu-latest | `cargo fmt --check`, `cargo clippy -D warnings`, `cargo fuzz build` (nightly) |
+| `python-package` | windows-latest | Build wheel with maturin, `pip install`, `pytest tests/test_import.py tests/test_fake_pipe.py` (Python 3.12) |
+| `python-fake-pipe` | ubuntu-latest | Same Python tests on Linux |
+| `windows-build` | windows-latest | `cargo test --all-features` on Windows natively |
+
+Before opening a PR, run locally:
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --all-features
+```
+
 
 ## Commit Message Conventions
 

@@ -2,6 +2,16 @@
 
 Comprehensive reference for public structs, enums, methods, and functions in `mt5-bridge`.
 
+## Getting Started
+
+For step-by-step installation and connection, see:
+
+| Task | Page |
+| :--- | :--- |
+| Install the EA in MT5 | [Install the Expert Advisor](../getting-started/install-ea.md) |
+| Connect from Rust | [Quick Start — Rust](../getting-started/quickstart-rust.md) |
+| Configuration (EA inputs, env vars, features) | [Configuration Reference](configuration.md) |
+
 ---
 
 ## `Mt5Client`

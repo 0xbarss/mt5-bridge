@@ -14,6 +14,16 @@ utc_timestamp = TimeTradeServer() - TimeGMT()
 - `time_msc` fields are UTC milliseconds.
 - Applies to bars, ticks, deals, and calendar events.
 
+### `InpConvertToUTC` On vs Off
+
+| | `InpConvertToUTC = true` (default) | `InpConvertToUTC = false` |
+|---|---|---|
+| **Timestamps** | UTC Unix seconds / milliseconds | Raw broker trade server time |
+| **DST handling** | Automatic — consistent across DST shifts | None — offsets shift with broker DST |
+| **Historical alignment** | Consistent across DST transitions | May shift by ±1 hour at DST boundaries |
+| **Best for** | Backtesting, multi-broker portfolios, UTC-based systems | Matching broker UI exactly, raw server time needed |
+| **Read via** | `terminal_info().convert_to_utc == true` | `terminal_info().convert_to_utc == false` |
+
 ## Daylight Saving Time (DST)
 
 Forex brokers frequently shift offsets between **UTC+2 (winter)** and **UTC+3 (summer)**. If exact historical candle alignment across DST transitions is critical:

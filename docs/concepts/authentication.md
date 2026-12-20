@@ -32,11 +32,12 @@ client = mb.Client.connect_with_secret(os.environ["MT5_PIPE_SECRET"])
 `password` is the pipe secret (`InpPipeSecret`), not the broker password. Non-zero `login` and non-empty `server` are cross-checked against the account/server already attached to the terminal:
 
 ```rust
-let client = Mt5Client::connect(12345678, "my_pipe_secret", "Broker-Demo")?;
+let client = Mt5Client::connect(12345678, &std::env::var("MT5_PIPE_SECRET")?, "Broker-Demo")?;
 ```
 
 ```python
-client = mb.Client.connect(login=12345678, password="my_pipe_secret", server="Broker-Demo")
+import os
+client = mb.Client.connect(login=12345678, password=os.environ["MT5_PIPE_SECRET"], server="Broker-Demo")
 ```
 
 ### `connect_with_pipe(pipe_name, secret=...)` — Multi-Terminal

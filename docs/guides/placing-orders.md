@@ -17,7 +17,7 @@ Market orders, pending orders, error handling, querying positions, and tick-alig
 use mt5_bridge::{Level, Mt5Client, OrderRequest, EA_DEFAULT_MAGIC};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let client = Mt5Client::connect_with_secret("my_pipe_secret")?;
+    let client = Mt5Client::connect_with_secret(&std::env::var("MT5_PIPE_SECRET")?)?;
     let symbol = "EURUSD";
 
     let tick = client.symbol_tick(symbol)?;
@@ -68,9 +68,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ### Python
 
 ```python
+import os
 import mt5_bridge_py as mb
 
-client = mb.Client.connect_with_secret("test")
+client = mb.Client.connect_with_secret(os.environ["MT5_PIPE_SECRET"])
 tick = client.symbol_tick("EURUSD")
 info = client.symbol_info("EURUSD")
 
@@ -109,7 +110,7 @@ use chrono::Utc;
 use mt5_bridge::{Mt5Client, OrderRequest, OrderType};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let client = Mt5Client::connect_with_secret("my_pipe_secret")?;
+    let client = Mt5Client::connect_with_secret(&std::env::var("MT5_PIPE_SECRET")?)?;
     let symbol = "EURUSD";
 
     let tick = client.symbol_tick(symbol)?;
@@ -141,10 +142,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ### Python
 
 ```python
+import os
 import mt5_bridge_py as mb
 import time
 
-client = mb.Client.connect_with_secret("test")
+client = mb.Client.connect_with_secret(os.environ["MT5_PIPE_SECRET"])
 tick = client.symbol_tick("EURUSD")
 info = client.symbol_info("EURUSD")
 
@@ -211,7 +213,7 @@ fn place_trade(client: &Mt5Client, req: &OrderRequest) {
 use mt5_bridge::Mt5Client;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let client = Mt5Client::connect_with_secret("test")?;
+    let client = Mt5Client::connect_with_secret(&std::env::var("MT5_PIPE_SECRET")?)?;
 
     // Query all open positions (optionally filtered by magic number or symbol)
     let positions = client.positions_filtered(Some(998877), Some("EURUSD"))?;
@@ -257,6 +259,20 @@ let sl_price = calculate_sl_ticks(entry_price, 50, true, tick_size, digits);
 // Calculate exact Take Profit 100 ticks above entry (1.08600)
 let tp_price = calculate_tp_ticks(entry_price, 100, true, tick_size, digits);
 ```
+
+## Raw `order_send` vs `OrderManager`
+
+| | Raw `order_send` / `client.order_send` | `OrderManager::submit_order` |
+|---|---|---|
+| **Best for** | Simple one-off trades, scripts | Production strategies, mission-critical trading |
+| **Idempotency** | No — every call sends a new order to the broker | Yes — `client_order_id` deduplication prevents duplicates |
+| **Uncertain execution** | You handle `UnknownExecutionState` manually | Automatically flags as `Unknown`, blocks retries until reconciled |
+| **Durability** | None | Write-ahead journal before wire transmission |
+| **Reconciliation** | Manual | Automatic on startup and reconnect |
+| **Thread safety** | `Mt5Client` is thread-safe | `SharedOrderManager` for multi-threaded access |
+| **Retry safety** | Caller decides | `retry_order()` requires definitive rejection/cancellation first |
+
+Use raw `order_send` for simple scripts. Use `OrderManager` for production trading where duplicate orders or uncertain executions could cause financial loss.
 
 ---
 

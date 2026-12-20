@@ -175,11 +175,12 @@ Python `Mt5Manager` for multi-terminal dispatch:
 
 ```python
 import asyncio
+import os
 import mt5_bridge_py as mb
 
 async def main():
     mgr = mb.Mt5Manager()
-    handle = await mgr.connect_async("main", pipe_name="mt5bridge", secret="test")
+    handle = await mgr.connect_async("main", pipe_name="mt5bridge", secret=os.environ["MT5_PIPE_SECRET"])
     acct = await handle.account_info()
     print(f"Balance: {acct.balance} {acct.currency}")
     await mgr.disconnect_all_async()

@@ -16,8 +16,8 @@ The `mt5_bridge.mq5` Expert Advisor runs inside MetaTrader 5 as a named-pipe ser
 1. Open MetaTrader 5.
 2. Click **File → Open Data Folder**.
 3. Navigate to `MQL5/Experts/` inside the opened folder.
-4. Copy [`mql5/Experts/mt5_bridge.mq5`](../mql5/Experts/mt5_bridge.mq5) into that folder.
-5. Copy the [`mql5/Include/Mt5Bridge/`](../mql5/Include/Mt5Bridge/) directory into MT5's `MQL5/Include/` folder (the EA includes headers such as `Orders_Modify.mqh` from there).
+4. Copy [`mql5/Experts/mt5_bridge.mq5`](../../mql5/Experts/mt5_bridge.mq5) into that folder.
+5. Copy the [`mql5/Include/Mt5Bridge/`](../../mql5/Include/Mt5Bridge/) directory into MT5's `MQL5/Include/` folder (the EA includes headers such as `Orders_Modify.mqh` from there).
 6. Press **F4** to open **MetaEditor** (or double-click `mt5_bridge.mq5`).
 7. Press **F7** (Compile). Ensure `0 errors, 0 warnings`. This produces `mt5_bridge.ex5`.
 8. From the **Navigator** (Ctrl+N), expand **Expert Advisors**, find `mt5_bridge`, and drag it onto any active chart (e.g. EURUSD).

@@ -68,11 +68,11 @@ This document details protocol evolution across versions and provides migration 
 
 ### Rust API Renames & Adjustments
 1. **Streaming Method Names:**
-   - `subscribe_trades()` → [`Mt5Client::subscribe_trade()`](../src/client/client_impl/streaming.rs)
-   - `unsubscribe_trades()` → [`Mt5Client::unsubscribe_trade()`](../src/client/client_impl/streaming.rs)
-   - `subscribe_depth()` → [`Mt5Client::subscribe_book()`](../src/client/client_impl/streaming.rs)
-   - `unsubscribe_depth()` → [`Mt5Client::unsubscribe_book()`](../src/client/client_impl/streaming.rs)
-   - Added: [`Mt5Client::subscribe_bars()`](../src/client/client_impl/streaming.rs) / [`unsubscribe_bars()`](../src/client/client_impl/streaming.rs)
+   - `subscribe_trades()` → [`Mt5Client::subscribe_trade()`](../../src/client/client_impl/streaming.rs)
+   - `unsubscribe_trades()` → [`Mt5Client::unsubscribe_trade()`](../../src/client/client_impl/streaming.rs)
+   - `subscribe_depth()` → [`Mt5Client::subscribe_book()`](../../src/client/client_impl/streaming.rs)
+   - `unsubscribe_depth()` → [`Mt5Client::unsubscribe_book()`](../../src/client/client_impl/streaming.rs)
+   - Added: [`Mt5Client::subscribe_bars()`](../../src/client/client_impl/streaming.rs) / [`unsubscribe_bars()`](../../src/client/client_impl/streaming.rs)
 2. **Channel Types:**
    - `subscribe_book` returns `BookSubscription` (with `recv_checked()` sequence gap detection and drop pruning).
    - `subscribe_trade` returns `TradeSubscription` (see [API Reference](../reference/rust-api.md) for current signatures).

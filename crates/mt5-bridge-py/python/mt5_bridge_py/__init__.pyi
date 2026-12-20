@@ -1161,6 +1161,12 @@ class ReconnectingClient:
         sl_price: float,
         tp_mode: str,
         tp_price: float,
+        price_mode: str,
+        price: float,
+        expiration_mode: str,
+        expiration: float,
+        stoplimit_mode: str,
+        stoplimit: float,
     ) -> PyTradeResult: ...
     def register_tick_subscription(self, symbol: str) -> None: ...
     def unregister_tick_subscription(self, symbol: str) -> None: ...
@@ -1303,6 +1309,12 @@ class _SyncClientApi:
         sl: float,
         tp_mode: str,
         tp: float,
+        price_mode: str,
+        price: float,
+        expiration_mode: str,
+        expiration: float,
+        stoplimit_mode: str,
+        stoplimit: float,
     ) -> PyTradeResult: ...
     def order_modify_with_magic(
         self,
@@ -1310,6 +1322,9 @@ class _SyncClientApi:
         magic: int,
         sl_level: str,
         tp_level: str,
+        price_level: str,
+        expiration_level: str,
+        stoplimit_level: str,
     ) -> PyTradeResult: ...
     def order_calc_margin(
         self,
@@ -1544,6 +1559,12 @@ class _AsyncClientApi:
         sl: float,
         tp_mode: str,
         tp: float,
+        price_mode: str,
+        price: float,
+        expiration_mode: str,
+        expiration: float,
+        stoplimit_mode: str,
+        stoplimit: float,
     ) -> PyTradeResult: ...
     async def order_modify_with_magic(
         self,
@@ -1551,6 +1572,9 @@ class _AsyncClientApi:
         magic: int,
         sl_level: str,
         tp_level: str,
+        price_level: str,
+        expiration_level: str,
+        stoplimit_level: str,
     ) -> PyTradeResult: ...
     async def order_calc_margin(
         self,
@@ -2015,6 +2039,12 @@ class DryRunBackend:
         sl_price: float = 0.0,
         tp_mode: str = "keep",
         tp_price: float = 0.0,
+        price_mode: str = "keep",
+        price: float = 0.0,
+        expiration_mode: str = "keep",
+        expiration: float = 0.0,
+        stoplimit_mode: str = "keep",
+        stoplimit: float = 0.0,
     ) -> PyTradeResult: ...
     def __repr__(self) -> str: ...
 
@@ -2081,6 +2111,12 @@ class ReplayBackend:
         sl_price: float = 0.0,
         tp_mode: str = "keep",
         tp_price: float = 0.0,
+        price_mode: str = "keep",
+        price: float = 0.0,
+        expiration_mode: str = "keep",
+        expiration: float = 0.0,
+        stoplimit_mode: str = "keep",
+        stoplimit: float = 0.0,
     ) -> PyTradeResult: ...
     def __repr__(self) -> str: ...
 

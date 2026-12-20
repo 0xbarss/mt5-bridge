@@ -837,21 +837,61 @@ impl FakeEaServer {
                         }
                         x if x == ProtocolCmd::OrderModify as u16 => {
                             let ticket = reader.read_u64().unwrap_or(0);
-                            let res = Mt5TradeResult {
-                                retcode: 10009,
-                                order: ticket,
-                                ..Default::default()
-                            };
-                            let _ = write_frame(
-                                &mut server_stream,
-                                PacketKind::Response,
-                                cmd_id,
-                                1,
-                                req_id,
-                                as_bytes(&res),
-                            )
-                            .await;
-                            false
+                            let sl_mode = reader.read_u8().unwrap_or(0);
+                            let _sl = reader.read_f64().unwrap_or(0.0);
+                            let tp_mode = reader.read_u8().unwrap_or(0);
+                            let _tp = reader.read_f64().unwrap_or(0.0);
+                            let _magic = reader.read_u64().unwrap_or(0);
+                            let price_mode = reader.read_u8().unwrap_or(0);
+                            let price = reader.read_f64().unwrap_or(0.0);
+                            let exp_mode = reader.read_u8().unwrap_or(0);
+                            let _expiration = reader.read_i64().unwrap_or(0);
+                            let stoplimit_mode = reader.read_u8().unwrap_or(0);
+                            let stoplimit = reader.read_f64().unwrap_or(0.0);
+
+                            // Validate: ticket must be non-zero, price/expiration/stoplimit
+                            // must be finite when explicitly set.
+                            let valid = ticket > 0
+                                && matches!(sl_mode, 0..=2)
+                                && matches!(tp_mode, 0..=2)
+                                && matches!(price_mode, 0..=2)
+                                && matches!(exp_mode, 0..=2)
+                                && matches!(stoplimit_mode, 0..=2)
+                                && (price_mode != 2 || price.is_finite())
+                                && (stoplimit_mode != 2 || stoplimit.is_finite());
+
+                            if !valid {
+                                let _ = write_frame(
+                                    &mut server_stream,
+                                    PacketKind::Response,
+                                    cmd_id,
+                                    -1,
+                                    req_id,
+                                    &[],
+                                )
+                                .await;
+                                false
+                            } else {
+                                let mut res = Mt5TradeResult {
+                                    retcode: 10009,
+                                    order: ticket,
+                                    ..Default::default()
+                                };
+                                // Synthetic: reflect the requested price when explicitly set.
+                                if price_mode == 2 {
+                                    res.price = price;
+                                }
+                                let _ = write_frame(
+                                    &mut server_stream,
+                                    PacketKind::Response,
+                                    cmd_id,
+                                    1,
+                                    req_id,
+                                    as_bytes(&res),
+                                )
+                                .await;
+                                false
+                            }
                         }
                         x if x == ProtocolCmd::OrderCalcMargin as u16 => {
                             let side = reader.read_u8().unwrap_or(0);

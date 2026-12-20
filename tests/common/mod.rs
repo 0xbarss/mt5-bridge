@@ -454,6 +454,9 @@ impl TradingBackend for MockBroker {
         magic: u64,
         stop_loss: mt5_bridge::types::Level,
         take_profit: mt5_bridge::types::Level,
+        _price: mt5_bridge::types::Level,
+        _expiration: mt5_bridge::types::Level,
+        _stoplimit: mt5_bridge::types::Level,
     ) -> Result<TradeResult> {
         let mut g = self.inner.lock().unwrap();
         for (p, _) in g.positions.iter_mut() {

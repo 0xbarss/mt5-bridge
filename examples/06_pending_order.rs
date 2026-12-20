@@ -78,6 +78,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         result.order,
         mt5_bridge::types::Level::Set(new_sl),
         mt5_bridge::types::Level::Set(new_tp),
+        mt5_bridge::types::Level::Keep,
+        mt5_bridge::types::Level::Keep,
+        mt5_bridge::types::Level::Keep,
     )?;
     println!(
         "✓ Pending order modified! (retcode: {} - {})",

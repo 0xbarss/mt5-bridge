@@ -49,13 +49,21 @@ pub trait TradingBackend {
         self.order_close_with_magic(ticket, magic)
     }
 
-    /// Modify SL/TP of a position or pending order, verifying ownership by magic number.
+    /// Modify a position or pending order, verifying ownership by magic number.
+    ///
+    /// Updates SL/TP and, for pending orders, also price, expiration, and stoplimit.
+    /// Use [`Level::Keep`] to leave a field unchanged, [`Level::Clear`] to remove it,
+    /// or [`Level::Set(v)`] to set an explicit value.
+    #[allow(clippy::too_many_arguments)]
     fn order_modify_with_magic(
         &self,
         ticket: u64,
         magic: u64,
         stop_loss: Level,
         take_profit: Level,
+        price: Level,
+        expiration: Level,
+        stoplimit: Level,
     ) -> Result<TradeResult>;
 
     /// Calculate the margin required for a hypothetical market order.
@@ -317,8 +325,20 @@ impl TradingBackend for Mt5Client {
         magic: u64,
         stop_loss: Level,
         take_profit: Level,
+        price: Level,
+        expiration: Level,
+        stoplimit: Level,
     ) -> Result<TradeResult> {
-        Mt5Client::order_modify_with_magic(self, ticket, magic, stop_loss, take_profit)
+        Mt5Client::order_modify_with_magic(
+            self,
+            ticket,
+            magic,
+            stop_loss,
+            take_profit,
+            price,
+            expiration,
+            stoplimit,
+        )
     }
 
     fn order_calc_margin(
@@ -566,8 +586,19 @@ impl<T: TradingBackend + ?Sized> TradingBackend for Arc<T> {
         magic: u64,
         stop_loss: Level,
         take_profit: Level,
+        price: Level,
+        expiration: Level,
+        stoplimit: Level,
     ) -> Result<TradeResult> {
-        (**self).order_modify_with_magic(ticket, magic, stop_loss, take_profit)
+        (**self).order_modify_with_magic(
+            ticket,
+            magic,
+            stop_loss,
+            take_profit,
+            price,
+            expiration,
+            stoplimit,
+        )
     }
     fn order_calc_margin(
         &self,
@@ -755,8 +786,19 @@ impl<T: TradingBackend + ?Sized> TradingBackend for &T {
         magic: u64,
         stop_loss: Level,
         take_profit: Level,
+        price: Level,
+        expiration: Level,
+        stoplimit: Level,
     ) -> Result<TradeResult> {
-        (**self).order_modify_with_magic(ticket, magic, stop_loss, take_profit)
+        (**self).order_modify_with_magic(
+            ticket,
+            magic,
+            stop_loss,
+            take_profit,
+            price,
+            expiration,
+            stoplimit,
+        )
     }
     fn order_calc_margin(
         &self,
@@ -990,6 +1032,8 @@ struct DryWorkingOrder {
     stop_loss: f64,
     take_profit: f64,
     price_current: f64,
+    time_expiration: i64,
+    price_stoplimit: f64,
     magic: u64,
 }
 
@@ -1287,6 +1331,8 @@ impl TradingBackend for DryRunBackend {
                     stop_loss: req.stop_loss,
                     take_profit: req.take_profit,
                     price_current,
+                    time_expiration: req.expiration.unwrap_or(0),
+                    price_stoplimit: req.stop_limit,
                     magic: req.magic.unwrap_or(0),
                 });
                 Ok(TradeResult {
@@ -1356,6 +1402,9 @@ impl TradingBackend for DryRunBackend {
         _magic: u64,
         stop_loss: Level,
         take_profit: Level,
+        price: Level,
+        expiration: Level,
+        stoplimit: Level,
     ) -> Result<TradeResult> {
         let mut g = self
             .state
@@ -1385,6 +1434,21 @@ impl TradingBackend for DryRunBackend {
             match take_profit {
                 Level::Set(v) => ord.take_profit = v,
                 Level::Clear => ord.take_profit = 0.0,
+                Level::Keep => {}
+            }
+            match price {
+                Level::Set(v) => ord.price_open = v,
+                Level::Clear => ord.price_open = 0.0,
+                Level::Keep => {}
+            }
+            match expiration {
+                Level::Set(v) => ord.time_expiration = v as i64,
+                Level::Clear => ord.time_expiration = 0,
+                Level::Keep => {}
+            }
+            match stoplimit {
+                Level::Set(v) => ord.price_stoplimit = v,
+                Level::Clear => ord.price_stoplimit = 0.0,
                 Level::Keep => {}
             }
             true
@@ -1720,6 +1784,8 @@ impl TradingBackend for ReplayBackend {
                 stop_loss: recorded.stop_loss,
                 take_profit: recorded.take_profit,
                 price_current: recorded.price,
+                time_expiration: 0,
+                price_stoplimit: 0.0,
                 magic: req.magic.unwrap_or(0),
             });
             Ok(TradeResult {
@@ -1788,6 +1854,9 @@ impl TradingBackend for ReplayBackend {
         _magic: u64,
         stop_loss: Level,
         take_profit: Level,
+        price: Level,
+        expiration: Level,
+        stoplimit: Level,
     ) -> Result<TradeResult> {
         let mut g = self
             .state
@@ -1817,6 +1886,21 @@ impl TradingBackend for ReplayBackend {
             match take_profit {
                 Level::Set(v) => ord.take_profit = v,
                 Level::Clear => ord.take_profit = 0.0,
+                Level::Keep => {}
+            }
+            match price {
+                Level::Set(v) => ord.price_open = v,
+                Level::Clear => ord.price_open = 0.0,
+                Level::Keep => {}
+            }
+            match expiration {
+                Level::Set(v) => ord.time_expiration = v as i64,
+                Level::Clear => ord.time_expiration = 0,
+                Level::Keep => {}
+            }
+            match stoplimit {
+                Level::Set(v) => ord.price_stoplimit = v,
+                Level::Clear => ord.price_stoplimit = 0.0,
                 Level::Keep => {}
             }
             true

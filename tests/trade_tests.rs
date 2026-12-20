@@ -59,6 +59,9 @@ impl TradingBackend for MockBackend {
         _magic: u64,
         stop_loss: Level,
         take_profit: Level,
+        _price: Level,
+        _expiration: Level,
+        _stoplimit: Level,
     ) -> Result<TradeResult> {
         self.modifies
             .lock()

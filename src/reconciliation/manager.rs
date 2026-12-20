@@ -1343,18 +1343,25 @@ impl OrderManager {
     /// updated, so a later reconciliation does not flag the deliberate change as a mismatch.
     /// If the modify request fails with an ambiguous outcome, the order is marked
     /// as [`OrderState::Unknown`] and the lifecycle degrades to [`LifecycleState::Degraded`].
+    #[allow(clippy::too_many_arguments)]
     pub fn modify_order<B: TradingBackend + ?Sized>(
         &mut self,
         client: &B,
         ticket: u64,
         stop_loss: Level,
         take_profit: Level,
+        price: Level,
+        expiration: Level,
+        stoplimit: Level,
     ) -> Result<TradeResult> {
         let outcome = client.order_modify_with_magic(
             ticket,
             self.strategy_magic.get(),
             stop_loss,
             take_profit,
+            price,
+            expiration,
+            stoplimit,
         );
         match outcome {
             Ok(res) => {
@@ -1582,6 +1589,9 @@ mod tests {
             _magic: u64,
             _stop_loss: Level,
             _take_profit: Level,
+            _price: Level,
+            _expiration: Level,
+            _stoplimit: Level,
         ) -> Result<TradeResult> {
             Err(Mt5Error::Other(
                 "recording backend: modify not used".to_string(),

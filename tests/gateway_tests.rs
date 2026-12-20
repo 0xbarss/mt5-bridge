@@ -129,6 +129,9 @@ impl TradingBackend for TestBroker {
         _magic: u64,
         stop_loss: Level,
         take_profit: Level,
+        _price: Level,
+        _expiration: Level,
+        _stoplimit: Level,
     ) -> Result<TradeResult> {
         let mut g = self.state.lock().unwrap();
         g.execution_order.push("P1_MODIFY");
@@ -480,6 +483,9 @@ async fn test_gateway_concurrent_submissions_and_modifications() {
                     EA_DEFAULT_MAGIC,
                     Level::Set(1.0800),
                     Level::Set(1.0900),
+                    Level::Keep,
+                    Level::Keep,
+                    Level::Keep,
                 )
                 .await
                 .unwrap();
@@ -696,6 +702,9 @@ async fn test_gateway_position_book_tracking_and_queries() {
             EA_DEFAULT_MAGIC,
             Level::Set(1.0820),
             Level::Set(1.0980),
+            Level::Keep,
+            Level::Keep,
+            Level::Keep,
         )
         .await
         .unwrap();
@@ -809,6 +818,9 @@ impl TradingBackend for SlowBackend {
         _magic: u64,
         _stop_loss: Level,
         _take_profit: Level,
+        _price: Level,
+        _expiration: Level,
+        _stoplimit: Level,
     ) -> Result<TradeResult> {
         Ok(TradeResult {
             retcode: 10009,
@@ -1232,6 +1244,9 @@ impl TradingBackend for DisconnectingBroker {
         _magic: u64,
         _stop_loss: Level,
         _take_profit: Level,
+        _price: Level,
+        _expiration: Level,
+        _stoplimit: Level,
     ) -> Result<TradeResult> {
         Ok(TradeResult {
             retcode: 10009,

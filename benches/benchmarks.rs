@@ -61,6 +61,9 @@ impl TradingBackend for DummyBackend {
         _magic: u64,
         _stop_loss: mt5_bridge::Level,
         _take_profit: mt5_bridge::Level,
+        _price: mt5_bridge::Level,
+        _expiration: mt5_bridge::Level,
+        _stoplimit: mt5_bridge::Level,
     ) -> Result<TradeResult> {
         Ok(TradeResult {
             retcode: 10009,

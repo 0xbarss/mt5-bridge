@@ -644,15 +644,22 @@ impl DirectClient {
         Ok(trade_result)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn order_modify_with_magic(
         &self,
         ticket: u64,
         magic: u64,
         stop_loss: Level,
         take_profit: Level,
+        price: Level,
+        expiration: Level,
+        stoplimit: Level,
     ) -> Result<TradeResult> {
         let (sl_mode, sl_val) = stop_loss.to_wire();
         let (tp_mode, tp_val) = take_profit.to_wire();
+        let (price_mode, price_val) = price.to_wire();
+        let (exp_mode, exp_val) = expiration.to_wire();
+        let (sl_limit_mode, sl_limit_val) = stoplimit.to_wire();
 
         let mut writer = PayloadWriter::new();
         writer.push_u64(ticket);
@@ -661,6 +668,12 @@ impl DirectClient {
         writer.push_u8(tp_mode);
         writer.push_f64(tp_val);
         writer.push_u64(magic);
+        writer.push_u8(price_mode);
+        writer.push_f64(price_val);
+        writer.push_u8(exp_mode);
+        writer.push_i64(exp_val as i64);
+        writer.push_u8(sl_limit_mode);
+        writer.push_f64(sl_limit_val);
 
         let timeout = self.conn.config().order_timeout;
         let outcome = self.request(ProtocolCmd::OrderModify, writer.into_bytes(), timeout);
@@ -670,6 +683,9 @@ impl DirectClient {
             ticket = ticket,
             sl = ?stop_loss,
             tp = ?take_profit,
+            price = ?price,
+            expiration = ?expiration,
+            stoplimit = ?stoplimit,
             retcode = trade_result.retcode,
             "Order modified successfully"
         );
@@ -2043,7 +2059,15 @@ mod tests {
         );
         assert_eq!(
             client
-                .order_modify_with_magic(888, 42, Level::Set(1.0810), Level::Keep)
+                .order_modify_with_magic(
+                    888,
+                    42,
+                    Level::Set(1.0810),
+                    Level::Keep,
+                    Level::Keep,
+                    Level::Keep,
+                    Level::Keep,
+                )
                 .unwrap()
                 .order,
             888
@@ -2124,6 +2148,122 @@ mod tests {
         assert_eq!(client.calendar_events(0, 2_000_000_000).unwrap().len(), 1);
         assert_eq!(client.calendar_countries().unwrap(), vec!["US", "EU"]);
         assert_eq!(client.stats().unwrap().protocol, PROTOCOL_VERSION);
+
+        client.shutdown().unwrap();
+        server_thread.join().unwrap();
+    }
+
+    #[test]
+    fn order_modify_pending_price_expiration_stoplimit() {
+        let client = crate::testing::FakeEaServer::connect(Default::default()).unwrap();
+
+        // Modify pending order ticket 999 with price, expiration, and stoplimit.
+        let mod_res = client
+            .order_modify_with_magic(
+                999,
+                42,
+                Level::Keep,
+                Level::Keep,
+                Level::Set(1.0850),
+                Level::Set(1_700_003_600.0),
+                Level::Set(1.0830),
+            )
+            .unwrap();
+        assert_eq!(mod_res.order, 999);
+        assert_eq!(mod_res.price, 1.0850);
+
+        // Client-side validation rejects a zero ticket before sending to the wire.
+        let err = client
+            .order_modify_with_magic(
+                0,
+                42,
+                Level::Keep,
+                Level::Keep,
+                Level::Keep,
+                Level::Keep,
+                Level::Keep,
+            )
+            .unwrap_err();
+        let is_expected = matches!(&err, Mt5Error::Other(msg) if msg == "Order ticket cannot be 0");
+        assert!(
+            is_expected,
+            "expected 'Order ticket cannot be 0', got {err:?}"
+        );
+
+        client.shutdown().unwrap();
+    }
+
+    #[test]
+    fn order_modify_fake_ea_rejects_invalid_input() {
+        // Build a raw connection that returns status -1 for OrderModify, to verify the
+        // error mapping.
+        use crate::client::Mt5Client;
+        use crate::protocol::{read_frame, write_frame};
+        use crate::types::Level;
+        let (client_stream, mut server_stream) = tokio::io::duplex(64 * 1024);
+        let server_thread = std::thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            rt.block_on(async move {
+                while let Ok(frame) = read_frame(&mut server_stream).await {
+                    let cmd_id = frame.header.id;
+                    let req_id = frame.header.request_id;
+                    if cmd_id == ProtocolCmd::Init as u16 {
+                        let _ = write_frame(
+                            &mut server_stream,
+                            PacketKind::Response,
+                            cmd_id,
+                            1,
+                            req_id,
+                            &[],
+                        )
+                        .await;
+                    } else if cmd_id == ProtocolCmd::Shutdown as u16 {
+                        break;
+                    } else if cmd_id == ProtocolCmd::OrderModify as u16 {
+                        // Reject with status -1.
+                        let _ = write_frame(
+                            &mut server_stream,
+                            PacketKind::Response,
+                            cmd_id,
+                            -1,
+                            req_id,
+                            &[],
+                        )
+                        .await;
+                    }
+                }
+            });
+        });
+
+        let client = Mt5Client::from_stream(
+            client_stream,
+            ConnectionConfig::default(),
+            12345,
+            "secret",
+            "Demo-Server",
+            true,
+        )
+        .unwrap();
+
+        let err = client
+            .order_modify_with_magic(
+                999,
+                42,
+                Level::Keep,
+                Level::Keep,
+                Level::Keep,
+                Level::Keep,
+                Level::Keep,
+            )
+            .unwrap_err();
+        let is_expected = matches!(&err, Mt5Error::OrderModifyFailed { ticket: 999, .. });
+        assert!(
+            is_expected,
+            "expected OrderModifyFailed for ticket 999, got {err:?}"
+        );
 
         client.shutdown().unwrap();
         server_thread.join().unwrap();

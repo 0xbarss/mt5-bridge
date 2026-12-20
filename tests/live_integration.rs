@@ -368,6 +368,9 @@ fn test_live_pending_order_lifecycle() {
             ticket,
             mt5_bridge::types::Level::Set(sl),
             mt5_bridge::types::Level::Set(tp),
+            mt5_bridge::types::Level::Keep,
+            mt5_bridge::types::Level::Keep,
+            mt5_bridge::types::Level::Keep,
         )
         .expect("order_modify failed");
     assert!(mod_res.is_success());
@@ -1078,6 +1081,9 @@ fn test_live_order_modify_pending_sl_tp() {
             ticket,
             mt5_bridge::types::Level::Set(new_sl),
             mt5_bridge::types::Level::Set(new_tp),
+            mt5_bridge::types::Level::Keep,
+            mt5_bridge::types::Level::Keep,
+            mt5_bridge::types::Level::Keep,
         )
         .expect("order_modify failed");
     assert!(mod_res.is_success());

@@ -296,6 +296,9 @@ mod tests {
             _magic: u64,
             _stop_loss: Level,
             _take_profit: Level,
+            _price: Level,
+            _expiration: Level,
+            _stoplimit: Level,
         ) -> Result<TradeResult> {
             Err(Mt5Error::Other("test backend: modify not used".into()))
         }

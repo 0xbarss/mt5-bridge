@@ -1032,6 +1032,9 @@ fn deliberate_sl_tp_modification_updates_the_expectation() {
         t.position_ticket,
         Level::Set(1.0700),
         Level::Set(1.1000),
+        Level::Keep,
+        Level::Keep,
+        Level::Keep,
     )
     .unwrap();
     let o = mgr.get_order("mod-1").unwrap();
@@ -1491,8 +1494,12 @@ fn a_panic_mid_submission_leaves_a_recoverable_state_and_does_not_poison_the_sha
             m: u64,
             sl: Level,
             tp: Level,
+            price: Level,
+            expiration: Level,
+            stoplimit: Level,
         ) -> Result<TradeResult> {
-            self.0.order_modify_with_magic(t, m, sl, tp)
+            self.0
+                .order_modify_with_magic(t, m, sl, tp, price, expiration, stoplimit)
         }
         fn positions_filtered(&self, m: Option<u64>, s: Option<&str>) -> Result<Vec<Position>> {
             self.0.positions_filtered(m, s)
@@ -1570,8 +1577,12 @@ fn shared_manager_reads_do_not_wait_for_a_slow_broker_call() {
             m: u64,
             sl: Level,
             tp: Level,
+            price: Level,
+            expiration: Level,
+            stoplimit: Level,
         ) -> Result<TradeResult> {
-            self.inner.order_modify_with_magic(t, m, sl, tp)
+            self.inner
+                .order_modify_with_magic(t, m, sl, tp, price, expiration, stoplimit)
         }
         fn positions_filtered(&self, m: Option<u64>, s: Option<&str>) -> Result<Vec<Position>> {
             // Hold the manager lock across a slow broker query (bounded so a broken read path
@@ -1751,8 +1762,12 @@ fn a_crash_between_write_ahead_and_outcome_restores_as_unknown() {
             m: u64,
             sl: Level,
             tp: Level,
+            price: Level,
+            expiration: Level,
+            stoplimit: Level,
         ) -> Result<TradeResult> {
-            self.0.order_modify_with_magic(t, m, sl, tp)
+            self.0
+                .order_modify_with_magic(t, m, sl, tp, price, expiration, stoplimit)
         }
         fn positions_filtered(&self, m: Option<u64>, s: Option<&str>) -> Result<Vec<Position>> {
             self.0.positions_filtered(m, s)

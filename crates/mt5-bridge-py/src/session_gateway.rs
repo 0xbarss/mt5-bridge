@@ -1480,7 +1480,8 @@ impl PyReconnectingClient {
         Ok(PyTradeResult::from(res))
     }
 
-    #[pyo3(signature = (ticket, magic, sl_mode, sl_price, tp_mode, tp_price))]
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (ticket, magic, sl_mode, sl_price, tp_mode, tp_price, price_mode, price, expiration_mode, expiration, stoplimit_mode, stoplimit))]
     async fn modify_order(
         &self,
         ticket: u64,
@@ -1489,21 +1490,39 @@ impl PyReconnectingClient {
         sl_price: f64,
         tp_mode: &str,
         tp_price: f64,
+        price_mode: &str,
+        price: f64,
+        expiration_mode: &str,
+        expiration: f64,
+        stoplimit_mode: &str,
+        stoplimit: f64,
     ) -> PyResult<PyTradeResult> {
         let stop_loss = parse_level(sl_mode, sl_price)?;
         let take_profit = parse_level(tp_mode, tp_price)?;
+        let price_level = parse_level(price_mode, price)?;
+        let expiration_level = parse_level(expiration_mode, expiration)?;
+        let stoplimit_level = parse_level(stoplimit_mode, stoplimit)?;
         let handle = self.handle.clone();
         let res = self
             .run_gateway(async move {
                 handle
-                    .modify_order(ticket, magic, stop_loss, take_profit)
+                    .modify_order(
+                        ticket,
+                        magic,
+                        stop_loss,
+                        take_profit,
+                        price_level,
+                        expiration_level,
+                        stoplimit_level,
+                    )
                     .await
             })
             .await?;
         Ok(PyTradeResult::from(res))
     }
 
-    #[pyo3(signature = (ticket, sl_mode, sl_price, tp_mode, tp_price))]
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (ticket, sl_mode, sl_price, tp_mode, tp_price, price_mode="keep", price=0.0, expiration_mode="keep", expiration=0.0, stoplimit_mode="keep", stoplimit=0.0))]
     async fn order_modify(
         &self,
         ticket: u64,
@@ -1511,6 +1530,12 @@ impl PyReconnectingClient {
         sl_price: f64,
         tp_mode: &str,
         tp_price: f64,
+        price_mode: &str,
+        price: f64,
+        expiration_mode: &str,
+        expiration: f64,
+        stoplimit_mode: &str,
+        stoplimit: f64,
     ) -> PyResult<PyTradeResult> {
         self.modify_order(
             ticket,
@@ -1519,6 +1544,12 @@ impl PyReconnectingClient {
             sl_price,
             tp_mode,
             tp_price,
+            price_mode,
+            price,
+            expiration_mode,
+            expiration,
+            stoplimit_mode,
+            stoplimit,
         )
         .await
     }

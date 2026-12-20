@@ -221,6 +221,9 @@ impl TradeManager {
                 self.manager.magic().get(),
                 Level::Set(candidate_sl),
                 Level::Keep,
+                Level::Keep,
+                Level::Keep,
+                Level::Keep,
             )?;
 
             // Persist the updated rule.

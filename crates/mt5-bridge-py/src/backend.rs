@@ -293,7 +293,7 @@ impl PyDryRunBackend {
 
     /// Modify SL/TP of a synthetic position or pending order by ticket.
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (ticket, magic, sl_mode="keep", sl_price=0.0, tp_mode="keep", tp_price=0.0))]
+    #[pyo3(signature = (ticket, magic, sl_mode="keep", sl_price=0.0, tp_mode="keep", tp_price=0.0, price_mode="keep", price=0.0, expiration_mode="keep", expiration=0.0, stoplimit_mode="keep", stoplimit=0.0))]
     fn order_modify_with_magic<'py>(
         &self,
         py: Python<'py>,
@@ -303,12 +303,29 @@ impl PyDryRunBackend {
         sl_price: f64,
         tp_mode: &str,
         tp_price: f64,
+        price_mode: &str,
+        price: f64,
+        expiration_mode: &str,
+        expiration: f64,
+        stoplimit_mode: &str,
+        stoplimit: f64,
     ) -> PyResult<Py<PyTradeResult>> {
         let stop_loss: Level = parse_level(sl_mode, sl_price)?;
         let take_profit: Level = parse_level(tp_mode, tp_price)?;
+        let price_level: Level = parse_level(price_mode, price)?;
+        let expiration_level: Level = parse_level(expiration_mode, expiration)?;
+        let stoplimit_level: Level = parse_level(stoplimit_mode, stoplimit)?;
         let result: TradeResult = py.detach(|| {
             self.inner
-                .order_modify_with_magic(ticket, magic, stop_loss, take_profit)
+                .order_modify_with_magic(
+                    ticket,
+                    magic,
+                    stop_loss,
+                    take_profit,
+                    price_level,
+                    expiration_level,
+                    stoplimit_level,
+                )
                 .map_err(to_py_err)
         })?;
         Ok(PyTradeResult::from(result).into_pyobject(py)?.unbind())
@@ -638,7 +655,7 @@ impl PyReplayBackend {
 
     /// Modify SL/TP of a replayed position or pending order by ticket.
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (ticket, magic, sl_mode="keep", sl_price=0.0, tp_mode="keep", tp_price=0.0))]
+    #[pyo3(signature = (ticket, magic, sl_mode="keep", sl_price=0.0, tp_mode="keep", tp_price=0.0, price_mode="keep", price=0.0, expiration_mode="keep", expiration=0.0, stoplimit_mode="keep", stoplimit=0.0))]
     fn order_modify_with_magic<'py>(
         &self,
         py: Python<'py>,
@@ -648,12 +665,29 @@ impl PyReplayBackend {
         sl_price: f64,
         tp_mode: &str,
         tp_price: f64,
+        price_mode: &str,
+        price: f64,
+        expiration_mode: &str,
+        expiration: f64,
+        stoplimit_mode: &str,
+        stoplimit: f64,
     ) -> PyResult<Py<PyTradeResult>> {
         let stop_loss: Level = parse_level(sl_mode, sl_price)?;
         let take_profit: Level = parse_level(tp_mode, tp_price)?;
+        let price_level: Level = parse_level(price_mode, price)?;
+        let expiration_level: Level = parse_level(expiration_mode, expiration)?;
+        let stoplimit_level: Level = parse_level(stoplimit_mode, stoplimit)?;
         let result: TradeResult = py.detach(|| {
             self.inner
-                .order_modify_with_magic(ticket, magic, stop_loss, take_profit)
+                .order_modify_with_magic(
+                    ticket,
+                    magic,
+                    stop_loss,
+                    take_profit,
+                    price_level,
+                    expiration_level,
+                    stoplimit_level,
+                )
                 .map_err(to_py_err)
         })?;
         Ok(PyTradeResult::from(result).into_pyobject(py)?.unbind())

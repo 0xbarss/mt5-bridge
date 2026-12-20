@@ -2713,6 +2713,11 @@ impl Client {
         Ok(PyTradeResult::from(result).into_pyobject(py)?.unbind())
     }
 
+    /// Modify an open position or pending order.
+    ///
+    /// For pending orders, `price`, `expiration`, and `stoplimit` can also be changed.
+    /// Each level uses a mode (`"keep"`, `"clear"`, `"set"`) plus a value.
+    #[allow(clippy::too_many_arguments)]
     fn order_modify<'py>(
         &self,
         py: Python<'py>,
@@ -2721,15 +2726,38 @@ impl Client {
         sl: f64,
         tp_mode: &str,
         tp: f64,
+        price_mode: &str,
+        price: f64,
+        expiration_mode: &str,
+        expiration: f64,
+        stoplimit_mode: &str,
+        stoplimit: f64,
     ) -> PyResult<Py<PyTradeResult>> {
         let stop_loss = parse_level(sl_mode, sl)?;
         let take_profit = parse_level(tp_mode, tp)?;
+        let price_level = parse_level(price_mode, price)?;
+        let expiration_level = parse_level(expiration_mode, expiration)?;
+        let stoplimit_level = parse_level(stoplimit_mode, stoplimit)?;
         let result = py
-            .detach(|| self.inner.order_modify(ticket, stop_loss, take_profit))
+            .detach(|| {
+                self.inner.order_modify(
+                    ticket,
+                    stop_loss,
+                    take_profit,
+                    price_level,
+                    expiration_level,
+                    stoplimit_level,
+                )
+            })
             .map_err(to_py_err)?;
         Ok(PyTradeResult::from(result).into_pyobject(py)?.unbind())
     }
 
+    /// Modify an open position or pending order, verifying strategy magic ownership.
+    ///
+    /// For pending orders, `price`, `expiration`, and `stoplimit` can also be changed.
+    /// Each level is a string: `"keep"`, `"clear"`, or `"set:<value>"`.
+    #[allow(clippy::too_many_arguments)]
     fn order_modify_with_magic<'py>(
         &self,
         py: Python<'py>,
@@ -2737,13 +2765,26 @@ impl Client {
         magic: u64,
         sl_level: &str,
         tp_level: &str,
+        price_level: &str,
+        expiration_level: &str,
+        stoplimit_level: &str,
     ) -> PyResult<Py<PyTradeResult>> {
         let stop_loss = parse_level_str(sl_level)?;
         let take_profit = parse_level_str(tp_level)?;
+        let price = parse_level_str(price_level)?;
+        let expiration = parse_level_str(expiration_level)?;
+        let stoplimit = parse_level_str(stoplimit_level)?;
         let result = py
             .detach(|| {
-                self.inner
-                    .order_modify_with_magic(ticket, magic, stop_loss, take_profit)
+                self.inner.order_modify_with_magic(
+                    ticket,
+                    magic,
+                    stop_loss,
+                    take_profit,
+                    price,
+                    expiration,
+                    stoplimit,
+                )
             })
             .map_err(to_py_err)?;
         Ok(PyTradeResult::from(result).into_pyobject(py)?.unbind())
@@ -3681,6 +3722,9 @@ impl AsyncClient {
     }
 
     /// Modify Stop Loss and/or Take Profit of an open position or pending order.
+    ///
+    /// For pending orders, `price`, `expiration`, and `stoplimit` can also be changed.
+    #[allow(clippy::too_many_arguments)]
     async fn order_modify(
         &self,
         ticket: u64,
@@ -3688,30 +3732,65 @@ impl AsyncClient {
         sl: f64,
         tp_mode: &str,
         tp: f64,
+        price_mode: &str,
+        price: f64,
+        expiration_mode: &str,
+        expiration: f64,
+        stoplimit_mode: &str,
+        stoplimit: f64,
     ) -> PyResult<PyTradeResult> {
         let stop_loss = parse_level(sl_mode, sl)?;
         let take_profit = parse_level(tp_mode, tp)?;
+        let price_level = parse_level(price_mode, price)?;
+        let expiration_level = parse_level(expiration_mode, expiration)?;
+        let stoplimit_level = parse_level(stoplimit_mode, stoplimit)?;
         let inner = Arc::clone(&self.inner);
         let result = self
-            .run_blocking(move || inner.order_modify(ticket, stop_loss, take_profit))
+            .run_blocking(move || {
+                inner.order_modify(
+                    ticket,
+                    stop_loss,
+                    take_profit,
+                    price_level,
+                    expiration_level,
+                    stoplimit_level,
+                )
+            })
             .await?;
         Ok(PyTradeResult::from(result))
     }
 
     /// Modify Stop Loss and/or Take Profit, verifying strategy magic ownership.
+    ///
+    /// For pending orders, `price`, `expiration`, and `stoplimit` can also be changed.
+    #[allow(clippy::too_many_arguments)]
     async fn order_modify_with_magic(
         &self,
         ticket: u64,
         magic: u64,
         sl_level: &str,
         tp_level: &str,
+        price_level: &str,
+        expiration_level: &str,
+        stoplimit_level: &str,
     ) -> PyResult<PyTradeResult> {
         let stop_loss = parse_level_str(sl_level)?;
         let take_profit = parse_level_str(tp_level)?;
+        let price = parse_level_str(price_level)?;
+        let expiration = parse_level_str(expiration_level)?;
+        let stoplimit = parse_level_str(stoplimit_level)?;
         let inner = Arc::clone(&self.inner);
         let result = self
             .run_blocking(move || {
-                inner.order_modify_with_magic(ticket, magic, stop_loss, take_profit)
+                inner.order_modify_with_magic(
+                    ticket,
+                    magic,
+                    stop_loss,
+                    take_profit,
+                    price,
+                    expiration,
+                    stoplimit,
+                )
             })
             .await?;
         Ok(PyTradeResult::from(result))

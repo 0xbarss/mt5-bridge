@@ -64,23 +64,42 @@ impl Mt5Client {
     }
 
     /// Modify the Stop Loss and/or Take Profit of an open position or pending order.
+    ///
+    /// For pending orders, `price`, `expiration`, and `stoplimit` can also be changed.
     pub fn order_modify(
         &self,
         ticket: u64,
         stop_loss: Level,
         take_profit: Level,
+        price: Level,
+        expiration: Level,
+        stoplimit: Level,
     ) -> Result<TradeResult> {
-        self.order_modify_with_magic(ticket, 0, stop_loss, take_profit)
+        self.order_modify_with_magic(
+            ticket,
+            0,
+            stop_loss,
+            take_profit,
+            price,
+            expiration,
+            stoplimit,
+        )
     }
 
     /// Modify the Stop Loss and/or Take Profit of an open position or pending order,
     /// verifying that it belongs to the given magic number.
+    ///
+    /// For pending orders, `price`, `expiration`, and `stoplimit` can also be changed.
+    #[allow(clippy::too_many_arguments)]
     pub fn order_modify_with_magic(
         &self,
         ticket: u64,
         magic: u64,
         stop_loss: Level,
         take_profit: Level,
+        price: Level,
+        expiration: Level,
+        stoplimit: Level,
     ) -> Result<TradeResult> {
         if ticket == 0 {
             return Err(Mt5Error::Other("Order ticket cannot be 0".to_string()));
@@ -99,8 +118,15 @@ impl Mt5Client {
                 )));
             }
         }
-        self.direct
-            .order_modify_with_magic(ticket, magic, stop_loss, take_profit)
+        self.direct.order_modify_with_magic(
+            ticket,
+            magic,
+            stop_loss,
+            take_profit,
+            price,
+            expiration,
+            stoplimit,
+        )
     }
 
     /// Calculate the margin required for a hypothetical market order.

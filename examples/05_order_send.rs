@@ -92,6 +92,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         target_ticket,
         mt5_bridge::types::Level::Set(new_sl),
         mt5_bridge::types::Level::Set(tp),
+        mt5_bridge::types::Level::Keep,
+        mt5_bridge::types::Level::Keep,
+        mt5_bridge::types::Level::Keep,
     )?;
     println!(
         "✓ Order SL modified successfully! (retcode: {} - {})",

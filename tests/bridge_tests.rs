@@ -1948,6 +1948,9 @@ fn test_trading_backend_close_position_alias() {
             _magic: u64,
             _stop_loss: Level,
             _take_profit: Level,
+            _price: Level,
+            _expiration: Level,
+            _stoplimit: Level,
         ) -> Result<TradeResult, Mt5Error> {
             unimplemented!()
         }
@@ -2029,6 +2032,9 @@ impl TradingBackend for FillBackend {
         _magic: u64,
         _stop_loss: Level,
         _take_profit: Level,
+        _price: Level,
+        _expiration: Level,
+        _stoplimit: Level,
     ) -> Result<TradeResult> {
         Err(Mt5Error::Other("modify not used".to_string()))
     }
@@ -2080,6 +2086,9 @@ impl TradingBackend for PendingFillBackend {
         _magic: u64,
         _stop_loss: Level,
         _take_profit: Level,
+        _price: Level,
+        _expiration: Level,
+        _stoplimit: Level,
     ) -> Result<TradeResult> {
         Err(Mt5Error::Other("modify not used".to_string()))
     }

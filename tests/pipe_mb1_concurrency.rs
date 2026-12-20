@@ -58,6 +58,9 @@ impl TradingBackend for ConcurrentMockBackend {
         _magic: u64,
         _stop_loss: mt5_bridge::Level,
         _take_profit: mt5_bridge::Level,
+        _price: mt5_bridge::Level,
+        _expiration: mt5_bridge::Level,
+        _stoplimit: mt5_bridge::Level,
     ) -> Result<TradeResult> {
         self.executed.fetch_add(1, Ordering::Relaxed);
         Ok(TradeResult {
@@ -195,6 +198,9 @@ fn test_shared_order_manager_high_concurrency_stress() {
                         &*be,
                         tracked.position_ticket,
                         mt5_bridge::Level::Set(1.08000),
+                        mt5_bridge::Level::Keep,
+                        mt5_bridge::Level::Keep,
+                        mt5_bridge::Level::Keep,
                         mt5_bridge::Level::Keep,
                     );
                     assert!(mod_res.is_ok(), "modify failed for {}", cid);

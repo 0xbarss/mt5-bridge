@@ -755,7 +755,7 @@ impl PyOrderManager {
     }
 
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (client, ticket, sl_mode="keep", sl_price=0.0, tp_mode="keep", tp_price=0.0))]
+    #[pyo3(signature = (client, ticket, sl_mode="keep", sl_price=0.0, tp_mode="keep", tp_price=0.0, price_mode="keep", price=0.0, expiration_mode="keep", expiration=0.0, stoplimit_mode="keep", stoplimit=0.0))]
     fn modify_order(
         &self,
         py: Python<'_>,
@@ -765,12 +765,31 @@ impl PyOrderManager {
         sl_price: f64,
         tp_mode: &str,
         tp_price: f64,
+        price_mode: &str,
+        price: f64,
+        expiration_mode: &str,
+        expiration: f64,
+        stoplimit_mode: &str,
+        stoplimit: f64,
     ) -> PyResult<PyTradeResult> {
         let sl = parse_level(sl_mode, sl_price)?;
         let tp = parse_level(tp_mode, tp_price)?;
+        let price_level = parse_level(price_mode, price)?;
+        let expiration_level = parse_level(expiration_mode, expiration)?;
+        let stoplimit_level = parse_level(stoplimit_mode, stoplimit)?;
         let backend = &*client.inner;
         let res = py
-            .detach(|| self.inner.modify_order(backend, ticket, sl, tp))
+            .detach(|| {
+                self.inner.modify_order(
+                    backend,
+                    ticket,
+                    sl,
+                    tp,
+                    price_level,
+                    expiration_level,
+                    stoplimit_level,
+                )
+            })
             .map_err(to_py_err)?;
         Ok(PyTradeResult::from(res))
     }

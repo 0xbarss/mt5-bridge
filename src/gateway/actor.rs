@@ -39,6 +39,9 @@ pub enum P1Command {
         magic: u64,
         stop_loss: Level,
         take_profit: Level,
+        price: Level,
+        expiration: Level,
+        stoplimit: Level,
         tx: oneshot::Sender<Result<TradeResult>>,
     },
 }
@@ -155,13 +158,19 @@ impl Mt5GatewayHandle {
         rx.await.map_err(|_| Mt5Error::ChannelDisconnected)?
     }
 
-    /// Modify SL/TP of an order or position through the Priority 1 queue.
+    /// Modify an order or position through the Priority 1 queue.
+    ///
+    /// For pending orders, `price`, `expiration`, and `stoplimit` can also be changed.
+    #[allow(clippy::too_many_arguments)]
     pub async fn modify_order(
         &self,
         ticket: u64,
         magic: u64,
         stop_loss: Level,
         take_profit: Level,
+        price: Level,
+        expiration: Level,
+        stoplimit: Level,
     ) -> Result<TradeResult> {
         let (tx, rx) = oneshot::channel();
         self.p1_tx
@@ -170,6 +179,9 @@ impl Mt5GatewayHandle {
                 magic,
                 stop_loss,
                 take_profit,
+                price,
+                expiration,
+                stoplimit,
                 tx,
             })
             .await
@@ -1005,6 +1017,9 @@ impl<B: TradingBackend + Send + Sync + 'static> Mt5Gateway<B> {
                 magic,
                 stop_loss,
                 take_profit,
+                price,
+                expiration,
+                stoplimit,
                 tx,
             } => {
                 let Some(backend) = self.backend.clone() else {
@@ -1026,10 +1041,20 @@ impl<B: TradingBackend + Send + Sync + 'static> Mt5Gateway<B> {
                                     magic,
                                     stop_loss,
                                     take_profit,
+                                    price,
+                                    expiration,
+                                    stoplimit,
                                 )
                             } else {
-                                let outcome =
-                                    manager.modify_order(&*backend, ticket, stop_loss, take_profit);
+                                let outcome = manager.modify_order(
+                                    &*backend,
+                                    ticket,
+                                    stop_loss,
+                                    take_profit,
+                                    price,
+                                    expiration,
+                                    stoplimit,
+                                );
                                 match &outcome {
                                     Ok(_) => {
                                         let mut b = book.lock().unwrap_or_else(|p| p.into_inner());

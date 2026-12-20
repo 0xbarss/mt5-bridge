@@ -224,14 +224,28 @@ impl SharedOrderManager {
     }
 
     /// See [`OrderManager::modify_order`].
+    #[allow(clippy::too_many_arguments)]
     pub fn modify_order<B: TradingBackend + ?Sized>(
         &self,
         client: &B,
         ticket: u64,
         stop_loss: Level,
         take_profit: Level,
+        price: Level,
+        expiration: Level,
+        stoplimit: Level,
     ) -> Result<TradeResult> {
-        self.mutate(|manager| manager.modify_order(client, ticket, stop_loss, take_profit))
+        self.mutate(|manager| {
+            manager.modify_order(
+                client,
+                ticket,
+                stop_loss,
+                take_profit,
+                price,
+                expiration,
+                stoplimit,
+            )
+        })
     }
 
     /// See [`OrderManager::acknowledge_mismatch`].

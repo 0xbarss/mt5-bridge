@@ -32,6 +32,8 @@ class OrderType(IntEnum):
     SELL_LIMIT = 3
     BUY_STOP = 4
     SELL_STOP = 5
+    BUY_STOP_LIMIT = 6
+    SELL_STOP_LIMIT = 7
 
 class DealEntry(IntEnum):
     IN = 0
@@ -119,6 +121,8 @@ ORDER_TYPE_BUY_LIMIT: OrderType
 ORDER_TYPE_SELL_LIMIT: OrderType
 ORDER_TYPE_BUY_STOP: OrderType
 ORDER_TYPE_SELL_STOP: OrderType
+ORDER_TYPE_BUY_STOP_LIMIT: OrderType
+ORDER_TYPE_SELL_STOP_LIMIT: OrderType
 
 DEAL_ENTRY_IN: DealEntry
 DEAL_ENTRY_OUT: DealEntry

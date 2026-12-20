@@ -30,7 +30,7 @@ pub fn migrate_json_to_wal(json_path: &Path, wal_path: &Path) -> Result<usize> {
     let count = orders.len();
 
     let snap_path = wal_path.with_extension("snap");
-    WalOrderStore::write_snapshot_file(&snap_path, &orders, &HashMap::new())?;
+    WalOrderStore::write_snapshot_file(&snap_path, &orders, &HashMap::new(), &[])?;
 
     // Create fresh WAL file
     let mut file = std::fs::OpenOptions::new()
@@ -66,7 +66,7 @@ pub fn migrate_json_to_wal(json_path: &Path, wal_path: &Path) -> Result<usize> {
 #[cfg(feature = "json-journal")]
 pub fn wal_to_json(wal_path: &Path, json_path: &Path) -> Result<usize> {
     let snap_path = wal_path.with_extension("snap");
-    let (orders, _, _) = WalOrderStore::load_from_disk(wal_path, &snap_path)?;
+    let (orders, _, _, _) = WalOrderStore::load_from_disk(wal_path, &snap_path)?;
     let count = orders.len();
 
     let json_store = crate::journal::JsonFileStore::new(json_path);

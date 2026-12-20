@@ -266,6 +266,11 @@ impl PyDryRunBackend {
             expiration: None,
             magic,
             client_order_id,
+            stop_limit: 0.0,
+            type_filling: None,
+            type_time: None,
+            position: None,
+            position_by: None,
         };
         let result: TradeResult = py.detach(|| self.inner.order_send(&req).map_err(to_py_err))?;
         Ok(PyTradeResult::from(result).into_pyobject(py)?.unbind())
@@ -366,6 +371,8 @@ impl From<PyReplayOrder> for ReplayOrder {
                 "sell_limit" => OrderType::SellLimit,
                 "buy_stop" => OrderType::BuyStop,
                 "sell_stop" => OrderType::SellStop,
+                "buy_stop_limit" => OrderType::BuyStopLimit,
+                "sell_stop_limit" => OrderType::SellStopLimit,
                 _ => OrderType::Buy,
             },
             volume: p.volume,
@@ -604,6 +611,11 @@ impl PyReplayBackend {
             expiration: None,
             magic,
             client_order_id,
+            stop_limit: 0.0,
+            type_filling: None,
+            type_time: None,
+            position: None,
+            position_by: None,
         };
         let result: TradeResult = py.detach(|| self.inner.order_send(&req).map_err(to_py_err))?;
         Ok(PyTradeResult::from(result).into_pyobject(py)?.unbind())

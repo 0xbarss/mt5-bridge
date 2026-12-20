@@ -1123,7 +1123,9 @@ impl TradingBackend for DryRunBackend {
             OrderType::BuyLimit
             | OrderType::SellLimit
             | OrderType::BuyStop
-            | OrderType::SellStop => {
+            | OrderType::SellStop
+            | OrderType::BuyStopLimit
+            | OrderType::SellStopLimit => {
                 // Pending order: working until a tick/bar drives the price through the level.
                 let price_current = g.prices.get(&req.symbol).map(|(_, a)| *a).unwrap_or(0.0);
                 let working_ticket = g.next_ticket;

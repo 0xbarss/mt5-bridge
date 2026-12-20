@@ -1,5 +1,5 @@
 use crate::error::{Mt5Error, Result};
-use crate::types::order_enums::OrderType;
+use crate::types::order_enums::{FillingMode, OrderType, OrderTypeTime};
 use crate::types::symbol::SymbolInfo;
 use crate::types::wire_id::{
     truncate_utf8, wire_id, MAX_CLIENT_ORDER_ID_BYTES, MT5_COMMENT_MAX_BYTES, WIRE_COMMENT_PREFIX,
@@ -21,6 +21,21 @@ pub struct OrderRequest {
     pub expiration: Option<i64>,
     pub magic: Option<u64>,
     pub client_order_id: Option<String>,
+    /// Trigger price for stop-limit orders (0 for all other order types).
+    #[serde(default)]
+    pub stop_limit: f64,
+    /// Caller-selected filling policy; `None` lets the EA choose per symbol.
+    #[serde(default)]
+    pub type_filling: Option<FillingMode>,
+    /// Caller-selected lifetime policy; `None` lets the EA choose.
+    #[serde(default)]
+    pub type_time: Option<OrderTypeTime>,
+    /// Position ticket for close-by operations.
+    #[serde(default)]
+    pub position: Option<u64>,
+    /// Opposite position ticket for close-by operations.
+    #[serde(default)]
+    pub position_by: Option<u64>,
 }
 
 impl OrderRequest {
@@ -38,6 +53,11 @@ impl OrderRequest {
             expiration: None,
             magic: None,
             client_order_id: None,
+            stop_limit: 0.0,
+            type_filling: None,
+            type_time: None,
+            position: None,
+            position_by: None,
         }
     }
 
@@ -55,6 +75,11 @@ impl OrderRequest {
             expiration: None,
             magic: None,
             client_order_id: None,
+            stop_limit: 0.0,
+            type_filling: None,
+            type_time: None,
+            position: None,
+            position_by: None,
         }
     }
 
@@ -77,6 +102,11 @@ impl OrderRequest {
             expiration: None,
             magic: None,
             client_order_id: None,
+            stop_limit: 0.0,
+            type_filling: None,
+            type_time: None,
+            position: None,
+            position_by: None,
         }
     }
 
@@ -120,6 +150,31 @@ impl OrderRequest {
         self
     }
 
+    pub fn stop_limit(mut self, stop_limit: f64) -> Self {
+        self.stop_limit = stop_limit;
+        self
+    }
+
+    pub fn type_filling(mut self, mode: FillingMode) -> Self {
+        self.type_filling = Some(mode);
+        self
+    }
+
+    pub fn type_time(mut self, mode: OrderTypeTime) -> Self {
+        self.type_time = Some(mode);
+        self
+    }
+
+    pub fn position(mut self, position: u64) -> Self {
+        self.position = Some(position);
+        self
+    }
+
+    pub fn position_by(mut self, position_by: u64) -> Self {
+        self.position_by = Some(position_by);
+        self
+    }
+
     // ---- Typed constructors (alongside the primitive API) ----
 
     /// Create a new market Buy order request with typed units.
@@ -136,6 +191,11 @@ impl OrderRequest {
             expiration: None,
             magic: None,
             client_order_id: None,
+            stop_limit: 0.0,
+            type_filling: None,
+            type_time: None,
+            position: None,
+            position_by: None,
         }
     }
 
@@ -153,6 +213,11 @@ impl OrderRequest {
             expiration: None,
             magic: None,
             client_order_id: None,
+            stop_limit: 0.0,
+            type_filling: None,
+            type_time: None,
+            position: None,
+            position_by: None,
         }
     }
 
@@ -175,6 +240,11 @@ impl OrderRequest {
             expiration: None,
             magic: None,
             client_order_id: None,
+            stop_limit: 0.0,
+            type_filling: None,
+            type_time: None,
+            position: None,
+            position_by: None,
         }
     }
 
@@ -255,6 +325,11 @@ impl OrderRequest {
             expiration: None,
             magic: None,
             client_order_id: None,
+            stop_limit: 0.0,
+            type_filling: None,
+            type_time: None,
+            position: None,
+            position_by: None,
         }
     }
 
@@ -275,6 +350,11 @@ impl OrderRequest {
             expiration: None,
             magic: None,
             client_order_id: None,
+            stop_limit: 0.0,
+            type_filling: None,
+            type_time: None,
+            position: None,
+            position_by: None,
         }
     }
 }
@@ -317,6 +397,11 @@ pub struct OrderRequestBuilder {
     expiration: Option<i64>,
     magic: Option<u64>,
     client_order_id: Option<String>,
+    stop_limit: f64,
+    type_filling: Option<FillingMode>,
+    type_time: Option<OrderTypeTime>,
+    position: Option<u64>,
+    position_by: Option<u64>,
 }
 
 impl OrderRequestBuilder {
@@ -339,6 +424,11 @@ impl OrderRequestBuilder {
             expiration: None,
             magic: None,
             client_order_id: None,
+            stop_limit: 0.0,
+            type_filling: None,
+            type_time: None,
+            position: None,
+            position_by: None,
         }
     }
 
@@ -390,6 +480,31 @@ impl OrderRequestBuilder {
         self
     }
 
+    pub fn stop_limit(mut self, stop_limit: f64) -> Self {
+        self.stop_limit = stop_limit;
+        self
+    }
+
+    pub fn type_filling(mut self, mode: FillingMode) -> Self {
+        self.type_filling = Some(mode);
+        self
+    }
+
+    pub fn type_time(mut self, mode: OrderTypeTime) -> Self {
+        self.type_time = Some(mode);
+        self
+    }
+
+    pub fn position(mut self, position: u64) -> Self {
+        self.position = Some(position);
+        self
+    }
+
+    pub fn position_by(mut self, position_by: u64) -> Self {
+        self.position_by = Some(position_by);
+        self
+    }
+
     /// Build the [`OrderRequest`], running validation first.
     ///
     /// Returns an error if the request fails [`OrderRequest::validate`]
@@ -407,6 +522,11 @@ impl OrderRequestBuilder {
             expiration: self.expiration,
             magic: self.magic,
             client_order_id: self.client_order_id,
+            stop_limit: self.stop_limit,
+            type_filling: self.type_filling,
+            type_time: self.type_time,
+            position: self.position,
+            position_by: self.position_by,
         };
         req.validate()?;
         Ok(req)
@@ -495,6 +615,36 @@ impl OrderRequest {
                 self.take_profit
             )));
         }
+        if self.stop_limit < 0.0 || self.stop_limit.is_nan() || self.stop_limit.is_infinite() {
+            return Err(Mt5Error::Other(format!(
+                "Invalid stop limit {}: stop limit cannot be negative or NaN",
+                self.stop_limit
+            )));
+        }
+        if matches!(
+            self.order_type,
+            OrderType::BuyStopLimit | OrderType::SellStopLimit
+        ) && self.stop_limit <= 0.0
+        {
+            return Err(Mt5Error::Other(format!(
+                "Stop-limit order requires a positive stop limit price (got {})",
+                self.stop_limit
+            )));
+        }
+        if matches!(
+            self.type_time,
+            Some(OrderTypeTime::Specified | OrderTypeTime::SpecifiedDay)
+        ) {
+            match self.expiration {
+                Some(exp) if exp > 0 => {}
+                _ => {
+                    return Err(Mt5Error::Other(
+                        "Specified order expiration requires a positive expiration timestamp"
+                            .to_string(),
+                    ))
+                }
+            }
+        }
         Ok(())
     }
 
@@ -505,14 +655,48 @@ impl OrderRequest {
     /// Expert Advisor rejects such orders too, but the check belongs here as
     /// well — one layer before the wire.
     pub fn validate_for_submit(&self) -> Result<(), Mt5Error> {
+        self.validate_for_submit_with_policy(true)
+    }
+
+    /// Submit-time validation with a configurable stop-loss requirement.
+    ///
+    /// `require_stop_loss = false` permits protective-stop-free orders when the
+    /// EA policy allows it; all other request validation still applies.
+    pub fn validate_for_submit_with_policy(&self, require_stop_loss: bool) -> Result<(), Mt5Error> {
         self.validate()?;
-        if self.stop_loss <= 0.0 {
+        if require_stop_loss && self.stop_loss <= 0.0 {
             return Err(Mt5Error::Other(format!(
                 "Invalid stop loss {}: a stop loss is required for every order",
                 self.stop_loss
             )));
         }
         Ok(())
+    }
+
+    /// Deterministic canonical fingerprint of every execution-relevant field.
+    ///
+    /// Two requests with the same fingerprint are equivalent for idempotency
+    /// and reconciliation comparisons. The decimal formatting is fixed so the
+    /// same string can be reproduced by the EA-side cache validation.
+    pub fn canonical_fingerprint(&self) -> String {
+        format!(
+            "v1|symbol={}|type={}|volume={:.8}|price={:.8}|sl={:.8}|tp={:.8}|stop_limit={:.8}|comment={}|deviation={}|expiration={}|magic={}|filling={}|time={}|position={}|position_by={}",
+            self.symbol.to_ascii_uppercase(),
+            self.order_type as i32,
+            self.volume,
+            self.price,
+            self.stop_loss,
+            self.take_profit,
+            self.stop_limit,
+            self.effective_comment(),
+            self.deviation.unwrap_or(10),
+            self.expiration.unwrap_or(0),
+            self.magic.unwrap_or(0),
+            self.type_filling.map_or(0, |m| m.wire_code()),
+            self.type_time.map_or(0, |m| m.wire_code()),
+            self.position.unwrap_or(0),
+            self.position_by.unwrap_or(0),
+        )
     }
 
     /// Validates the order request against live symbol specifications:

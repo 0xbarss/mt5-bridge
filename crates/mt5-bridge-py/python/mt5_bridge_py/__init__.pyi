@@ -17,9 +17,11 @@ from .constants import (
     ORDER_TYPE_BUY as ORDER_TYPE_BUY,
     ORDER_TYPE_BUY_LIMIT as ORDER_TYPE_BUY_LIMIT,
     ORDER_TYPE_BUY_STOP as ORDER_TYPE_BUY_STOP,
+    ORDER_TYPE_BUY_STOP_LIMIT as ORDER_TYPE_BUY_STOP_LIMIT,
     ORDER_TYPE_SELL as ORDER_TYPE_SELL,
     ORDER_TYPE_SELL_LIMIT as ORDER_TYPE_SELL_LIMIT,
     ORDER_TYPE_SELL_STOP as ORDER_TYPE_SELL_STOP,
+    ORDER_TYPE_SELL_STOP_LIMIT as ORDER_TYPE_SELL_STOP_LIMIT,
     TIMEFRAME_D1 as TIMEFRAME_D1,
     TIMEFRAME_H1 as TIMEFRAME_H1,
     TIMEFRAME_H2 as TIMEFRAME_H2,
@@ -1718,6 +1720,8 @@ class OrderState(IntEnum):
     Unknown = 7
     Reconciled = 8
     Mismatched = 9
+    PartiallyClosed = 10
+    Closed = 11
 
 class SafetyPolicy:
     min_absent_observations: int
@@ -1773,6 +1777,8 @@ class TrackedOrder:
     error_message: str | None
     absent_observations: int
     first_absent_at: int | None
+    canonical_fingerprint: str
+    closed_volume: float
 
 class ReconciliationReport:
     positions: list[PyPosition]

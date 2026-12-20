@@ -2563,6 +2563,11 @@ impl Client {
             expiration,
             magic,
             client_order_id,
+            stop_limit: 0.0,
+            type_filling: None,
+            type_time: None,
+            position: None,
+            position_by: None,
         };
         let result = py
             .detach(|| self.inner.order_send(&req))
@@ -3452,6 +3457,11 @@ impl AsyncClient {
                     expiration,
                     magic,
                     client_order_id,
+                    stop_limit: 0.0,
+                    type_filling: None,
+                    type_time: None,
+                    position: None,
+                    position_by: None,
                 };
                 inner.order_send(&req)
             })

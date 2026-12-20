@@ -237,6 +237,11 @@ fn fuzz_order_request_validation_extreme_values() {
                         magic: Some(12345),
                         deviation: Some(10),
                         expiration: Some(0),
+                        stop_limit: 0.0,
+                        type_filling: None,
+                        type_time: None,
+                        position: None,
+                        position_by: None,
                     };
 
                     // Must return Ok or Err, never panic

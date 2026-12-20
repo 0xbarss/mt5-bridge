@@ -10,21 +10,150 @@ pub enum OrderType {
     SellLimit = 3,
     BuyStop = 4,
     SellStop = 5,
+    BuyStopLimit = 6,
+    SellStopLimit = 7,
 }
 
 impl OrderType {
     pub fn is_buy(self) -> bool {
         matches!(
             self,
-            OrderType::Buy | OrderType::BuyLimit | OrderType::BuyStop
+            OrderType::Buy | OrderType::BuyLimit | OrderType::BuyStop | OrderType::BuyStopLimit
         )
     }
 
     pub fn is_sell(self) -> bool {
         matches!(
             self,
-            OrderType::Sell | OrderType::SellLimit | OrderType::SellStop
+            OrderType::Sell | OrderType::SellLimit | OrderType::SellStop | OrderType::SellStopLimit
         )
+    }
+
+    /// Returns `true` for pending order types (limit, stop and stop-limit).
+    pub fn is_pending(self) -> bool {
+        !matches!(self, OrderType::Buy | OrderType::Sell)
+    }
+
+    /// Wire discriminant matching `ENUM_ORDER_TYPE`.
+    pub fn wire_code(self) -> i32 {
+        self as i32
+    }
+
+    /// Parse a wire discriminant, accepting all defined order types.
+    pub fn from_wire_code(code: i32) -> Option<Self> {
+        match code {
+            0 => Some(OrderType::Buy),
+            1 => Some(OrderType::Sell),
+            2 => Some(OrderType::BuyLimit),
+            3 => Some(OrderType::SellLimit),
+            4 => Some(OrderType::BuyStop),
+            5 => Some(OrderType::SellStop),
+            6 => Some(OrderType::BuyStopLimit),
+            7 => Some(OrderType::SellStopLimit),
+            _ => None,
+        }
+    }
+}
+
+/// Order filling policy (`ENUM_ORDER_TYPE_FILLING`).
+///
+/// On the wire `0` means "use the symbol/EA default", `1` = FOK, `2` = IOC,
+/// `3` = RETURN. The MQL5 values (`0..=2`) are produced by [`Self::to_mt5`].
+#[repr(i32)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum FillingMode {
+    Fok = 0,
+    Ioc = 1,
+    Return = 2,
+}
+
+impl FillingMode {
+    pub fn to_mt5(self) -> i32 {
+        match self {
+            FillingMode::Fok => 0,
+            FillingMode::Ioc => 1,
+            FillingMode::Return => 2,
+        }
+    }
+
+    pub fn from_mt5(value: i32) -> Option<Self> {
+        match value {
+            0 => Some(FillingMode::Fok),
+            1 => Some(FillingMode::Ioc),
+            2 => Some(FillingMode::Return),
+            _ => None,
+        }
+    }
+
+    /// Explicit wire code used in optional trailing request fields (0 = auto).
+    pub fn wire_code(self) -> u8 {
+        match self {
+            FillingMode::Fok => 1,
+            FillingMode::Ioc => 2,
+            FillingMode::Return => 3,
+        }
+    }
+
+    pub fn from_wire_code(code: u8) -> Option<Self> {
+        match code {
+            1 => Some(FillingMode::Fok),
+            2 => Some(FillingMode::Ioc),
+            3 => Some(FillingMode::Return),
+            _ => None,
+        }
+    }
+}
+
+/// Order lifetime policy (`ENUM_ORDER_TYPE_TIME`).
+///
+/// On the wire `0` means "auto" (GTC, or SPECIFIED when an expiration is set),
+/// `1` = GTC, `2` = DAY, `3` = SPECIFIED, `4` = SPECIFIED_DAY.
+#[repr(i32)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum OrderTypeTime {
+    Gtc = 0,
+    Day = 1,
+    Specified = 2,
+    SpecifiedDay = 3,
+}
+
+impl OrderTypeTime {
+    pub fn to_mt5(self) -> i32 {
+        match self {
+            OrderTypeTime::Gtc => 0,
+            OrderTypeTime::Day => 1,
+            OrderTypeTime::Specified => 2,
+            OrderTypeTime::SpecifiedDay => 3,
+        }
+    }
+
+    pub fn from_mt5(value: i32) -> Option<Self> {
+        match value {
+            0 => Some(OrderTypeTime::Gtc),
+            1 => Some(OrderTypeTime::Day),
+            2 => Some(OrderTypeTime::Specified),
+            3 => Some(OrderTypeTime::SpecifiedDay),
+            _ => None,
+        }
+    }
+
+    pub fn wire_code(self) -> u8 {
+        match self {
+            OrderTypeTime::Gtc => 1,
+            OrderTypeTime::Day => 2,
+            OrderTypeTime::Specified => 3,
+            OrderTypeTime::SpecifiedDay => 4,
+        }
+    }
+
+    pub fn from_wire_code(code: u8) -> Option<Self> {
+        match code {
+            1 => Some(OrderTypeTime::Gtc),
+            2 => Some(OrderTypeTime::Day),
+            3 => Some(OrderTypeTime::Specified),
+            4 => Some(OrderTypeTime::SpecifiedDay),
+            _ => None,
+        }
     }
 }
 
@@ -53,6 +182,11 @@ pub enum OrderState {
     /// Reconciliation found the order on the broker, but one or more attributes
     /// (volume, direction, SL/TP, symbol, magic…) differ from the original request.
     Mismatched,
+    /// A filled position associated with this order was only partially closed;
+    /// part of the position remains open and is tracked by `position_remaining_volume`.
+    PartiallyClosed,
+    /// A filled position associated with this order was fully closed.
+    Closed,
 }
 
 /// Trade execution status classification (high-level convenience classification).

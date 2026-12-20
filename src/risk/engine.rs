@@ -333,6 +333,11 @@ mod tests {
             expiration: None,
             magic: None,
             client_order_id: None,
+            stop_limit: 0.0,
+            type_filling: None,
+            type_time: None,
+            position: None,
+            position_by: None,
         }
     }
 

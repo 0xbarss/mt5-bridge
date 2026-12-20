@@ -318,10 +318,10 @@ fn compute_risk(order_type: OrderType, entry_price: f64, stop_loss: f64) -> f64 
         return 0.0;
     }
     match order_type {
-        OrderType::Buy | OrderType::BuyLimit | OrderType::BuyStop => {
+        OrderType::Buy | OrderType::BuyLimit | OrderType::BuyStop | OrderType::BuyStopLimit => {
             (entry_price - stop_loss).abs()
         }
-        OrderType::Sell | OrderType::SellLimit | OrderType::SellStop => {
+        OrderType::Sell | OrderType::SellLimit | OrderType::SellStop | OrderType::SellStopLimit => {
             (stop_loss - entry_price).abs()
         }
     }

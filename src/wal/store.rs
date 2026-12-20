@@ -5,14 +5,14 @@ use crate::error::{Mt5Error, Result};
 use crate::journal::OrderStore;
 use crate::position_book::{PositionRef, PositionState};
 use crate::sync::LockExt;
-use crate::types::{TrackedOrder, TradeRule};
+use crate::types::{OperationRecord, TrackedOrder, TradeRule};
 use crate::wal::format::{
-    crc32, crc_poly_for_version, decode_position_record, decode_string_vec, decode_tracked_order,
-    decode_tracked_orders, decode_trade_rule, encode_position_record, encode_string_vec,
-    encode_tracked_order, encode_trade_rule, io_err, le_u32, le_u64, read_i64, read_string,
-    read_u32, read_u64, read_u8, read_vec, write_string, write_u32, write_u8, FRAME_HEADER_SIZE,
-    REC_INTENT, REC_POSITION, REC_PRUNE, REC_SNAPSHOT, REC_TRADE_RULE, REC_UPDATE, WAL_HEADER_SIZE,
-    WAL_MAGIC, WAL_VERSION,
+    crc32, crc_poly_for_version, decode_operation, decode_position_record, decode_string_vec,
+    decode_tracked_order, decode_tracked_orders, decode_trade_rule, encode_operation,
+    encode_position_record, encode_string_vec, encode_tracked_order, encode_trade_rule, io_err,
+    le_u32, le_u64, read_i64, read_string, read_u32, read_u64, read_u8, read_vec, write_string,
+    write_u32, write_u8, FRAME_HEADER_SIZE, REC_INTENT, REC_OPERATION, REC_POSITION, REC_PRUNE,
+    REC_SNAPSHOT, REC_TRADE_RULE, REC_UPDATE, WAL_HEADER_SIZE, WAL_MAGIC, WAL_VERSION,
 };
 use crate::wal::format::{LoadResult, WalConfig};
 use std::collections::HashMap;
@@ -30,6 +30,7 @@ struct SnapshotEnvelope {
     saved_at: i64,
     orders: Vec<TrackedOrder>,
     positions: HashMap<u64, (PositionRef, PositionState)>,
+    operations: Vec<OperationRecord>,
 }
 
 impl SnapshotEnvelope {
@@ -48,6 +49,10 @@ impl SnapshotEnvelope {
             pos_ref.to_bytes(&mut buf).unwrap();
             write_u8(&mut buf, state.to_byte()).unwrap();
         }
+        write_u32(&mut buf, self.operations.len() as u32).unwrap();
+        for op in &self.operations {
+            op.to_bytes(&mut buf).unwrap();
+        }
         buf
     }
 
@@ -57,7 +62,11 @@ impl SnapshotEnvelope {
         let version = read_u32(&mut rd)?;
         let generation = read_u64(&mut rd)?;
         let saved_at = read_i64(&mut rd)?;
-        let orders = read_vec(&mut rd, TrackedOrder::from_bytes)?;
+        let orders = if version >= 2 {
+            read_vec(&mut rd, TrackedOrder::from_bytes)?
+        } else {
+            read_vec(&mut rd, TrackedOrder::from_bytes_legacy)?
+        };
         let mut positions: HashMap<u64, (PositionRef, PositionState)> = HashMap::new();
         let pos_count = read_u32(&mut rd)? as usize;
         for _ in 0..pos_count {
@@ -65,6 +74,16 @@ impl SnapshotEnvelope {
             let state = PositionState::from_byte(read_u8(&mut rd)?)?;
             positions.insert(pos_ref.position_id, (pos_ref, state));
         }
+        let operations = if version >= 2 {
+            let op_count = read_u32(&mut rd)? as usize;
+            let mut operations = Vec::with_capacity(op_count);
+            for _ in 0..op_count {
+                operations.push(OperationRecord::from_bytes(&mut rd)?);
+            }
+            operations
+        } else {
+            Vec::new()
+        };
         Ok(Self {
             format,
             version,
@@ -72,6 +91,7 @@ impl SnapshotEnvelope {
             saved_at,
             orders,
             positions,
+            operations,
         })
     }
 }
@@ -435,14 +455,16 @@ impl WalOrderStore {
         snap_path: &Path,
         orders: &[TrackedOrder],
         positions: &HashMap<u64, (PositionRef, PositionState)>,
+        operations: &[OperationRecord],
     ) -> Result<()> {
         let envelope = SnapshotEnvelope {
             format: "mt5-bridge/snapshot".to_string(),
-            version: 1,
+            version: 2,
             generation: 1,
             saved_at: chrono::Utc::now().timestamp(),
             orders: orders.to_vec(),
             positions: positions.clone(),
+            operations: operations.to_vec(),
         };
         let bytes = envelope.to_bytes();
 
@@ -473,10 +495,10 @@ impl WalOrderStore {
     }
 
     fn compact_inner(inner: &mut WalInner) -> Result<()> {
-        let (orders, position_states, _trade_rules) =
+        let (orders, position_states, _trade_rules, operations) =
             Self::load_from_disk(&inner.path, &inner.snap_path)?;
 
-        Self::write_snapshot_file(&inner.snap_path, &orders, &position_states)?;
+        Self::write_snapshot_file(&inner.snap_path, &orders, &position_states, &operations)?;
 
         inner
             .file
@@ -504,6 +526,7 @@ impl WalOrderStore {
         let mut orders_map: HashMap<String, TrackedOrder> = HashMap::new();
         let mut position_states: HashMap<u64, (PositionRef, PositionState)> = HashMap::new();
         let mut trade_rules: Vec<TradeRule> = Vec::new();
+        let mut operations: Vec<OperationRecord> = Vec::new();
 
         if snap_path.exists() {
             let bytes = fs::read(snap_path).map_err(|e| io_err("read snapshot", snap_path, e))?;
@@ -519,6 +542,7 @@ impl WalOrderStore {
             for (position_id, state) in envelope.positions {
                 position_states.insert(position_id, state);
             }
+            operations = envelope.operations;
         }
 
         if wal_path.exists() {
@@ -662,6 +686,19 @@ impl WalOrderStore {
                             trade_rules.retain(|r| r.client_order_id != rule.client_order_id);
                             trade_rules.push(rule);
                         }
+                        REC_OPERATION => {
+                            let op = decode_operation(&payload).map_err(|e| {
+                                Mt5Error::PersistenceError(format!(
+                                    "Failed to deserialize operation in WAL '{}': {e}",
+                                    wal_path.display()
+                                ))
+                            })?;
+                            if let Some(existing) = operations.iter_mut().find(|o| o.id == op.id) {
+                                *existing = op;
+                            } else {
+                                operations.push(op);
+                            }
+                        }
                         other => {
                             return Err(Mt5Error::PersistenceError(format!(
                                 "Unknown record type {other} in WAL '{}'",
@@ -677,6 +714,7 @@ impl WalOrderStore {
             orders_map.into_values().collect(),
             position_states,
             trade_rules,
+            operations,
         ))
     }
 }
@@ -688,8 +726,14 @@ impl OrderStore for WalOrderStore {
 
     fn save(&self, orders: &[TrackedOrder]) -> Result<()> {
         let mut inner = self.inner.lock_recover();
-        let current_positions = Self::load_from_disk(&inner.path, &inner.snap_path)?.1;
-        Self::write_snapshot_file(&inner.snap_path, orders, &current_positions)?;
+        let (_, current_positions, _, current_operations) =
+            Self::load_from_disk(&inner.path, &inner.snap_path)?;
+        Self::write_snapshot_file(
+            &inner.snap_path,
+            orders,
+            &current_positions,
+            &current_operations,
+        )?;
 
         inner
             .file
@@ -710,7 +754,7 @@ impl OrderStore for WalOrderStore {
 
     fn load(&self) -> Result<Vec<TrackedOrder>> {
         let inner = self.inner.lock_recover();
-        let (orders, _, _) = Self::load_from_disk(&inner.path, &inner.snap_path)?;
+        let (orders, _, _, _) = Self::load_from_disk(&inner.path, &inner.snap_path)?;
         Ok(orders)
     }
 
@@ -735,6 +779,25 @@ impl OrderStore for WalOrderStore {
         Ok(())
     }
 
+    fn record_operation(&self, op: &OperationRecord) -> Result<()> {
+        let bytes = encode_operation(op);
+        let mut inner = self.inner.lock_recover();
+        let sync = inner.config.sync_intent;
+        Self::append_entry(&mut inner, REC_OPERATION, &bytes, sync)
+    }
+
+    fn update_operation(&self, op: &OperationRecord) -> Result<()> {
+        let bytes = encode_operation(op);
+        let mut inner = self.inner.lock_recover();
+        Self::append_entry(&mut inner, REC_OPERATION, &bytes, false)
+    }
+
+    fn load_operations(&self) -> Result<Vec<OperationRecord>> {
+        let inner = self.inner.lock_recover();
+        let (_, _, _, operations) = Self::load_from_disk(&inner.path, &inner.snap_path)?;
+        Ok(operations)
+    }
+
     fn flush(&self) -> Result<()> {
         let inner = self.inner.lock_recover();
         inner
@@ -747,13 +810,13 @@ impl OrderStore for WalOrderStore {
 impl WalOrderStore {
     pub fn load_position_states(&self) -> Result<HashMap<u64, (PositionRef, PositionState)>> {
         let inner = self.inner.lock_recover();
-        let (_, position_states, _) = Self::load_from_disk(&inner.path, &inner.snap_path)?;
+        let (_, position_states, _, _) = Self::load_from_disk(&inner.path, &inner.snap_path)?;
         Ok(position_states)
     }
 
     pub fn max_position_id(&self) -> Result<Option<u64>> {
         let inner = self.inner.lock_recover();
-        let (_, position_states, _) = Self::load_from_disk(&inner.path, &inner.snap_path)?;
+        let (_, position_states, _, _) = Self::load_from_disk(&inner.path, &inner.snap_path)?;
         Ok(position_states.keys().copied().max())
     }
 
@@ -771,7 +834,7 @@ impl WalOrderStore {
 
     pub fn load_trade_rules(&self, symbol: &str) -> Result<Vec<TradeRule>> {
         let inner = self.inner.lock_recover();
-        let (_orders, _position_states, trade_rules) =
+        let (_orders, _position_states, trade_rules, _operations) =
             Self::load_from_disk(&inner.path, &inner.snap_path)?;
         Ok(trade_rules
             .into_iter()
@@ -799,6 +862,11 @@ mod tests {
             expiration: None,
             magic: Some(12345),
             client_order_id: Some(client_order_id.to_string()),
+            stop_limit: 0.0,
+            type_filling: None,
+            type_time: None,
+            position: None,
+            position_by: None,
         };
         TrackedOrder::new(&req, client_order_id)
     }
@@ -940,6 +1008,40 @@ mod tests {
 
         let report = recovered.verify().unwrap();
         assert!(report.valid);
+
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_file(path.with_extension("snap"));
+    }
+}
+
+#[cfg(test)]
+mod operation_journal_tests {
+    use super::*;
+    use crate::types::{OperationKind, OperationRecord, OperationStatus};
+    use std::env::temp_dir;
+
+    #[test]
+    fn test_wal_operation_journal_roundtrip_and_compaction() {
+        let path = temp_dir().join(format!("mt5_wal_ops_test_{}.wal", std::process::id()));
+        let store = WalOrderStore::open(&path).unwrap();
+
+        let mut op = OperationRecord::new("op-1", 42, OperationKind::Close, 1_700_000_000);
+        store.record_operation(&op).unwrap();
+        op.status = OperationStatus::Succeeded;
+        op.detail = "closed".to_string();
+        op.updated_at = 1_700_000_005;
+        store.update_operation(&op).unwrap();
+        store.save(&[]).unwrap();
+
+        let recovered = WalOrderStore::open(&path).unwrap();
+        let ops = recovered.load_operations().unwrap();
+        assert_eq!(ops.len(), 1);
+        assert_eq!(ops[0].id, "op-1");
+        assert_eq!(ops[0].ticket, 42);
+        assert_eq!(ops[0].kind, OperationKind::Close);
+        assert_eq!(ops[0].status, OperationStatus::Succeeded);
+        assert_eq!(ops[0].detail, "closed");
+        assert_eq!(ops[0].updated_at, 1_700_000_005);
 
         let _ = fs::remove_file(&path);
         let _ = fs::remove_file(path.with_extension("snap"));

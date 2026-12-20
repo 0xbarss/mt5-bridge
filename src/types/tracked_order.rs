@@ -65,6 +65,12 @@ pub struct TrackedOrder {
     /// Individual deal fills attributed to this order.
     #[serde(default)]
     pub fills: BTreeMap<u64, Fill>,
+    /// Canonical fingerprint of the original request for full-field idempotency checks.
+    #[serde(default)]
+    pub canonical_fingerprint: String,
+    /// Volume of the tracked position confirmed closed by close/reconciliation operations.
+    #[serde(default)]
+    pub closed_volume: f64,
 }
 
 impl TrackedOrder {
@@ -97,6 +103,8 @@ impl TrackedOrder {
             mismatches: Vec::new(),
             rejection: None,
             fills: BTreeMap::new(),
+            canonical_fingerprint: req.canonical_fingerprint(),
+            closed_volume: 0.0,
         }
     }
 
@@ -145,7 +153,7 @@ impl TrackedOrder {
     pub fn update_from_trade_event(&mut self, ev: &TradeEvent) -> EventEffect {
         if matches!(
             self.state,
-            OrderState::Filled | OrderState::Cancelled | OrderState::Rejected
+            OrderState::Filled | OrderState::Cancelled | OrderState::Rejected | OrderState::Closed
         ) {
             return EventEffect::TerminalStateIgnored;
         }
@@ -415,11 +423,16 @@ impl TrackedOrder {
         mm
     }
 
-    /// Returns `true` if this order has reached a final state (Filled, Cancelled, Rejected).
+    /// Volume still open on the position associated with this order after partial closes.
+    pub fn position_remaining_volume(&self) -> f64 {
+        (self.filled_volume - self.closed_volume).max(0.0)
+    }
+
+    /// Returns `true` if this order has reached a final state (Filled, Cancelled, Rejected, Closed).
     pub fn is_terminal(&self) -> bool {
         matches!(
             self.state,
-            OrderState::Filled | OrderState::Cancelled | OrderState::Rejected
+            OrderState::Filled | OrderState::Cancelled | OrderState::Rejected | OrderState::Closed
         )
     }
 

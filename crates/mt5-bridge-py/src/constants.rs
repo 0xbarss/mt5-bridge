@@ -38,6 +38,8 @@ const ORDER_TYPE_VARIANTS: &[(&str, i32)] = &[
     ("SELL_LIMIT", 3),
     ("BUY_STOP", 4),
     ("SELL_STOP", 5),
+    ("BUY_STOP_LIMIT", 6),
+    ("SELL_STOP_LIMIT", 7),
 ];
 
 const DEAL_ENTRY_VARIANTS: &[(&str, i32)] = &[("IN", 0), ("OUT", 1), ("INOUT", 2), ("OUT_BY", 3)];
@@ -147,6 +149,8 @@ pub(crate) fn order_type_name(ot: OrderType) -> &'static str {
         OrderType::SellLimit => "sell_limit",
         OrderType::BuyStop => "buy_stop",
         OrderType::SellStop => "sell_stop",
+        OrderType::BuyStopLimit => "buy_stop_limit",
+        OrderType::SellStopLimit => "sell_stop_limit",
     }
 }
 
@@ -160,6 +164,8 @@ pub(crate) fn parse_order_type(arg: PyOrderTypeArg) -> PyResult<OrderType> {
             "sell_limit" => Ok(OrderType::SellLimit),
             "buy_stop" => Ok(OrderType::BuyStop),
             "sell_stop" => Ok(OrderType::SellStop),
+            "buy_stop_limit" => Ok(OrderType::BuyStopLimit),
+            "sell_stop_limit" => Ok(OrderType::SellStopLimit),
             _ => Err(PyValueError::new_err(format!("unknown order type: {s}"))),
         },
         PyOrderTypeArg::Int(v) => match v {
@@ -169,6 +175,8 @@ pub(crate) fn parse_order_type(arg: PyOrderTypeArg) -> PyResult<OrderType> {
             3 => Ok(OrderType::SellLimit),
             4 => Ok(OrderType::BuyStop),
             5 => Ok(OrderType::SellStop),
+            6 => Ok(OrderType::BuyStopLimit),
+            7 => Ok(OrderType::SellStopLimit),
             _ => Err(PyValueError::new_err(format!(
                 "unknown order type constant: {v}"
             ))),

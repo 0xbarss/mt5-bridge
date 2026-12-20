@@ -1457,6 +1457,11 @@ impl PyReconnectingClient {
             expiration,
             magic: Some(self.strategy_magic),
             client_order_id,
+            stop_limit: 0.0,
+            type_filling: None,
+            type_time: None,
+            position: None,
+            position_by: None,
         };
         let handle = self.handle.clone();
         let tracked = self

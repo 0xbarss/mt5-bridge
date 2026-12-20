@@ -797,3 +797,62 @@ fn test_version_info_from_wire_payload_roundtrip_and_trailing_bytes() {
     let err = VersionInfo::from_wire_payload(&with_trailing).unwrap_err();
     assert!(err.to_string().contains("trailing bytes"));
 }
+
+#[test]
+fn test_stop_limit_order_type_and_request_validation() {
+    assert!(OrderType::BuyStopLimit.is_pending());
+    assert!(OrderType::SellStopLimit.is_pending());
+    assert_eq!(OrderType::BuyStopLimit.wire_code(), 6);
+    assert_eq!(OrderType::from_wire_code(7), Some(OrderType::SellStopLimit));
+
+    let mut req = OrderRequest::pending("EURUSD", OrderType::BuyStopLimit, 0.1, 1.0850);
+    assert!(req.validate().is_err());
+    req.stop_limit = 1.0840;
+    assert!(req.validate().is_ok());
+
+    let mut req = OrderRequest::buy("EURUSD", 0.1).type_time(OrderTypeTime::Specified);
+    assert!(req.validate().is_err());
+    req.expiration = Some(1_700_000_000_000);
+    assert!(req.validate().is_ok());
+}
+
+#[test]
+fn test_filling_and_time_wire_roundtrips() {
+    for mode in [FillingMode::Fok, FillingMode::Ioc, FillingMode::Return] {
+        assert_eq!(FillingMode::from_mt5(mode.to_mt5()), Some(mode));
+        assert_eq!(FillingMode::from_wire_code(mode.wire_code()), Some(mode));
+    }
+    for mode in [
+        OrderTypeTime::Gtc,
+        OrderTypeTime::Day,
+        OrderTypeTime::Specified,
+        OrderTypeTime::SpecifiedDay,
+    ] {
+        assert_eq!(OrderTypeTime::from_mt5(mode.to_mt5()), Some(mode));
+        assert_eq!(OrderTypeTime::from_wire_code(mode.wire_code()), Some(mode));
+    }
+}
+
+#[test]
+fn test_canonical_fingerprint_covers_material_fields() {
+    let base = OrderRequest::buy("EURUSD", 0.1).stop_loss(1.0800);
+    let same = OrderRequest::buy("eurusd", 0.1).stop_loss(1.0800);
+    assert_eq!(base.canonical_fingerprint(), same.canonical_fingerprint());
+    assert_ne!(
+        base.canonical_fingerprint(),
+        base.clone().stop_loss(1.0790).canonical_fingerprint()
+    );
+    assert_ne!(
+        base.canonical_fingerprint(),
+        base.clone()
+            .type_filling(FillingMode::Ioc)
+            .canonical_fingerprint()
+    );
+}
+
+#[test]
+fn test_submit_policy_can_allow_missing_stop_loss() {
+    let req = OrderRequest::buy("EURUSD", 0.1);
+    assert!(req.validate_for_submit().is_err());
+    assert!(req.validate_for_submit_with_policy(false).is_ok());
+}

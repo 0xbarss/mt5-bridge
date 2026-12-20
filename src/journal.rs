@@ -16,7 +16,7 @@
 //! journaling to the same file will silently overwrite each other.
 
 use crate::error::Result;
-use crate::types::{TrackedOrder, TradeRule};
+use crate::types::{OperationRecord, TrackedOrder, TradeRule};
 
 /// Durable storage backend for [`TrackedOrder`] state.
 pub trait OrderStore: Send {
@@ -62,6 +62,25 @@ pub trait OrderStore: Send {
     /// The default implementation returns an empty vector. [`crate::WalOrderStore`] replays
     /// `REC_TRADE_RULE` frames from the WAL.
     fn load_trade_rules(&self, _symbol: &str) -> Result<Vec<TradeRule>> {
+        Ok(Vec::new())
+    }
+
+    /// Journal a lifecycle operation intent (close, modify, cancel, close-by).
+    ///
+    /// The default implementation accepts and discards the record; stores that
+    /// support durable operation journals (e.g. [`crate::WalOrderStore`]) persist it.
+    fn record_operation(&self, op: &OperationRecord) -> Result<()> {
+        let _ = op;
+        Ok(())
+    }
+
+    /// Journal the latest state of a previously recorded lifecycle operation.
+    fn update_operation(&self, op: &OperationRecord) -> Result<()> {
+        self.record_operation(op)
+    }
+
+    /// Load all persisted lifecycle operation records.
+    fn load_operations(&self) -> Result<Vec<OperationRecord>> {
         Ok(Vec::new())
     }
 

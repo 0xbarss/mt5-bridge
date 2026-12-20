@@ -109,6 +109,8 @@ pub enum PyOrderState {
     Unknown = 7,
     Reconciled = 8,
     Mismatched = 9,
+    PartiallyClosed = 10,
+    Closed = 11,
 }
 
 impl From<OrderState> for PyOrderState {
@@ -124,6 +126,8 @@ impl From<OrderState> for PyOrderState {
             OrderState::Unknown => Self::Unknown,
             OrderState::Reconciled => Self::Reconciled,
             OrderState::Mismatched => Self::Mismatched,
+            OrderState::PartiallyClosed => Self::PartiallyClosed,
+            OrderState::Closed => Self::Closed,
         }
     }
 }
@@ -375,6 +379,10 @@ pub struct PyTrackedOrder {
     pub absent_observations: u32,
     #[pyo3(get)]
     pub first_absent_at: Option<i64>,
+    #[pyo3(get)]
+    pub canonical_fingerprint: String,
+    #[pyo3(get)]
+    pub closed_volume: f64,
 }
 
 impl From<TrackedOrder> for PyTrackedOrder {
@@ -402,6 +410,8 @@ impl From<TrackedOrder> for PyTrackedOrder {
             error_message: o.error_message,
             absent_observations: o.absent_observations,
             first_absent_at: o.first_absent_at,
+            canonical_fingerprint: o.canonical_fingerprint,
+            closed_volume: o.closed_volume,
         }
     }
 }
@@ -419,6 +429,8 @@ impl From<PyTrackedOrder> for TrackedOrder {
             "sell_limit" => OrderType::SellLimit,
             "buy_stop" => OrderType::BuyStop,
             "sell_stop" => OrderType::SellStop,
+            "buy_stop_limit" => OrderType::BuyStopLimit,
+            "sell_stop_limit" => OrderType::SellStopLimit,
             _other => OrderType::Buy, // defensive default; callers should use valid names
         };
         let state = match p.state {
@@ -432,6 +444,8 @@ impl From<PyTrackedOrder> for TrackedOrder {
             PyOrderState::Unknown => OrderState::Unknown,
             PyOrderState::Reconciled => OrderState::Reconciled,
             PyOrderState::Mismatched => OrderState::Mismatched,
+            PyOrderState::PartiallyClosed => OrderState::PartiallyClosed,
+            PyOrderState::Closed => OrderState::Closed,
         };
         Self {
             client_order_id: p.client_order_id,
@@ -459,6 +473,8 @@ impl From<PyTrackedOrder> for TrackedOrder {
             mismatches: Vec::new(),
             rejection: None,
             fills: Default::default(),
+            canonical_fingerprint: p.canonical_fingerprint,
+            closed_volume: p.closed_volume,
         }
     }
 }
@@ -637,6 +653,11 @@ impl PyOrderManager {
             expiration,
             magic: Some(self.inner.strategy_magic()),
             client_order_id,
+            stop_limit: 0.0,
+            type_filling: None,
+            type_time: None,
+            position: None,
+            position_by: None,
         };
         let backend = &*client.inner;
         let tracked = py
@@ -676,6 +697,11 @@ impl PyOrderManager {
             expiration,
             magic: Some(self.inner.strategy_magic()),
             client_order_id,
+            stop_limit: 0.0,
+            type_filling: None,
+            type_time: None,
+            position: None,
+            position_by: None,
         };
         let backend = &*client.inner;
         let tracked = py

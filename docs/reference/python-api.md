@@ -600,7 +600,7 @@ MT5_PIPE_SECRET=test wine python.exe crates/mt5-bridge-py/tests/test_async_only.
 
 ## Related Documents
 
-- [MetaTrader5 Migration Guide](metatrader5-migration.md) — migrating from the official `MetaTrader5` package
-- [Getting Started](getting-started.md) — installation, EA setup, Wine setup
+- [MetaTrader5 Migration Guide](../migration/from-metatrader5.md) — migrating from the official `MetaTrader5` package
+- [Getting Started](../getting-started/install-ea.md) — installation, EA setup, Wine setup
 - [Benchmarks](benchmarks.md) — Python streaming performance stats
 - [Protocol Specification](protocol.md) — binary wire protocol used by the Python bindings

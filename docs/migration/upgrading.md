@@ -1,6 +1,6 @@
 # Protocol & API Migration Guide — `mt5-bridge`
 
-This document details protocol evolution across versions and provides migration guidance for integrators updating across `mt5-bridge` releases. For migrating Python code from the official MetaQuotes `MetaTrader5` package, see the [MetaTrader5 Migration Guide](metatrader5-migration.md).
+This document details protocol evolution across versions and provides migration guidance for integrators updating across `mt5-bridge` releases. For migrating Python code from the official MetaQuotes `MetaTrader5` package, see the [MetaTrader5 Migration Guide](from-metatrader5.md).
 - [CHANGELOG.md](../../CHANGELOG.md) — release notes and upgrade notes for each version.
 
 ---
@@ -75,7 +75,7 @@ This document details protocol evolution across versions and provides migration 
    - Added: [`Mt5Client::subscribe_bars()`](../src/client/client_impl/streaming.rs) / [`unsubscribe_bars()`](../src/client/client_impl/streaming.rs)
 2. **Channel Types:**
    - `subscribe_book` returns `BookSubscription` (with `recv_checked()` sequence gap detection and drop pruning).
-   - `subscribe_trade` returns `TradeSubscription` (see [API Reference](api-reference.md) for current signatures).
+   - `subscribe_trade` returns `TradeSubscription` (see [API Reference](../reference/rust-api.md) for current signatures).
    - `subscribe_ticks` returns `TickSubscription` with configurable mode (`StreamMode::Latest` or `StreamMode::Lossless`).
 3. **Magic Number Default Invariant:**
    - Introduced `EA_DEFAULT_MAGIC` (`20240101`) matching the MQL5 EA `InpMagicNumber` parameter. Deprecated `DEFAULT_MAGIC` (`424242`).

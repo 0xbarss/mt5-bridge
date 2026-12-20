@@ -674,7 +674,7 @@ asyncio.run(main())
 
 ## Related Documents
 
-- [Python API](python-api.md) — full Python `Client` / `AsyncClient` reference
-- [API Reference](api-reference.md) — full Rust `Mt5Client` reference
-- [Streaming](streaming.md) — push vs polling streams, backpressure policies
-- [Trading](trading.md) — order execution, positions, reconciliation, `OrderManager`
+- [Python API](../reference/python-api.md) — full Python `Client` / `AsyncClient` reference
+- [API Reference](../reference/rust-api.md) — full Rust `Mt5Client` reference
+- [Streaming](../guides/streaming.md) — push vs polling streams, backpressure policies
+- [Trading](../guides/placing-orders.md) — order execution, positions, reconciliation, `OrderManager`

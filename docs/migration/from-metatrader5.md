@@ -18,7 +18,7 @@ Unlike the official package (which embeds an in-process IPC client tied to a sin
 
 ### Terminal Startup and `initialize()`
 
-`mt5_bridge_py` does not expose `initialize()` and does not launch, configure, or shut down MetaTrader 5 terminals. There are no `path`, `portable`, `login`, `server`, or `timeout` startup options: the terminal must already be running and logged in, with `mt5_bridge.mq5` attached to a chart (see [Getting Started](getting-started.md)). Client `connect_*` calls then attach to the EA's named pipe only; their `login`/`server` arguments cross-check the already active terminal session rather than starting one.
+`mt5_bridge_py` does not expose `initialize()` and does not launch, configure, or shut down MetaTrader 5 terminals. There are no `path`, `portable`, `login`, `server`, or `timeout` startup options: the terminal must already be running and logged in, with `mt5_bridge.mq5` attached to a chart (see [Getting Started](../getting-started/install-ea.md)). Client `connect_*` calls then attach to the EA's named pipe only; their `login`/`server` arguments cross-check the already active terminal session rather than starting one.
 
 To automate terminal login and EA attachment on Windows or Wine, use the scripts in [`mql5/autostart/`](../mql5/autostart/README.md).
 

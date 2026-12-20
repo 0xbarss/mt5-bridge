@@ -254,7 +254,7 @@ async for tick in sub:          # async iteration
 
 ## Related Documents
 
-- [API Reference](api-reference.md) — `Mt5Client` streaming method signatures
+- [API Reference](../reference/rust-api.md) — `Mt5Client` streaming method signatures
 - [Benchmarks](benchmarks.md) — push dispatch latency, fanout, jitter stats
-- [Architecture](architecture.md) — event processing model, queue overflow & observability
-- [Protocol Specification](protocol.md) — wire framing for tick/trade/book/bar events
+- [Architecture](../concepts/architecture.md) — event processing model, queue overflow & observability
+- [Protocol Specification](../reference/protocol.md) — wire framing for tick/trade/book/bar events

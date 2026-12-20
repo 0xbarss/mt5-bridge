@@ -153,7 +153,7 @@ Measured under Wine Python 3.14.10 (`mt5_bridge_py`) against two live MT5 termin
 
 ## Related Documents
 
-- [Architecture](architecture.md) — concurrency model, latency expectations
-- [API Reference](api-reference.md) — `Mt5Client`, streaming, data structures
-- [Streaming](streaming.md) — push vs polling, backpressure policies
-- [Protocol Specification](protocol.md) — wire framing, command table, struct layouts
+- [Architecture](../concepts/architecture.md) — concurrency model, latency expectations
+- [API Reference](../reference/rust-api.md) — `Mt5Client`, streaming, data structures
+- [Streaming](../guides/streaming.md) — push vs polling, backpressure policies
+- [Protocol Specification](../reference/protocol.md) — wire framing, command table, struct layouts

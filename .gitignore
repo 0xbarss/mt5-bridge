@@ -29,16 +29,6 @@ Thumbs.db
 
 # Documentation
 docs/*
-!docs/protocol.md
-!docs/migration.md
-!docs/metatrader5-migration.md
-!docs/api-reference.md
-!docs/architecture.md
-!docs/benchmarks.md
-!docs/examples.md
-!docs/getting-started.md
-!docs/multi-instance.md
-!docs/python-api.md
-!docs/streaming.md
-!docs/troubleshooting.md
-!docs/trading.md
+!docs/**/
+!docs/**/*.md
+docs/design/

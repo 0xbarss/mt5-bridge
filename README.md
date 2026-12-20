@@ -97,29 +97,30 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-> **Multi-terminal ready.** Each `Mt5Client` owns an independent Windows Named Pipe connection directly in Rust, so you can connect to multiple MT5 terminals from the same process via `Mt5Client::connect_with_pipe` or [`Mt5Manager`](docs/multi-instance.md).
+> **Multi-terminal ready.** Each `Mt5Client` owns an independent Windows Named Pipe connection directly in Rust, so you can connect to multiple MT5 terminals from the same process via `Mt5Client::connect_with_pipe` or [`Mt5Manager`](docs/guides/multi-terminal.md).
 
 ---
 
 ## Documentation
 
-Detailed documentation has been split into focused files under [`docs/`](docs):
+Detailed documentation has been split into focused files under [`docs/`](docs). Start at the [docs index](docs/README.md) for reader paths by audience, or browse individual pages below:
 
 | Document | Contents |
 | :--- | :--- |
-| [Getting Started](docs/getting-started.md) | Prerequisites, EA installation, Wine setup, crate features |
-| [Python API](docs/python-api.md) | Sync `Client`, async `AsyncClient`, data classes, event streaming, full test suite |
-| [API Reference](docs/api-reference.md) | Full Rust `Mt5Client` reference, streaming APIs, data structures, error handling |
-| [Architecture](docs/architecture.md) | IPC architecture, security model, trade execution state machine, event processing model, queue overflow & observability |
-| [Trading](docs/trading.md) | Market orders, pending orders, error handling, positions/orders, `OrderManager` reconciliation, integer tick pricing |
-| [Streaming](docs/streaming.md) | Push vs polling streams, backpressure policies, Python event streaming |
-| [Benchmarks](docs/benchmarks.md) | Latency, throughput, fanout, jitter, Python streaming stats |
-| [Multi-Instance](docs/multi-instance.md) | Running multiple MT5 terminals/accounts concurrently |
+| [Documentation Index](docs/README.md) | Reader paths by audience — start here if you're new |
+| [Getting Started](docs/getting-started/install-ea.md) | Prerequisites, EA installation, Wine setup, crate features |
+| [Python API](docs/reference/python-api.md) | Sync `Client`, async `AsyncClient`, data classes, event streaming, full test suite |
+| [API Reference](docs/reference/rust-api.md) | Full Rust `Mt5Client` reference, streaming APIs, data structures, error handling |
+| [Architecture](docs/concepts/architecture.md) | IPC architecture, security model, trade execution state machine |
+| [Trading](docs/guides/placing-orders.md) | Market orders, pending orders, error handling, `OrderManager` reconciliation |
+| [Streaming](docs/guides/streaming.md) | Push vs polling streams, backpressure policies, Python event streaming |
+| [Benchmarks](docs/benchmarks.md) | Latency, throughput, fanout, jitter stats |
+| [Multi-Instance](docs/guides/multi-terminal.md) | Running multiple MT5 terminals/accounts concurrently |
 | [Troubleshooting](docs/troubleshooting.md) | Common issues & fixes |
 | [Examples](docs/examples.md) | Consolidated code examples (1–15 + Python) |
-| [Protocol Specification](docs/protocol.md) | Binary wire protocol, packet framing, command table, packed struct layouts |
-| [Migration Guide](docs/migration.md) | Protocol evolution and version-to-version migration |
-| [MetaTrader5 Migration](docs/metatrader5-migration.md) | Migrating from the official `MetaTrader5` Python package |
+| [Protocol Specification](docs/reference/protocol.md) | Binary wire protocol, packet framing, command table, packed struct layouts |
+| [Migration Guide](docs/migration/upgrading.md) | Protocol evolution and version-to-version migration |
+| [MetaTrader5 Migration](docs/migration/from-metatrader5.md) | Migrating from the official `MetaTrader5` Python package |
 | [EA Autostart](mql5/autostart/README.md) | Unattended terminal and Expert Advisor launch scripts |
 | [CHANGELOG](CHANGELOG.md) | Release notes and upgrade notes |
 

@@ -564,7 +564,7 @@ pub struct Deal {
 - **Traceable Retries**: `retry_order()` requires original order to be definitively `Rejected` or `Cancelled`.
 - **Multi-Threaded**: `SharedOrderManager` provides atomic locking across check-journal-transmit-record cycle.
 
-See [Trading](trading.md) for usage examples.
+See [Trading](../guides/placing-orders.md) for usage examples.
 
 ---
 
@@ -572,51 +572,7 @@ See [Trading](trading.md) for usage examples.
 
 All client methods return `Result<T, Mt5Error>`.
 
-### `Mt5Error` Variants
-
-| Variant | Description |
-| :--- | :--- |
-| `InitFailed(status)` | Bridge handshake or named pipe connection failed. |
-| `CopyRatesFailed { symbol, status }` | Historical rates query failed in MT5. |
-| `AccountInfoFailed(status)` | Failed to retrieve balance/equity. |
-| `SymbolInfoFailed(symbol)` | Unknown symbol or contract specs unavailable. |
-| `SymbolTickFailed(symbol)` | Tick quote query failed. |
-| `SymbolsTotalFailed(status)` | Symbols total query failed. |
-| `SymbolsGetFailed(status)` | Symbols page query failed. |
-| `SymbolSelectFailed(symbol)` | Symbol select/deselect failed. |
-| `CalendarEventsFailed(status)` | Calendar events query failed. |
-| `CalendarCountriesFailed(status)` | Calendar countries query failed. |
-| `StatsFailed(status)` | Bridge statistics query failed. |
-| `OrderSendFailed { symbol, retcode, description }` | Order rejected by MT5 terminal/trade server. |
-| `OrderCloseFailed { ticket, retcode, description }` | Position closure/cancellation rejected. |
-| `OrderModifyFailed { ticket, retcode, description }` | SL/TP modification rejected. |
-| `UnknownExecutionState { symbol, client_order_id, description }` | Communication lost after order transmitted; reconciliation required. |
-| `TransmissionFailed(description)` | Order transmission to IPC pipe failed prior to broker submission (safe to retry). |
-| `OwnershipMismatch { ticket, expected_magic, actual_magic }` | Magic number does not match strategy ownership. |
-| `PositionsFailed(status)` | Failed to query active open positions. |
-| `OrdersFailed(status)` | Failed to query working pending orders. |
-| `ReconciliationError(message)` | State mismatch during broker reconciliation. |
-| `AlreadyConnected` | Another client already holds this named pipe (pipe access is exclusive per terminal). Use `Mt5Client::connect_with_pipe` with a distinct pipe name, or `Mt5Manager`, to connect to multiple terminals in the same process. |
-| `UnsupportedFeature(name)` | Requested feature or command is unsupported by the connected peer. |
-| `DealsFailed(status)` | Deal history query failed. |
-| `ClientOrderIdConflict { client_order_id, reason }` | Client order ID conflicts with an existing tracked order. |
-| `UnresolvedUnknownOrders { symbol, client_order_ids }` | Submission blocked by unresolved UNKNOWN orders. |
-| `RetryNotAllowed { client_order_id, reason }` | Retry not allowed because the original order is not definitively rejected/cancelled. |
-| `PersistenceError(message)` | Order state persistence (write-ahead journal) error. |
-| `PreflightRejected(message)` | Order rejected by preflight validation or EA risk gate before transmission. |
-| `RiskRejected { rule, detail }` | Order rejected by a pre-trade risk rule. |
-| `ServerAuthFailed` | Server authentication or pipe peer verification failed. |
-| `PositionsTruncated { returned, total }` | Positions snapshot truncated. |
-| `OrdersTruncated { returned, total }` | Working orders snapshot truncated. |
-| `DealHistoryTruncated { returned, capacity }` | Retained for compatibility; deal history is paged automatically instead of returning this error. |
-| `HistoryOrdersFailed(status)` | Historical orders query failed. |
-| `HistoryOrdersTruncated { returned, capacity }` | Historical orders snapshot truncated. |
-| `InvalidRequest(message)` | Invalid request parameters. |
-| `ConfigError(message)` | Configuration error. |
-| `PipeDisconnected` | Named pipe disconnected or communication broken. |
-| `InvalidTimeRange { start, end }` | Query start timestamp > end timestamp. |
-| `ChannelDisconnected` | Async stream receiver/sender disconnected. |
-| `Other(message)` | General internal bridge error. |
+For a complete listing of `Mt5Error` variants organized by retry-safety (safe to retry / reconcile first / do not retry), see [Errors & Return Codes](errors-and-retcodes.md).
 
 ### Return Code Translator
 

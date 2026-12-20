@@ -66,6 +66,7 @@ bool DispatchRequest(long h) {
         case CMD_TERMINAL_INFO:      HandleTerminalInfo(h);                      break;
         case CMD_VERSION:            HandleVersion(h);                           break;
         case CMD_ORDER_CALC_MARGIN:  HandleOrderCalcMargin(h, payload, pay_len); break;
+        case CMD_ORDER_CHECK:        HandleOrderCheck(h, payload, pay_len);      break;
         case CMD_RATES_FROM:         HandleCopyRatesFrom(h, payload, pay_len);   break;
         case CMD_RATES_FROM_POS:     HandleCopyRatesFromPos(h, payload, pay_len); break;
         case CMD_TICKS_FROM:         HandleCopyTicksFrom(h, payload, pay_len);    break;

@@ -720,6 +720,84 @@ impl DirectClient {
         Ok(f64::from_le_bytes(payload[..8].try_into().unwrap()))
     }
 
+    /// Dry-run a hypothetical market order against the terminal's pre-trade checks.
+    ///
+    /// Wraps MT5 `OrderCheck`. Request wire layout is
+    /// `[u8 side][str symbol][f64 volume][f64 price]`; the success response
+    /// is an 84-byte `Mt5OrderCheckResult` with status `1`.
+    pub(crate) fn order_check(
+        &self,
+        side: TradeSide,
+        symbol: &str,
+        volume: f64,
+        price: f64,
+    ) -> Result<OrderCheckResult> {
+        let mut writer = PayloadWriter::new();
+        writer.push_u8(side.wire_code() as u8);
+        writer.push_str(symbol);
+        writer.push_f64(volume);
+        writer.push_f64(price);
+
+        let timeout = self.conn.config().query_timeout;
+        let (status, payload) =
+            match self.request(ProtocolCmd::OrderCheck, writer.into_bytes(), timeout) {
+                RequestOutcome::Responded { status, payload } => (status, payload),
+                _ => {
+                    return Err(Mt5Error::OrderCheckFailed {
+                        symbol: symbol.to_string(),
+                        status: 0,
+                    })
+                }
+            };
+        if status != 1 {
+            return Err(Mt5Error::OrderCheckFailed {
+                symbol: symbol.to_string(),
+                status,
+            });
+        }
+        if payload.len() < std::mem::size_of::<Mt5OrderCheckResult>() {
+            return Err(Mt5Error::OrderCheckFailed {
+                symbol: symbol.to_string(),
+                status: 0,
+            });
+        }
+        let off = 0;
+        let retcode = u32::from_le_bytes(payload[off..off + 4].try_into().unwrap());
+        let off = off + 4;
+        let balance = f64::from_le_bytes(payload[off..off + 8].try_into().unwrap());
+        let off = off + 8;
+        let equity = f64::from_le_bytes(payload[off..off + 8].try_into().unwrap());
+        let off = off + 8;
+        let profit = f64::from_le_bytes(payload[off..off + 8].try_into().unwrap());
+        let off = off + 8;
+        let margin = f64::from_le_bytes(payload[off..off + 8].try_into().unwrap());
+        let off = off + 8;
+        let margin_free = f64::from_le_bytes(payload[off..off + 8].try_into().unwrap());
+        let off = off + 8;
+        let margin_level = f64::from_le_bytes(payload[off..off + 8].try_into().unwrap());
+        let off = off + 8;
+        let mut comment_bytes = [0u8; 32];
+        comment_bytes.copy_from_slice(&payload[off..off + 32]);
+        let len = comment_bytes
+            .iter()
+            .position(|&b| b == 0)
+            .unwrap_or(comment_bytes.len());
+        let comment = String::from_utf8_lossy(&comment_bytes[..len])
+            .trim()
+            .to_string();
+
+        Ok(OrderCheckResult {
+            retcode,
+            balance,
+            equity,
+            profit,
+            margin,
+            margin_free,
+            margin_level,
+            comment,
+        })
+    }
+
     fn map_trade_outcome(outcome: RequestOutcome, op: TradeOp<'_>) -> Result<TradeResult> {
         match outcome {
             RequestOutcome::NotConnected => Err(Mt5Error::TransmissionFailed(
@@ -2303,6 +2381,103 @@ mod tests {
         assert!(
             matches!(err, Mt5Error::OrderCalcMarginFailed { status: -1, .. }),
             "expected OrderCalcMarginFailed(-1), got {err:?}"
+        );
+
+        client.shutdown().unwrap();
+        server_thread.join().unwrap();
+    }
+
+    #[test]
+    fn order_check_fake_ea_parity() {
+        // Successful buy and sell checks return OrderCheckResult.
+        let client = crate::testing::FakeEaServer::connect(Default::default()).unwrap();
+
+        let buy_check = client
+            .order_check(TradeSide::Buy, "EURUSD", 0.1, 1.0850)
+            .unwrap();
+        assert_eq!(buy_check.retcode, 10009);
+        assert_eq!(buy_check.balance, 10_000.0);
+        assert_eq!(buy_check.equity, 10_000.0);
+        assert_eq!(buy_check.profit, 0.0);
+        let expected_margin = 0.1 * 1.0850 * 100_000.0 / 100.0;
+        assert!((buy_check.margin - expected_margin).abs() < 1e-6);
+        assert!((buy_check.margin_free - (10_000.0 - expected_margin)).abs() < 1e-6);
+        assert_eq!(buy_check.comment, "OK");
+        assert!(buy_check.is_ok());
+
+        let sell_check = client
+            .order_check(TradeSide::Sell, "GBPUSD", 0.2, 1.2500)
+            .unwrap();
+        assert_eq!(sell_check.retcode, 10009);
+        let expected_margin_sell = 0.2 * 1.2500 * 100_000.0 / 100.0;
+        assert!((sell_check.margin - expected_margin_sell).abs() < 1e-6);
+        assert!(sell_check.is_ok());
+
+        client.shutdown().unwrap();
+    }
+
+    #[test]
+    fn order_check_fake_ea_rejects_invalid_input() {
+        // Build a raw connection that returns status -1 for OrderCheck, to verify the
+        // error mapping. (TradeSide only admits 0/1, so an invalid side can't be reached via
+        // the safe API; a -1 status exercises the failure path instead.)
+        use crate::client::Mt5Client;
+        use crate::protocol::{read_frame, write_frame};
+        let (client_stream, mut server_stream) = tokio::io::duplex(64 * 1024);
+        let server_thread = std::thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            rt.block_on(async move {
+                while let Ok(frame) = read_frame(&mut server_stream).await {
+                    let cmd_id = frame.header.id;
+                    let req_id = frame.header.request_id;
+                    if cmd_id == ProtocolCmd::Init as u16 {
+                        let _ = write_frame(
+                            &mut server_stream,
+                            PacketKind::Response,
+                            cmd_id,
+                            1,
+                            req_id,
+                            &[],
+                        )
+                        .await;
+                    } else if cmd_id == ProtocolCmd::Shutdown as u16 {
+                        break;
+                    } else if cmd_id == ProtocolCmd::OrderCheck as u16 {
+                        // Reject with status -1.
+                        let _ = write_frame(
+                            &mut server_stream,
+                            PacketKind::Response,
+                            cmd_id,
+                            -1,
+                            req_id,
+                            &[],
+                        )
+                        .await;
+                    }
+                }
+            });
+        });
+
+        let client = Mt5Client::from_stream(
+            client_stream,
+            ConnectionConfig::default(),
+            12345,
+            "secret",
+            "Demo-Server",
+            true,
+        )
+        .unwrap();
+
+        // The server returns -1 for any OrderCheck request; verify error mapping.
+        let err = client
+            .order_check(TradeSide::Buy, "EURUSD", 0.1, 1.0850)
+            .unwrap_err();
+        assert!(
+            matches!(err, Mt5Error::OrderCheckFailed { status: -1, .. }),
+            "expected OrderCheckFailed(-1), got {err:?}"
         );
 
         client.shutdown().unwrap();

@@ -106,6 +106,7 @@ fn command_ids_agree_across_rust_and_ea() {
         ("CMD_HISTORY_ORDERS_TOTAL", ProtocolCmd::HistoryOrdersTotal),
         ("CMD_HISTORY_ORDERS_GET", ProtocolCmd::HistoryOrdersGet),
         ("CMD_VERSION", ProtocolCmd::Version),
+        ("CMD_ORDER_CHECK", ProtocolCmd::OrderCheck),
         ("CMD_ORDER_CALC_MARGIN", ProtocolCmd::OrderCalcMargin),
     ];
     for (name, cmd) in table {
@@ -137,6 +138,7 @@ fn command_ids_agree_across_rust_and_ea() {
     assert!(
         ea.contains("case CMD_ORDER_CALC_MARGIN:") && ea.contains("void HandleOrderCalcMargin(")
     );
+    assert!(ea.contains("case CMD_ORDER_CHECK:") && ea.contains("void HandleOrderCheck("));
     assert!(ea.contains("case CMD_SUBSCRIBE_TICKS:") && ea.contains("void HandleSubscribeTicks("));
     assert!(ea.contains("case CMD_SUBSCRIBE_TRADE:") && ea.contains("void HandleSubscribeTrade("));
     assert!(ea.contains("case CMD_SUBSCRIBE_BARS:") && ea.contains("void HandleSubscribeBars("));

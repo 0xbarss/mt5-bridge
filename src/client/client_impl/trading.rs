@@ -115,4 +115,17 @@ impl Mt5Client {
     ) -> Result<f64> {
         self.direct.order_calc_margin(side, symbol, volume, price)
     }
+
+    /// Dry-run a hypothetical market order against the terminal's pre-trade checks.
+    ///
+    /// Wraps MT5 `OrderCheck` via [`DirectClient::order_check`].
+    pub fn order_check(
+        &self,
+        side: TradeSide,
+        symbol: &str,
+        volume: f64,
+        price: f64,
+    ) -> Result<OrderCheckResult> {
+        self.direct.order_check(side, symbol, volume, price)
+    }
 }

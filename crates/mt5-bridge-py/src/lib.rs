@@ -45,8 +45,9 @@ use pyo3::Py;
 use mt5_bridge::client::{Mt5Client, Mt5Manager, TerminalConfig, TerminalHandle, TerminalStatus};
 use mt5_bridge::error::Mt5Error;
 use mt5_bridge::types::{
-    AccountInfo, Bar, BridgeStats, DealEntry, HistoryResult, HistoryState, Level, OrderRequest,
-    PingResult, Rate, SymbolInfo, TerminalInfo, Tick, TradeResult, TradeSide, VersionInfo,
+    AccountInfo, Bar, BridgeStats, DealEntry, HistoryResult, HistoryState, Level, OrderCheckResult,
+    OrderRequest, PingResult, Rate, SymbolInfo, TerminalInfo, Tick, TradeResult, TradeSide,
+    VersionInfo,
 };
 use mt5_bridge::{CalendarEvent, Deal, HistoryOrder, Position, WorkingOrder};
 #[cfg(feature = "async")]
@@ -1676,6 +1677,82 @@ impl From<TradeResult> for PyTradeResult {
     }
 }
 
+/// Python-visible result of a dry-run pre-trade check (`order_check`).
+#[pyclass]
+#[derive(Clone)]
+pub struct PyOrderCheckResult {
+    #[pyo3(get, set)]
+    pub retcode: u32,
+    #[pyo3(get, set)]
+    pub balance: f64,
+    #[pyo3(get, set)]
+    pub equity: f64,
+    #[pyo3(get, set)]
+    pub profit: f64,
+    #[pyo3(get, set)]
+    pub margin: f64,
+    #[pyo3(get, set)]
+    pub margin_free: f64,
+    #[pyo3(get, set)]
+    pub margin_level: f64,
+    #[pyo3(get, set)]
+    pub comment: String,
+}
+
+#[pymethods]
+impl PyOrderCheckResult {
+    #[allow(clippy::too_many_arguments)]
+    #[new]
+    fn new(
+        retcode: u32,
+        balance: f64,
+        equity: f64,
+        profit: f64,
+        margin: f64,
+        margin_free: f64,
+        margin_level: f64,
+        comment: String,
+    ) -> Self {
+        Self {
+            retcode,
+            balance,
+            equity,
+            profit,
+            margin,
+            margin_free,
+            margin_level,
+            comment,
+        }
+    }
+
+    /// True when the terminal reports no error (0) or a success retcode.
+    fn is_ok(&self) -> bool {
+        self.retcode == 0 || self.retcode == 10008 || self.retcode == 10009
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "OrderCheckResult(retcode={}, balance={}, equity={}, profit={}, margin={}, margin_free={}, margin_level={}, comment={:?})",
+            self.retcode, self.balance, self.equity, self.profit, self.margin, self.margin_free, self.margin_level, self.comment
+        )
+    }
+}
+
+impl From<OrderCheckResult> for PyOrderCheckResult {
+    fn from(r: OrderCheckResult) -> Self {
+        Self {
+            retcode: r.retcode,
+            balance: r.balance,
+            equity: r.equity,
+            profit: r.profit,
+            margin: r.margin,
+            margin_free: r.margin_free,
+            margin_level: r.margin_level,
+            comment: r.comment,
+        }
+    }
+}
+
 /// A streamed event from MT5: `(event_type, payload_bytes)`.
 #[pyclass]
 #[derive(Clone)]
@@ -2697,6 +2774,31 @@ impl Client {
         Ok(margin)
     }
 
+    /// Dry-run a hypothetical market order against the terminal's pre-trade checks.
+    ///
+    /// `action` accepts `"buy"`, `"sell"`, an [`OrderType`](mt5_bridge::OrderType)
+    /// / `ORDER_TYPE_*` int, or an `mt5_bridge_py.constants.OrderType` value.
+    /// Non-market order types (limits, stops, stop-limits) are rejected.
+    fn order_check(
+        &self,
+        py: Python<'_>,
+        action: PyOrderTypeArg,
+        symbol: &str,
+        volume: f64,
+        price: f64,
+    ) -> PyResult<PyOrderCheckResult> {
+        let ot = parse_order_type(action)?;
+        let side = TradeSide::from_order_type(ot).ok_or_else(|| {
+            PyValueError::new_err(format!(
+                "order_check requires a market order type (buy/sell), got {ot:?}"
+            ))
+        })?;
+        let result = py
+            .detach(|| self.inner.order_check(side, symbol, volume, price))
+            .map_err(to_py_err)?;
+        Ok(PyOrderCheckResult::from(result))
+    }
+
     #[pyo3(signature = (magic=None, symbol=None, group=None, ticket=None))]
     fn positions<'py>(
         &self,
@@ -3610,6 +3712,32 @@ impl AsyncClient {
             .run_blocking(move || inner.order_calc_margin(side, &symbol, volume, price))
             .await?;
         Ok(margin)
+    }
+
+    /// Dry-run a hypothetical market order against the terminal's pre-trade checks.
+    ///
+    /// `action` accepts `"buy"`, `"sell"`, an [`OrderType`](mt5_bridge::OrderType)
+    /// / `ORDER_TYPE_*` int, or an `mt5_bridge_py.constants.OrderType` value.
+    /// Non-market order types (limits, stops, stop-limits) are rejected.
+    async fn order_check(
+        &self,
+        action: PyOrderTypeArg,
+        symbol: &str,
+        volume: f64,
+        price: f64,
+    ) -> PyResult<PyOrderCheckResult> {
+        let ot = parse_order_type(action)?;
+        let side = TradeSide::from_order_type(ot).ok_or_else(|| {
+            PyValueError::new_err(format!(
+                "order_check requires a market order type (buy/sell), got {ot:?}"
+            ))
+        })?;
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        let result = self
+            .run_blocking(move || inner.order_check(side, &symbol, volume, price))
+            .await?;
+        Ok(PyOrderCheckResult::from(result))
     }
 
     /// Query open positions, optionally filtered by magic, symbol, group mask, or ticket.
@@ -4976,6 +5104,7 @@ fn _mt5_bridge_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyPingResult>()?;
     m.add_class::<PyBridgeStats>()?;
     m.add_class::<PyTradeResult>()?;
+    m.add_class::<PyOrderCheckResult>()?;
     m.add_class::<PyPosition>()?;
     m.add_class::<PyWorkingOrder>()?;
     m.add_class::<PyHistoryOrder>()?;

@@ -13,8 +13,8 @@ use crate::client::Mt5Client;
 use crate::error::{Mt5Error, Result};
 use crate::types::{
     AccountInfo, CopyTicksFlags, Deal, DealEntry, HistoryOrder, HistoryResult, HistoryState, Level,
-    OrderRequest, OrderType, Position, Rate, TerminalInfo, Tick, Timeframe, TradeResult, TradeSide,
-    VersionInfo, WorkingOrder,
+    OrderCheckResult, OrderRequest, OrderType, Position, Rate, TerminalInfo, Tick, Timeframe,
+    TradeResult, TradeSide, VersionInfo, WorkingOrder,
 };
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
@@ -70,6 +70,22 @@ pub trait TradingBackend {
         _price: f64,
     ) -> Result<f64> {
         Err(Mt5Error::UnsupportedFeature("OrderCalcMargin"))
+    }
+
+    /// Dry-run a hypothetical market order against the terminal's pre-trade checks.
+    ///
+    /// Returns an [`OrderCheckResult`] with retcode, balance, equity, profit,
+    /// margin, margin_free, margin_level, and comment. Default backend
+    /// implementations return [`Mt5Error::UnsupportedFeature`];
+    /// backends that wrap a real terminal should override this.
+    fn order_check(
+        &self,
+        _side: TradeSide,
+        _symbol: &str,
+        _volume: f64,
+        _price: f64,
+    ) -> Result<OrderCheckResult> {
+        Err(Mt5Error::UnsupportedFeature("OrderCheck"))
     }
 
     /// Open positions, optionally filtered by magic number and/or symbol.
@@ -299,6 +315,16 @@ impl TradingBackend for Mt5Client {
         Mt5Client::order_calc_margin(self, side, symbol, volume, price)
     }
 
+    fn order_check(
+        &self,
+        side: TradeSide,
+        symbol: &str,
+        volume: f64,
+        price: f64,
+    ) -> Result<OrderCheckResult> {
+        Mt5Client::order_check(self, side, symbol, volume, price)
+    }
+
     fn positions_filtered(
         &self,
         magic: Option<u64>,
@@ -525,6 +551,16 @@ impl<T: TradingBackend + ?Sized> TradingBackend for Arc<T> {
     ) -> Result<f64> {
         (**self).order_calc_margin(side, symbol, volume, price)
     }
+
+    fn order_check(
+        &self,
+        side: TradeSide,
+        symbol: &str,
+        volume: f64,
+        price: f64,
+    ) -> Result<OrderCheckResult> {
+        (**self).order_check(side, symbol, volume, price)
+    }
     fn positions_filtered(
         &self,
         magic: Option<u64>,
@@ -692,6 +728,16 @@ impl<T: TradingBackend + ?Sized> TradingBackend for &T {
         price: f64,
     ) -> Result<f64> {
         (**self).order_calc_margin(side, symbol, volume, price)
+    }
+
+    fn order_check(
+        &self,
+        side: TradeSide,
+        symbol: &str,
+        volume: f64,
+        price: f64,
+    ) -> Result<OrderCheckResult> {
+        (**self).order_check(side, symbol, volume, price)
     }
     fn positions_filtered(
         &self,
@@ -1308,6 +1354,25 @@ impl TradingBackend for DryRunBackend {
         Ok(volume * price * 100_000.0 / 100.0)
     }
 
+    fn order_check(
+        &self,
+        _side: TradeSide,
+        _symbol: &str,
+        volume: f64,
+        price: f64,
+    ) -> Result<OrderCheckResult> {
+        Ok(OrderCheckResult {
+            retcode: 10009,
+            balance: 10_000.0,
+            equity: 10_000.0,
+            profit: 0.0,
+            margin: volume * price * 100_000.0 / 100.0,
+            margin_free: 10_000.0,
+            margin_level: 0.0,
+            comment: "OK".to_string(),
+        })
+    }
+
     fn positions_filtered(
         &self,
         _magic: Option<u64>,
@@ -1679,6 +1744,25 @@ impl TradingBackend for ReplayBackend {
         price: f64,
     ) -> Result<f64> {
         Ok(volume * price * 100_000.0 / 100.0)
+    }
+
+    fn order_check(
+        &self,
+        _side: TradeSide,
+        _symbol: &str,
+        volume: f64,
+        price: f64,
+    ) -> Result<OrderCheckResult> {
+        Ok(OrderCheckResult {
+            retcode: 10009,
+            balance: 10_000.0,
+            equity: 10_000.0,
+            profit: 0.0,
+            margin: volume * price * 100_000.0 / 100.0,
+            margin_free: 10_000.0,
+            margin_level: 0.0,
+            comment: "OK".to_string(),
+        })
     }
 
     fn positions_filtered(

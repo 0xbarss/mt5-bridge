@@ -897,6 +897,60 @@ impl FakeEaServer {
                                 false
                             }
                         }
+                        x if x == ProtocolCmd::OrderCheck as u16 => {
+                            let side = reader.read_u8().unwrap_or(0);
+                            let sym = read_wire_str(&mut reader).unwrap_or_default();
+                            let volume = reader.read_f64().unwrap_or(0.0);
+                            let price = reader.read_f64().unwrap_or(0.0);
+
+                            let valid_side = matches!(side, 0 | 1);
+                            let valid = valid_side
+                                && !sym.is_empty()
+                                && volume.is_finite()
+                                && volume > 0.0
+                                && price.is_finite()
+                                && price > 0.0;
+
+                            if !valid {
+                                let _ = write_frame(
+                                    &mut server_stream,
+                                    PacketKind::Response,
+                                    cmd_id,
+                                    -1,
+                                    req_id,
+                                    &[],
+                                )
+                                .await;
+                                false
+                            } else {
+                                // Deterministic synthetic check result.
+                                let contract_size = 100_000.0;
+                                let leverage = 100.0;
+                                let margin = volume * price * contract_size / leverage;
+                                let mut p = Vec::new();
+                                p.extend_from_slice(&10009u32.to_le_bytes()); // retcode
+                                p.extend_from_slice(&10_000.0f64.to_le_bytes()); // balance
+                                p.extend_from_slice(&10_000.0f64.to_le_bytes()); // equity
+                                p.extend_from_slice(&0.0f64.to_le_bytes()); // profit
+                                p.extend_from_slice(&margin.to_le_bytes()); // margin
+                                p.extend_from_slice(&(10_000.0 - margin).to_le_bytes()); // margin_free
+                                p.extend_from_slice(&0.0f64.to_le_bytes()); // margin_level
+                                let comment = b"OK";
+                                let mut cbuf = [0u8; 32];
+                                cbuf[..comment.len()].copy_from_slice(comment);
+                                p.extend_from_slice(&cbuf); // comment (32 bytes)
+                                let _ = write_frame(
+                                    &mut server_stream,
+                                    PacketKind::Response,
+                                    cmd_id,
+                                    1,
+                                    req_id,
+                                    &p,
+                                )
+                                .await;
+                                false
+                            }
+                        }
                         x if x == ProtocolCmd::PositionsGet as u16 => {
                             let magic = reader.read_u64().unwrap_or(0);
                             let sym = read_wire_str(&mut reader).unwrap_or_default();

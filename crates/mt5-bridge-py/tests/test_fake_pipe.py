@@ -1129,6 +1129,70 @@ def test_fake_pipe_order_calc_margin_async():
     asyncio.run(run())
 
 
+def test_fake_pipe_order_check():
+    client = testing.connect_fake()
+
+    # Sync client: buy and sell market orders return deterministic check results.
+    buy_check = client.order_check("buy", "EURUSD", 0.1, 1.0850)
+    assert buy_check.retcode == 10009
+    assert buy_check.balance == 10000.0
+    assert buy_check.equity == 10000.0
+    assert buy_check.profit == 0.0
+    assert abs(buy_check.margin - 0.1 * 1.0850 * 1000.0) < 1e-6
+    assert abs(buy_check.margin_free - (10000.0 - 0.1 * 1.0850 * 1000.0)) < 1e-6
+    assert buy_check.comment == "OK"
+    assert buy_check.is_ok()
+
+    sell_check = client.order_check("sell", "GBPUSD", 0.2, 1.2500)
+    assert sell_check.retcode == 10009
+    assert abs(sell_check.margin - 0.2 * 1.2500 * 1000.0) < 1e-6
+    assert sell_check.is_ok()
+
+    # OrderType enum and int constants are accepted.
+    assert client.order_check(mb.OrderType.BUY, "EURUSD", 0.1, 1.0850).retcode == 10009
+    assert client.order_check(0, "EURUSD", 0.1, 1.0850).retcode == 10009
+    assert client.order_check(1, "GBPUSD", 0.2, 1.2500).retcode == 10009
+
+    # Non-market order types are rejected.
+    for bad in [
+        mb.OrderType.BUY_LIMIT,
+        mb.OrderType.SELL_LIMIT,
+        mb.OrderType.BUY_STOP,
+        mb.OrderType.SELL_STOP,
+        mb.OrderType.BUY_STOP_LIMIT,
+        mb.OrderType.SELL_STOP_LIMIT,
+        "buy_limit",
+        2,
+    ]:
+        with pytest.raises((ValueError, mb.Mt5Error)):
+            client.order_check(bad, "EURUSD", 0.1, 1.0850)
+
+    client.shutdown()
+
+
+def test_fake_pipe_order_check_async():
+    async def run():
+        aclient = testing.connect_fake_async()
+
+        buy_check = await aclient.order_check("buy", "EURUSD", 0.1, 1.0850)
+        assert buy_check.retcode == 10009
+        assert abs(buy_check.margin - 0.1 * 1.0850 * 1000.0) < 1e-6
+        assert buy_check.is_ok()
+
+        sell_check = await aclient.order_check("sell", "GBPUSD", 0.2, 1.2500)
+        assert sell_check.retcode == 10009
+        assert abs(sell_check.margin - 0.2 * 1.2500 * 1000.0) < 1e-6
+        assert sell_check.is_ok()
+
+        for bad in ["buy_limit", 2]:
+            with pytest.raises((ValueError, mb.Mt5Error)):
+                await aclient.order_check(bad, "EURUSD", 0.1, 1.0850)
+
+        await aclient.shutdown()
+
+    asyncio.run(run())
+
+
 def test_fake_pipe_numpy_and_namedtuples():
     import array
     import sys

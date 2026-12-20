@@ -113,6 +113,7 @@ Error codes (`status < 0`):
 | `33` | `CMD_HISTORY_ORDERS_TOTAL` | Req → Resp | Historical order count in a UTC range: `from` (`int64`), `to` (`int64`); response status is the number of historical orders and has no payload. |
 | `34` | `CMD_HISTORY_ORDERS_GET` | Req → Resp | Historical orders (filled, canceled, expired, rejected): `from` (`int64`), `to` (`int64`), `ticket_filter` (`uint64`, `0` = unset), `position_filter` (`uint64`, `0` = unset), `max_items` (`int32`). A non-zero ticket or position filter searches all available history and ignores the date range. Response status is the total matching count and payload contains up to `max_items` 244-byte `Mt5Order` records. |
 | `35` | `CMD_VERSION` | Req → Resp | Terminal and EA version: `build` (`int32`, `TERMINAL_BUILD`), `mql_build` (`int32`, `MQL_BUILD_NUMBER`), `release_date` (length-prefixed string, `__DATE__`). |
+| `36` | `CMD_ORDER_CHECK` | Req → Resp | Dry-run pre-trade check: request `[u8 side][str symbol][f64 volume][f64 price]` (side `0`=Buy, `1`=Sell); success response is an 84-byte `Mt5OrderCheckResult` (`retcode`, `balance`, `equity`, `profit`, `margin`, `margin_free`, `margin_level`, `comment`) with status `1`, or status `-1` on rejection. |
 | `37` | `CMD_ORDER_CALC_MARGIN` | Req → Resp | Margin required for a hypothetical market order: request `[u8 side][str symbol][f64 volume][f64 price]` (side `0`=Buy, `1`=Sell); success response `[f64 margin]` with status `1`, or status `-1` on rejection. |
 
 ---

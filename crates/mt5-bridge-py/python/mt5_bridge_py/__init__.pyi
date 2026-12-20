@@ -545,6 +545,28 @@ class PyTradeResult:
     def is_placed(self) -> bool: ...
     def description(self) -> str: ...
 
+class PyOrderCheckResult:
+    retcode: int
+    balance: float
+    equity: float
+    profit: float
+    margin: float
+    margin_free: float
+    margin_level: float
+    comment: str
+    def __init__(
+        self,
+        retcode: int,
+        balance: float,
+        equity: float,
+        profit: float,
+        margin: float,
+        margin_free: float,
+        margin_level: float,
+        comment: str,
+    ) -> None: ...
+    def is_ok(self) -> bool: ...
+
 class PyEvent:
     event_type: int
     payload: bytes
@@ -1296,6 +1318,13 @@ class _SyncClientApi:
         volume: float,
         price: float,
     ) -> float: ...
+    def order_check(
+        self,
+        action: OrderTypeArg,
+        symbol: str,
+        volume: float,
+        price: float,
+    ) -> PyOrderCheckResult: ...
     def positions(
         self,
         magic: int | None = None,
@@ -1522,6 +1551,13 @@ class _AsyncClientApi:
         volume: float,
         price: float,
     ) -> float: ...
+    async def order_check(
+        self,
+        action: OrderTypeArg,
+        symbol: str,
+        volume: float,
+        price: float,
+    ) -> PyOrderCheckResult: ...
     async def positions(
         self,
         magic: int | None = None,

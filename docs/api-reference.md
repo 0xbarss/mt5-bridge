@@ -69,6 +69,7 @@ Comprehensive reference for public structs, enums, methods, and functions in `mt
 | `order_modify` | `pub fn order_modify(&self, ticket: u64, stop_loss: Level, take_profit: Level) -> Result<TradeResult>` | Modifies SL and TP levels on an existing ticket. |
 | `order_modify_with_magic` | `pub fn order_modify_with_magic(&self, ticket: u64, magic: u64, stop_loss: Level, take_profit: Level) -> Result<TradeResult>` | Modifies stops with magic-number ownership verification. |
 | `order_calc_margin` | `pub fn order_calc_margin(&self, side: TradeSide, symbol: &str, volume: f64, price: f64) -> Result<f64>` | Margin required for a hypothetical market order via `CMD_ORDER_CALC_MARGIN` (`TradeSide::Buy`/`TradeSide::Sell`). |
+| `order_check` | `pub fn order_check(&self, side: TradeSide, symbol: &str, volume: f64, price: f64) -> Result<OrderCheckResult>` | Dry-run pre-trade check via `CMD_ORDER_CHECK` (`TradeSide::Buy`/`TradeSide::Sell`). Returns `OrderCheckResult` with retcode, balance, equity, profit, margin, margin_free, margin_level, comment. |
 | `positions` | `pub fn positions(&self) -> Result<Vec<Position>>` | Queries all active open positions in the terminal. |
 | `positions_filtered` | `pub fn positions_filtered(&self, magic: Option<u64>, symbol: Option<&str>) -> Result<Vec<Position>>` | Queries open positions matching optional magic and/or symbol filters. |
 | `pending_orders` | `pub fn pending_orders(&self) -> Result<Vec<WorkingOrder>>` | Queries all active working pending orders. |

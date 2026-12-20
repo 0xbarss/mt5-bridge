@@ -192,6 +192,13 @@ jobs:
         run: pytest tests/test_import.py tests/test_fake_pipe.py
         working-directory: crates/mt5-bridge-py
 
+      - name: Install mypy
+        run: pip install mypy
+
+      - name: Type-check .pyi stubs with stubtest
+        run: python -m mypy.stubtest mt5_bridge_py
+        working-directory: crates/mt5-bridge-py
+
   python-fake-pipe:
     name: Python Fake-Pipe (Linux)
     runs-on: ubuntu-latest
@@ -222,6 +229,13 @@ jobs:
 
       - name: Run Python import and fake-pipe tests
         run: pytest tests/test_import.py tests/test_fake_pipe.py
+        working-directory: crates/mt5-bridge-py
+
+      - name: Install mypy
+        run: pip install mypy
+
+      - name: Type-check .pyi stubs with stubtest
+        run: python -m mypy.stubtest mt5_bridge_py
         working-directory: crates/mt5-bridge-py
 
   windows-build:

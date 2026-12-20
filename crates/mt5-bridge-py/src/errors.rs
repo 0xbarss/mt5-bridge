@@ -1,4 +1,5 @@
 //! Python exception hierarchy and MT5 retcode helpers.
+#![allow(clippy::disallowed_methods)]
 
 use std::sync::Mutex;
 

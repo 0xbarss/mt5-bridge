@@ -217,7 +217,9 @@ impl SymbolInfo {
             if off + 4 > payload.len() {
                 return Err(Mt5Error::SymbolsGetFailed(-1));
             }
-            let entry_len = u32::from_le_bytes(payload[off..off + 4].try_into().unwrap()) as usize;
+            let mut len_bytes = [0u8; 4];
+            len_bytes.copy_from_slice(&payload[off..off + 4]);
+            let entry_len = u32::from_le_bytes(len_bytes) as usize;
             off += 4;
             let end = off
                 .checked_add(entry_len)

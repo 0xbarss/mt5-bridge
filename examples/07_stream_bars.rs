@@ -1,3 +1,4 @@
+#![allow(clippy::disallowed_methods)]
 use chrono::{TimeZone, Utc};
 use mt5_bridge::{stream_bars, Mt5Client, Timeframe};
 use std::env;

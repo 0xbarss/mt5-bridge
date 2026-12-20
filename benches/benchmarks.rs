@@ -1,3 +1,4 @@
+#![allow(clippy::disallowed_methods)]
 //! Microbenchmarks measuring latency and throughput across critical MT5 bridge components.
 //!
 //! Run with:

@@ -1,3 +1,4 @@
+#![allow(clippy::disallowed_methods)]
 //! Integration tests for `PositionBook` deal attribution, lifecycle transitions,
 //! weighted-average fill calculation, broker snapshot reconciliation, and position recovery.
 

@@ -4,6 +4,7 @@
 //! Metrics are registered against a global process-wide registry and can be
 //! exported in prometheus text format via [`crate::telemetry::prometheus::encode`].
 
+use crate::error::Mt5Error;
 use ::prometheus::{exponential_buckets, Histogram, HistogramOpts, IntCounter, IntGauge, Registry};
 use std::sync::OnceLock;
 
@@ -17,55 +18,68 @@ pub fn registry() -> &'static Registry {
 }
 
 /// Pre-registered counter for total bridge requests sent to the MT5 EA.
-pub fn requests_total() -> &'static IntCounter {
-    static HANDLE: OnceLock<IntCounter> = OnceLock::new();
-    HANDLE.get_or_init(|| {
+pub fn requests_total() -> Result<&'static IntCounter, Mt5Error> {
+    static HANDLE: OnceLock<Result<IntCounter, Mt5Error>> = OnceLock::new();
+    let init = HANDLE.get_or_init(|| {
         let c = IntCounter::new(
             "mt5_bridge_requests_total",
             "Total requests sent to the MT5 EA",
         )
-        .expect("valid metric definition");
+        .map_err(|e| Mt5Error::Other(e.to_string()))?;
         registry()
             .register(Box::new(c.clone()))
-            .expect("metric registration");
-        c
-    })
+            .map_err(|e| Mt5Error::Other(e.to_string()))?;
+        Ok(c)
+    });
+    match init {
+        Ok(c) => Ok(c),
+        Err(e) => Err(e.clone()),
+    }
 }
 
 /// Pre-registered counter for total events dropped by the bridge (all types).
-pub fn drops_total() -> &'static IntCounter {
-    static HANDLE: OnceLock<IntCounter> = OnceLock::new();
-    HANDLE.get_or_init(|| {
+pub fn drops_total() -> Result<&'static IntCounter, Mt5Error> {
+    static HANDLE: OnceLock<Result<IntCounter, Mt5Error>> = OnceLock::new();
+    let init = HANDLE.get_or_init(|| {
         let c = IntCounter::new(
             "mt5_bridge_drops_total",
             "Total events dropped by the bridge",
         )
-        .expect("valid metric definition");
+        .map_err(|e| Mt5Error::Other(e.to_string()))?;
         registry()
             .register(Box::new(c.clone()))
-            .expect("metric registration");
-        c
-    })
+            .map_err(|e| Mt5Error::Other(e.to_string()))?;
+        Ok(c)
+    });
+    match init {
+        Ok(c) => Ok(c),
+        Err(e) => Err(e.clone()),
+    }
 }
 
 /// Pre-registered gauge for current event queue depth.
-pub fn queue_depth() -> &'static IntGauge {
-    static HANDLE: OnceLock<IntGauge> = OnceLock::new();
-    HANDLE.get_or_init(|| {
+pub fn queue_depth() -> Result<&'static IntGauge, Mt5Error> {
+    static HANDLE: OnceLock<Result<IntGauge, Mt5Error>> = OnceLock::new();
+    let init = HANDLE.get_or_init(|| {
         let g = IntGauge::new("mt5_bridge_queue_depth", "Current event queue depth")
-            .expect("valid metric definition");
+            .map_err(|e| Mt5Error::Other(e.to_string()))?;
         registry()
             .register(Box::new(g.clone()))
-            .expect("metric registration");
-        g
-    })
+            .map_err(|e| Mt5Error::Other(e.to_string()))?;
+        Ok(g)
+    });
+    match init {
+        Ok(g) => Ok(g),
+        Err(e) => Err(e.clone()),
+    }
 }
 
 /// Pre-registered histogram for request round-trip latency in microseconds.
-pub fn request_latency_histogram() -> &'static Histogram {
-    static HANDLE: OnceLock<Histogram> = OnceLock::new();
-    HANDLE.get_or_init(|| {
-        let buckets = exponential_buckets(100.0, 2.0, 25).expect("valid latency buckets");
+pub fn request_latency_histogram() -> Result<&'static Histogram, Mt5Error> {
+    static HANDLE: OnceLock<Result<Histogram, Mt5Error>> = OnceLock::new();
+    let init = HANDLE.get_or_init(|| {
+        let buckets =
+            exponential_buckets(100.0, 2.0, 25).map_err(|e| Mt5Error::Other(e.to_string()))?;
         let h = Histogram::with_opts(
             HistogramOpts::new(
                 "mt5_bridge_request_latency_us",
@@ -73,17 +87,23 @@ pub fn request_latency_histogram() -> &'static Histogram {
             )
             .buckets(buckets),
         )
-        .expect("valid histogram definition");
+        .map_err(|e| Mt5Error::Other(e.to_string()))?;
         registry()
             .register(Box::new(h.clone()))
-            .expect("metric registration");
-        h
-    })
+            .map_err(|e| Mt5Error::Other(e.to_string()))?;
+        Ok(h)
+    });
+    match init {
+        Ok(h) => Ok(h),
+        Err(e) => Err(e.clone()),
+    }
 }
 
 /// Record a request latency observation (microseconds).
 pub fn record_request_latency_us(us: u64) {
-    request_latency_histogram().observe(us as f64);
+    if let Ok(h) = request_latency_histogram() {
+        h.observe(us as f64);
+    }
 }
 
 pub fn latency_percentiles() -> (u64, u64, u64) {
@@ -143,6 +163,7 @@ pub fn latency_percentiles() -> (u64, u64, u64) {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::disallowed_methods)]
     use super::*;
 
     #[test]
@@ -152,18 +173,18 @@ mod tests {
 
     #[test]
     fn requests_total_increments_and_persists() {
-        let c = requests_total();
+        let c = requests_total().unwrap();
         c.inc();
         c.inc();
         c.inc();
         assert_eq!(c.get(), 3);
         // The same handle is returned on subsequent calls.
-        assert!(std::ptr::eq(c, requests_total()));
+        assert!(std::ptr::eq(c, requests_total().unwrap()));
     }
 
     #[test]
     fn queue_depth_gauge_sets_value() {
-        let g = queue_depth();
+        let g = queue_depth().unwrap();
         g.set(42);
         assert_eq!(g.get(), 42);
     }
@@ -190,8 +211,8 @@ mod tests {
     #[test]
     fn request_latency_histogram_is_shared() {
         assert!(std::ptr::eq(
-            request_latency_histogram(),
-            request_latency_histogram()
+            request_latency_histogram().unwrap(),
+            request_latency_histogram().unwrap()
         ));
     }
 }

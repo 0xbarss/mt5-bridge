@@ -291,6 +291,7 @@ fn utc_date() -> i64 {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::disallowed_methods)]
     use super::*;
     use crate::types::OrderType;
     use std::collections::HashSet;

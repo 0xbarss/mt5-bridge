@@ -373,6 +373,7 @@ impl Mt5Manager {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::disallowed_methods)]
     use super::*;
     use crate::ffi::{PacketKind, ProtocolCmd};
     use crate::protocol::{read_frame, write_frame};

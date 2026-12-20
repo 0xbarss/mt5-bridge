@@ -637,7 +637,9 @@ impl<B: TradingBackend + Send + Sync + 'static> Mt5Gateway<B> {
 
                     if let Some(cfg) = self.reconciler_config.clone() {
                         let manager = self.order_manager.clone();
-                        let backend = self.backend.clone().expect("backend just connected");
+                        let Some(backend) = self.backend.clone() else {
+                            continue;
+                        };
                         self.reconciler = Some(spawn_reconciler(manager, backend, cfg));
                     }
 
@@ -1379,7 +1381,9 @@ impl<B: TradingBackend + Send + Sync + 'static> Mt5Gateway<B> {
                     .as_ref()
                     .is_some_and(|cfg| cfg.on_event_gap && self.reconciler.is_some());
                 if triggered {
-                    self.reconciler.as_ref().unwrap().trigger();
+                    if let Some(r) = self.reconciler.as_ref() {
+                        r.trigger();
+                    }
                 } else if let Some(backend) = self.backend.clone() {
                     let manager = self.order_manager.clone();
                     let book = Arc::clone(&self.position_book);

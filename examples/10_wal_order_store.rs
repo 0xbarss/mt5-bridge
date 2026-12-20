@@ -1,3 +1,4 @@
+#![allow(clippy::disallowed_methods)]
 use mt5_bridge::journal::OrderStore;
 use mt5_bridge::types::{OrderRequest, OrderState, TrackedOrder};
 use mt5_bridge::wal::{WalConfig, WalOrderStore};

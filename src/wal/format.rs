@@ -668,27 +668,27 @@ impl crate::types::OperationRecord {
 
 // ----- convenience wrappers -----
 
-pub(crate) fn encode_operation(op: &crate::types::OperationRecord) -> Vec<u8> {
+pub(crate) fn encode_operation(op: &crate::types::OperationRecord) -> std::io::Result<Vec<u8>> {
     let mut buf = Vec::new();
-    op.to_bytes(&mut buf).expect("infallible write to Vec");
-    buf
+    op.to_bytes(&mut buf)?;
+    Ok(buf)
 }
 pub(crate) fn decode_operation(bytes: &[u8]) -> std::io::Result<crate::types::OperationRecord> {
     crate::types::OperationRecord::from_bytes(&mut &bytes[..])
 }
-pub(crate) fn encode_trade_rule(rule: &TradeRule) -> Vec<u8> {
+pub(crate) fn encode_trade_rule(rule: &TradeRule) -> std::io::Result<Vec<u8>> {
     let mut buf = Vec::new();
-    rule.to_bytes(&mut buf).expect("infallible write to Vec");
-    buf
+    rule.to_bytes(&mut buf)?;
+    Ok(buf)
 }
 pub(crate) fn decode_trade_rule(bytes: &[u8]) -> std::io::Result<TradeRule> {
     TradeRule::from_bytes(&mut &bytes[..])
 }
 
-pub(crate) fn encode_tracked_order(order: &TrackedOrder) -> Vec<u8> {
+pub(crate) fn encode_tracked_order(order: &TrackedOrder) -> std::io::Result<Vec<u8>> {
     let mut buf = Vec::new();
-    order.to_bytes(&mut buf).expect("infallible write to Vec");
-    buf
+    order.to_bytes(&mut buf)?;
+    Ok(buf)
 }
 pub(crate) fn decode_tracked_order(bytes: &[u8]) -> std::io::Result<TrackedOrder> {
     TrackedOrder::from_bytes(&mut &bytes[..])
@@ -696,19 +696,22 @@ pub(crate) fn decode_tracked_order(bytes: &[u8]) -> std::io::Result<TrackedOrder
 pub(crate) fn decode_tracked_orders(bytes: &[u8]) -> std::io::Result<Vec<TrackedOrder>> {
     read_vec(&mut &bytes[..], TrackedOrder::from_bytes)
 }
-pub(crate) fn encode_string_vec(items: &[String]) -> Vec<u8> {
+pub(crate) fn encode_string_vec(items: &[String]) -> std::io::Result<Vec<u8>> {
     let mut buf = Vec::new();
-    write_vec(&mut buf, items, |w, s| write_string(w, s)).expect("infallible write to Vec");
-    buf
+    write_vec(&mut buf, items, |w, s| write_string(w, s))?;
+    Ok(buf)
 }
 pub(crate) fn decode_string_vec(bytes: &[u8]) -> std::io::Result<Vec<String>> {
     read_vec(&mut &bytes[..], read_string)
 }
-pub(crate) fn encode_position_record(pos: &PositionRef, state: &PositionState) -> Vec<u8> {
+pub(crate) fn encode_position_record(
+    pos: &PositionRef,
+    state: &PositionState,
+) -> std::io::Result<Vec<u8>> {
     let mut buf = Vec::new();
-    pos.to_bytes(&mut buf).expect("infallible write to Vec");
-    write_u8(&mut buf, state.to_byte()).expect("infallible write to Vec");
-    buf
+    pos.to_bytes(&mut buf)?;
+    write_u8(&mut buf, state.to_byte())?;
+    Ok(buf)
 }
 pub(crate) fn decode_position_record(
     bytes: &[u8],

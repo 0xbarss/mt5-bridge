@@ -313,6 +313,7 @@ impl Default for BarCache {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::disallowed_methods)]
     use super::*;
 
     fn tick(time_msc: i64, bid: f64, ask: f64, last: f64, volume: u64) -> Tick {

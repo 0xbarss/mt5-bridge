@@ -244,6 +244,7 @@ async fn run_pass<B: TradingBackend + Send + Sync + 'static>(
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::disallowed_methods)]
     use super::*;
     use crate::error::{Mt5Error, Result};
     use crate::reconciliation::state::SafetyPolicy;

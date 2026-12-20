@@ -1,3 +1,4 @@
+#![allow(clippy::disallowed_methods)]
 //! Protocol and parser fuzzing suite.
 //!
 //! Comprehensive fuzzing suite for protocol resilience:

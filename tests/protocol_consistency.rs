@@ -1,3 +1,4 @@
+#![allow(clippy::disallowed_methods)]
 //! Cross-language drift checks.
 //!
 //! The wire protocol is implemented twice: Rust (`src/ffi.rs`) and the MQL5 EA

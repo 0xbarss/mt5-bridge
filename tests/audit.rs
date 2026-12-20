@@ -1,3 +1,4 @@
+#![allow(clippy::disallowed_methods)]
 //! Integration tests for the structured audit log with hash chaining (C2).
 //!
 //! Covers append/verify, tamper detection, and truncation detection through the

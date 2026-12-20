@@ -400,6 +400,7 @@ pub fn json_schema_report() -> String {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::disallowed_methods)]
     use super::*;
 
     #[test]

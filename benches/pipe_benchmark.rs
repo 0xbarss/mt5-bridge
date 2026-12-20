@@ -1,3 +1,4 @@
+#![allow(clippy::disallowed_methods)]
 //! Benchmarks for direct two-layer Named Pipe and async duplex transport.
 //!
 //! Run offline duplex + multi-terminal scaling suite:

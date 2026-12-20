@@ -429,6 +429,7 @@ impl Mt5Client {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::disallowed_methods)]
     use super::range_overlaps_weekday;
     use chrono::{Datelike, TimeZone, Utc};
 

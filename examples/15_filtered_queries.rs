@@ -1,3 +1,4 @@
+#![allow(clippy::disallowed_methods)]
 use chrono::Utc;
 use mt5_bridge::Mt5Client;
 use std::env;

@@ -1,3 +1,4 @@
+#![allow(clippy::disallowed_methods)]
 //! Test suite for Mt5Gateway and Mt5Session.
 //!
 //! Validates:
@@ -9,7 +10,6 @@
 //! - Conflated tick stream updates via watch channels.
 
 #![cfg(feature = "async")]
-#![allow(clippy::disallowed_methods)]
 
 use mt5_bridge::backend::TradingBackend;
 use mt5_bridge::constants::EA_DEFAULT_MAGIC;

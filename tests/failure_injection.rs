@@ -1,3 +1,4 @@
+#![allow(clippy::disallowed_methods)]
 //! End-to-end failure-injection tests for `OrderManager` / `SharedOrderManager`.
 //!
 //! These run against [`common::MockBroker`], a simulated broker + EA that can drop a response

@@ -1,3 +1,4 @@
+#![allow(clippy::disallowed_methods)]
 //! Concurrency stress tests on the named pipe IPC layer, active client mutexing,
 //! pipe name validation, and multi-threaded request dispatching.
 

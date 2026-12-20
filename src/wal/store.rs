@@ -34,26 +34,26 @@ struct SnapshotEnvelope {
 }
 
 impl SnapshotEnvelope {
-    fn to_bytes(&self) -> Vec<u8> {
+    fn to_bytes(&self) -> std::io::Result<Vec<u8>> {
         let mut buf = Vec::new();
-        write_string(&mut buf, &self.format).unwrap();
-        buf.write_all(&self.version.to_le_bytes()).unwrap();
-        buf.write_all(&self.generation.to_le_bytes()).unwrap();
-        buf.write_all(&self.saved_at.to_le_bytes()).unwrap();
-        write_u32(&mut buf, self.orders.len() as u32).unwrap();
+        write_string(&mut buf, &self.format)?;
+        buf.write_all(&self.version.to_le_bytes())?;
+        buf.write_all(&self.generation.to_le_bytes())?;
+        buf.write_all(&self.saved_at.to_le_bytes())?;
+        write_u32(&mut buf, self.orders.len() as u32)?;
         for o in &self.orders {
-            o.to_bytes(&mut buf).unwrap();
+            o.to_bytes(&mut buf)?;
         }
-        write_u32(&mut buf, self.positions.len() as u32).unwrap();
+        write_u32(&mut buf, self.positions.len() as u32)?;
         for (pos_ref, state) in self.positions.values() {
-            pos_ref.to_bytes(&mut buf).unwrap();
-            write_u8(&mut buf, state.to_byte()).unwrap();
+            pos_ref.to_bytes(&mut buf)?;
+            write_u8(&mut buf, state.to_byte())?;
         }
-        write_u32(&mut buf, self.operations.len() as u32).unwrap();
+        write_u32(&mut buf, self.operations.len() as u32)?;
         for op in &self.operations {
-            op.to_bytes(&mut buf).unwrap();
+            op.to_bytes(&mut buf)?;
         }
-        buf
+        Ok(buf)
     }
 
     fn from_bytes(bytes: &[u8]) -> std::io::Result<Self> {
@@ -466,7 +466,9 @@ impl WalOrderStore {
             positions: positions.clone(),
             operations: operations.to_vec(),
         };
-        let bytes = envelope.to_bytes();
+        let bytes = envelope
+            .to_bytes()
+            .map_err(|e| io_err("serialize snapshot", snap_path, e))?;
 
         let tmp_snap = snap_path.with_extension("snap.tmp");
         {
@@ -759,20 +761,21 @@ impl OrderStore for WalOrderStore {
     }
 
     fn record_intent(&self, order: &TrackedOrder) -> Result<()> {
-        let bytes = encode_tracked_order(order);
+        let bytes = encode_tracked_order(order).map_err(|e| Mt5Error::Other(e.to_string()))?;
         let mut inner = self.inner.lock_recover();
         let sync = inner.config.sync_intent;
         Self::append_entry(&mut inner, REC_INTENT, &bytes, sync)
     }
 
     fn record_update(&self, order: &TrackedOrder) -> Result<()> {
-        let bytes = encode_tracked_order(order);
+        let bytes = encode_tracked_order(order).map_err(|e| Mt5Error::Other(e.to_string()))?;
         let mut inner = self.inner.lock_recover();
         Self::append_entry(&mut inner, REC_UPDATE, &bytes, false)
     }
 
     fn prune(&self, keep_client_order_ids: &[String]) -> Result<()> {
-        let bytes = encode_string_vec(keep_client_order_ids);
+        let bytes =
+            encode_string_vec(keep_client_order_ids).map_err(|e| Mt5Error::Other(e.to_string()))?;
         let mut inner = self.inner.lock_recover();
         Self::append_entry(&mut inner, REC_PRUNE, &bytes, true)?;
         Self::compact_inner(&mut inner)?;
@@ -780,14 +783,14 @@ impl OrderStore for WalOrderStore {
     }
 
     fn record_operation(&self, op: &OperationRecord) -> Result<()> {
-        let bytes = encode_operation(op);
+        let bytes = encode_operation(op).map_err(|e| Mt5Error::Other(e.to_string()))?;
         let mut inner = self.inner.lock_recover();
         let sync = inner.config.sync_intent;
         Self::append_entry(&mut inner, REC_OPERATION, &bytes, sync)
     }
 
     fn update_operation(&self, op: &OperationRecord) -> Result<()> {
-        let bytes = encode_operation(op);
+        let bytes = encode_operation(op).map_err(|e| Mt5Error::Other(e.to_string()))?;
         let mut inner = self.inner.lock_recover();
         Self::append_entry(&mut inner, REC_OPERATION, &bytes, false)
     }
@@ -821,13 +824,14 @@ impl WalOrderStore {
     }
 
     pub fn record_position(&self, pos: &PositionRef, state: PositionState) -> Result<()> {
-        let bytes = encode_position_record(pos, &state);
+        let bytes =
+            encode_position_record(pos, &state).map_err(|e| Mt5Error::Other(e.to_string()))?;
         let mut inner = self.inner.lock_recover();
         Self::append_entry(&mut inner, REC_POSITION, &bytes, false)
     }
 
     pub fn record_trade_rule(&self, _symbol: &str, rule: &TradeRule) -> Result<()> {
-        let bytes = encode_trade_rule(rule);
+        let bytes = encode_trade_rule(rule).map_err(|e| Mt5Error::Other(e.to_string()))?;
         let mut inner = self.inner.lock_recover();
         Self::append_entry(&mut inner, REC_TRADE_RULE, &bytes, false)
     }
@@ -845,6 +849,7 @@ impl WalOrderStore {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::disallowed_methods)]
     use super::*;
     use crate::types::{OrderRequest, OrderState, OrderType};
     use std::env::temp_dir;
@@ -1016,6 +1021,7 @@ mod tests {
 
 #[cfg(test)]
 mod operation_journal_tests {
+    #![allow(clippy::disallowed_methods)]
     use super::*;
     use crate::types::{OperationKind, OperationRecord, OperationStatus};
     use std::env::temp_dir;

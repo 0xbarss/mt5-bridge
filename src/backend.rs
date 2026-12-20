@@ -1049,7 +1049,7 @@ impl DryRunBackend {
     /// Inject a synthetic tick (bid/ask) for `symbol`, which may trigger pending-order fills
     /// under the `NextTick` fill model.
     pub fn tick(&self, symbol: &str, bid: f64, ask: f64) {
-        let mut g = self.state.lock().unwrap();
+        let Ok(mut g) = self.state.lock() else { return };
         g.prices.insert(symbol.to_string(), (bid, ask));
         let pending: Vec<DryWorkingOrder> = std::mem::take(&mut g.pending);
         for order in pending {
@@ -1072,7 +1072,7 @@ impl DryRunBackend {
     /// Inject a synthetic closed bar for `symbol`; fills pending orders whose stop level was
     /// touched at bar close under the `BarClose` fill model.
     pub fn bar(&self, symbol: &str, close: f64) {
-        let mut g = self.state.lock().unwrap();
+        let Ok(mut g) = self.state.lock() else { return };
         g.prices.entry(symbol.to_string()).or_insert((close, close));
         let pending: Vec<DryWorkingOrder> = std::mem::take(&mut g.pending);
         for order in pending {
@@ -1139,12 +1139,17 @@ impl DryRunBackend {
 
     /// Latest synthetic price for `symbol`, if a tick or bar has been injected.
     pub fn price(&self, symbol: &str) -> Option<(f64, f64)> {
-        self.state.lock().unwrap().prices.get(symbol).copied()
+        let Ok(g) = self.state.lock() else {
+            return None;
+        };
+        g.prices.get(symbol).copied()
     }
 
     /// Synthetic account snapshot.
     pub fn account(&self) -> AccountInfo {
-        let g = self.state.lock().unwrap();
+        let Ok(g) = self.state.lock() else {
+            return AccountInfo::default();
+        };
         AccountInfo {
             balance: g.balance,
             equity: g.equity,
@@ -1156,7 +1161,9 @@ impl DryRunBackend {
 
     /// All synthetic positions.
     pub fn positions(&self) -> Vec<Position> {
-        let g = self.state.lock().unwrap();
+        let Ok(g) = self.state.lock() else {
+            return Vec::new();
+        };
         g.positions
             .iter()
             .map(|p| Position {
@@ -1185,7 +1192,10 @@ impl DryRunBackend {
 
 impl TradingBackend for DryRunBackend {
     fn order_send(&self, req: &OrderRequest) -> Result<TradeResult> {
-        let mut g = self.state.lock().unwrap();
+        let mut g = self
+            .state
+            .lock()
+            .map_err(|e| Mt5Error::Other(e.to_string()))?;
         match req.order_type {
             OrderType::Buy | OrderType::Sell => {
                 // Market order: fill immediately at the configured price.
@@ -1297,7 +1307,10 @@ impl TradingBackend for DryRunBackend {
     }
 
     fn order_close_with_magic(&self, ticket: u64, _magic: u64) -> Result<TradeResult> {
-        let mut g = self.state.lock().unwrap();
+        let mut g = self
+            .state
+            .lock()
+            .map_err(|e| Mt5Error::Other(e.to_string()))?;
         let Some(i) = g.positions.iter().position(|p| p.ticket == ticket) else {
             return Err(Mt5Error::Other(format!("position {ticket} not found")));
         };
@@ -1344,7 +1357,10 @@ impl TradingBackend for DryRunBackend {
         stop_loss: Level,
         take_profit: Level,
     ) -> Result<TradeResult> {
-        let mut g = self.state.lock().unwrap();
+        let mut g = self
+            .state
+            .lock()
+            .map_err(|e| Mt5Error::Other(e.to_string()))?;
         let mut price_open = 0.0f64;
         let modified = if let Some(pos) = g.positions.iter_mut().find(|p| p.ticket == ticket) {
             price_open = pos.price_open;
@@ -1451,7 +1467,10 @@ impl TradingBackend for DryRunBackend {
         _magic: Option<u64>,
         _symbol: Option<&str>,
     ) -> Result<Vec<WorkingOrder>> {
-        let g = self.state.lock().unwrap();
+        let g = self
+            .state
+            .lock()
+            .map_err(|e| Mt5Error::Other(e.to_string()))?;
         Ok(g.pending
             .iter()
             .map(|o| {
@@ -1493,7 +1512,10 @@ impl TradingBackend for DryRunBackend {
         _magic: Option<u64>,
         _symbol: Option<&str>,
     ) -> Result<Vec<Deal>> {
-        let g = self.state.lock().unwrap();
+        let g = self
+            .state
+            .lock()
+            .map_err(|e| Mt5Error::Other(e.to_string()))?;
         Ok(g.deals
             .iter()
             .map(|d| Deal {
@@ -1592,8 +1614,12 @@ impl ReplayBackend {
 
     /// Advance one recorded order: return the order and whether it was filled.
     pub fn next(&self) -> Option<ReplayOrder> {
-        let mut g = self.state.lock().unwrap();
-        let input = self.input.lock().unwrap();
+        let Ok(mut g) = self.state.lock() else {
+            return None;
+        };
+        let Ok(input) = self.input.lock() else {
+            return None;
+        };
         if g.index >= input.orders.len() {
             return None;
         }
@@ -1605,8 +1631,10 @@ impl ReplayBackend {
 
     /// Number of orders remaining to replay.
     pub fn remaining(&self) -> usize {
-        let input = self.input.lock().unwrap();
-        let g = self.state.lock().unwrap();
+        let Ok(input) = self.input.lock() else {
+            return 0;
+        };
+        let Ok(g) = self.state.lock() else { return 0 };
         input.orders.len().saturating_sub(g.index)
     }
 
@@ -1618,8 +1646,14 @@ impl ReplayBackend {
 
 impl TradingBackend for ReplayBackend {
     fn order_send(&self, req: &OrderRequest) -> Result<TradeResult> {
-        let mut g = self.state.lock().unwrap();
-        let input = self.input.lock().unwrap();
+        let mut g = self
+            .state
+            .lock()
+            .map_err(|e| Mt5Error::Other(e.to_string()))?;
+        let input = self
+            .input
+            .lock()
+            .map_err(|e| Mt5Error::Other(e.to_string()))?;
         if g.index >= input.orders.len() {
             return Err(Mt5Error::Other("no more orders to replay".to_string()));
         }
@@ -1705,7 +1739,10 @@ impl TradingBackend for ReplayBackend {
     }
 
     fn order_close_with_magic(&self, ticket: u64, _magic: u64) -> Result<TradeResult> {
-        let mut g = self.state.lock().unwrap();
+        let mut g = self
+            .state
+            .lock()
+            .map_err(|e| Mt5Error::Other(e.to_string()))?;
         let Some(i) = g.positions.iter().position(|p| p.ticket == ticket) else {
             return Err(Mt5Error::Other(format!("position {ticket} not found")));
         };
@@ -1752,7 +1789,10 @@ impl TradingBackend for ReplayBackend {
         stop_loss: Level,
         take_profit: Level,
     ) -> Result<TradeResult> {
-        let mut g = self.state.lock().unwrap();
+        let mut g = self
+            .state
+            .lock()
+            .map_err(|e| Mt5Error::Other(e.to_string()))?;
         let mut price_open = 0.0f64;
         let modified = if let Some(pos) = g.positions.iter_mut().find(|p| p.ticket == ticket) {
             price_open = pos.price_open;
@@ -1851,7 +1891,10 @@ impl TradingBackend for ReplayBackend {
         _magic: Option<u64>,
         _symbol: Option<&str>,
     ) -> Result<Vec<Position>> {
-        let g = self.state.lock().unwrap();
+        let g = self
+            .state
+            .lock()
+            .map_err(|e| Mt5Error::Other(e.to_string()))?;
         Ok(g.positions
             .iter()
             .map(|p| Position {
@@ -1882,7 +1925,10 @@ impl TradingBackend for ReplayBackend {
         _magic: Option<u64>,
         _symbol: Option<&str>,
     ) -> Result<Vec<WorkingOrder>> {
-        let g = self.state.lock().unwrap();
+        let g = self
+            .state
+            .lock()
+            .map_err(|e| Mt5Error::Other(e.to_string()))?;
         Ok(g.pending
             .iter()
             .map(|o| {
@@ -1924,7 +1970,10 @@ impl TradingBackend for ReplayBackend {
         _magic: Option<u64>,
         _symbol: Option<&str>,
     ) -> Result<Vec<Deal>> {
-        let g = self.state.lock().unwrap();
+        let g = self
+            .state
+            .lock()
+            .map_err(|e| Mt5Error::Other(e.to_string()))?;
         Ok(g.deals
             .iter()
             .map(|d| Deal {
@@ -1951,7 +2000,10 @@ impl TradingBackend for ReplayBackend {
     }
 
     fn account_info(&self) -> Result<AccountInfo> {
-        let g = self.state.lock().unwrap();
+        let g = self
+            .state
+            .lock()
+            .map_err(|e| Mt5Error::Other(e.to_string()))?;
         Ok(AccountInfo {
             balance: g.balance,
             equity: g.equity,

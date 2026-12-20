@@ -1,3 +1,4 @@
+#![allow(clippy::disallowed_methods)]
 //! Extensive throughput and scalability benchmark suite for MT5 Bridge.
 //!
 //! Run with:

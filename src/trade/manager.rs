@@ -63,7 +63,9 @@ impl TradeManager {
     /// Imported rules are not subject to the rate limit so they can be evaluated
     /// immediately on the next tick.
     pub fn import_rules(&self, rules: Vec<TradeRule>) {
-        let mut guard = self.rules.lock().unwrap();
+        let Ok(mut guard) = self.rules.lock() else {
+            return;
+        };
         let stale = std::time::Instant::now()
             .checked_sub(Duration::from_secs(2))
             .unwrap_or(std::time::Instant::now());
@@ -74,13 +76,17 @@ impl TradeManager {
 
     /// Export all active rules.
     pub fn export_rules(&self) -> Vec<TradeRule> {
-        let guard = self.rules.lock().unwrap();
+        let Ok(guard) = self.rules.lock() else {
+            return Vec::new();
+        };
         guard.values().map(|(rule, _)| rule.clone()).collect()
     }
 
     /// Return the rule for `client_order_id`, if any.
     pub fn get_rule(&self, client_order_id: &str) -> Option<TradeRule> {
-        let guard = self.rules.lock().unwrap();
+        let Ok(guard) = self.rules.lock() else {
+            return None;
+        };
         guard.get(client_order_id).map(|(r, _)| r.clone())
     }
 
@@ -99,7 +105,9 @@ impl TradeManager {
 
         // Snapshot rules to check without holding the lock during backend calls.
         let rules_to_check: Vec<(String, TradeRule)> = {
-            let guard = self.rules.lock().unwrap();
+            let Ok(guard) = self.rules.lock() else {
+                return Ok(Vec::new());
+            };
             guard
                 .iter()
                 .filter(|(_, (rule, _))| rule.symbol == symbol)
@@ -120,7 +128,9 @@ impl TradeManager {
 
             // Rate limit: skip if modified too recently.
             let last_modify = {
-                let guard = self.rules.lock().unwrap();
+                let Ok(guard) = self.rules.lock() else {
+                    continue;
+                };
                 guard
                     .get(&client_order_id)
                     .map(|(_, t)| *t)
@@ -222,7 +232,9 @@ impl TradeManager {
 
             // Update in-memory state.
             {
-                let mut guard = self.rules.lock().unwrap();
+                let Ok(mut guard) = self.rules.lock() else {
+                    continue;
+                };
                 if let Some((stored_rule, stored_instant)) = guard.get_mut(&client_order_id) {
                     *stored_rule = rule;
                     *stored_instant = std::time::Instant::now();
@@ -237,7 +249,9 @@ impl TradeManager {
 
     /// Remove the rule for `client_order_id` (called internally on `OrderEvent::Closed`).
     fn remove_rule(&self, client_order_id: &str, symbol: &str) {
-        let mut guard = self.rules.lock().unwrap();
+        let Ok(mut guard) = self.rules.lock() else {
+            return;
+        };
         if let Some((rule, _)) = guard.remove(client_order_id) {
             if let Some(store) = &self.store {
                 // Re-persist the rule with its current state; the WAL keeps a
@@ -294,7 +308,9 @@ impl OrderObserver for TradeManager {
                 if let Some(store) = &self.store {
                     let _ = store.record_trade_rule(&order.symbol, &rule);
                 }
-                let mut guard = self.rules.lock().unwrap();
+                let Ok(mut guard) = self.rules.lock() else {
+                    return;
+                };
                 guard.insert(client_order_id.clone(), (rule, std::time::Instant::now()));
             }
             OrderEvent::Closed {

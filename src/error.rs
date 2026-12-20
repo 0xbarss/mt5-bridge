@@ -4,7 +4,7 @@ use thiserror::Error;
 pub type Result<T, E = Mt5Error> = std::result::Result<T, E>;
 
 /// Errors returned by the MetaTrader 5 bridge client.
-#[derive(Debug, Error)]
+#[derive(Debug, Clone, Error)]
 pub enum Mt5Error {
     #[error("MT5 bridge initialization failed with status code {0}. Please ensure MT5 terminal is running, the EA is attached to an active chart, and credentials are correct.")]
     InitFailed(i32),

@@ -1,3 +1,4 @@
+#![allow(clippy::disallowed_methods)]
 //! Integration tests for the mt5-bridge operational CLI.
 //!
 //! These tests assert command-line argument parsing and `--help` output using

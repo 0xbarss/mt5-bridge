@@ -812,19 +812,33 @@ impl DirectClient {
             });
         }
         let off = 0;
-        let retcode = u32::from_le_bytes(payload[off..off + 4].try_into().unwrap());
+        let mut retcode_bytes = [0u8; 4];
+        retcode_bytes.copy_from_slice(&payload[off..off + 4]);
+        let retcode = u32::from_le_bytes(retcode_bytes);
         let off = off + 4;
-        let balance = f64::from_le_bytes(payload[off..off + 8].try_into().unwrap());
+        let mut balance_bytes = [0u8; 8];
+        balance_bytes.copy_from_slice(&payload[off..off + 8]);
+        let balance = f64::from_le_bytes(balance_bytes);
         let off = off + 8;
-        let equity = f64::from_le_bytes(payload[off..off + 8].try_into().unwrap());
+        let mut equity_bytes = [0u8; 8];
+        equity_bytes.copy_from_slice(&payload[off..off + 8]);
+        let equity = f64::from_le_bytes(equity_bytes);
         let off = off + 8;
-        let profit = f64::from_le_bytes(payload[off..off + 8].try_into().unwrap());
+        let mut profit_bytes = [0u8; 8];
+        profit_bytes.copy_from_slice(&payload[off..off + 8]);
+        let profit = f64::from_le_bytes(profit_bytes);
         let off = off + 8;
-        let margin = f64::from_le_bytes(payload[off..off + 8].try_into().unwrap());
+        let mut margin_bytes = [0u8; 8];
+        margin_bytes.copy_from_slice(&payload[off..off + 8]);
+        let margin = f64::from_le_bytes(margin_bytes);
         let off = off + 8;
-        let margin_free = f64::from_le_bytes(payload[off..off + 8].try_into().unwrap());
+        let mut margin_free_bytes = [0u8; 8];
+        margin_free_bytes.copy_from_slice(&payload[off..off + 8]);
+        let margin_free = f64::from_le_bytes(margin_free_bytes);
         let off = off + 8;
-        let margin_level = f64::from_le_bytes(payload[off..off + 8].try_into().unwrap());
+        let mut margin_level_bytes = [0u8; 8];
+        margin_level_bytes.copy_from_slice(&payload[off..off + 8]);
+        let margin_level = f64::from_le_bytes(margin_level_bytes);
         let off = off + 8;
         let mut comment_bytes = [0u8; 32];
         comment_bytes.copy_from_slice(&payload[off..off + 32]);
@@ -1180,7 +1194,9 @@ impl DirectClient {
         let mut countries = Vec::new();
         let mut off = 0usize;
         while off + 4 <= payload.len() {
-            let len = u32::from_le_bytes(payload[off..off + 4].try_into().unwrap()) as usize;
+            let mut len_bytes = [0u8; 4];
+            len_bytes.copy_from_slice(&payload[off..off + 4]);
+            let len = u32::from_le_bytes(len_bytes) as usize;
             if len == 0 || off + 4 + len > payload.len() {
                 break;
             }
@@ -1211,9 +1227,15 @@ impl DirectClient {
 
         match outcome {
             RequestOutcome::Responded { status: 1, payload } if payload.len() >= 20 => {
-                let server_time_secs = i64::from_le_bytes(payload[0..8].try_into().unwrap());
-                let monotonic_microseconds = u64::from_le_bytes(payload[8..16].try_into().unwrap());
-                let protocol = u32::from_le_bytes(payload[16..20].try_into().unwrap());
+                let mut server_time_bytes = [0u8; 8];
+                server_time_bytes.copy_from_slice(&payload[0..8]);
+                let server_time_secs = i64::from_le_bytes(server_time_bytes);
+                let mut mono_bytes = [0u8; 8];
+                mono_bytes.copy_from_slice(&payload[8..16]);
+                let monotonic_microseconds = u64::from_le_bytes(mono_bytes);
+                let mut proto_bytes = [0u8; 4];
+                proto_bytes.copy_from_slice(&payload[16..20]);
+                let protocol = u32::from_le_bytes(proto_bytes);
                 Ok(PingResult {
                     server_time_secs,
                     protocol,
@@ -1350,6 +1372,7 @@ impl DirectClient {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::disallowed_methods)]
     use super::*;
     use crate::backend::TradingBackend;
     use crate::client::Mt5Client;

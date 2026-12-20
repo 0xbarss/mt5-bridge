@@ -1,3 +1,4 @@
+#![allow(clippy::disallowed_methods)]
 //! Push event latency, jitter, and fanout probe for MT5 Bridge EventBus.
 //!
 //! Run with:

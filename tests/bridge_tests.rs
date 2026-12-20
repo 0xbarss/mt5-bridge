@@ -1,3 +1,4 @@
+#![allow(clippy::disallowed_methods)]
 use mt5_bridge::*;
 use std::sync::{Arc, Mutex};
 

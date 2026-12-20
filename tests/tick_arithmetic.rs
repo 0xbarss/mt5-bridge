@@ -1,3 +1,4 @@
+#![allow(clippy::disallowed_methods)]
 //! Exhaustive boundary tests for tick arithmetic.
 //!
 //! The oracle is exact integer arithmetic: `price = ticks * tick_units / 10^digits` is rendered

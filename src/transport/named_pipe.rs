@@ -199,6 +199,7 @@ pub async fn connect_named_pipe(
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::disallowed_methods)]
     use super::*;
 
     #[test]

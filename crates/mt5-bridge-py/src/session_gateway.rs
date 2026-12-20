@@ -387,10 +387,8 @@ impl DisconnectReceiverGuard {
         })
     }
 
-    fn receiver_mut(&mut self) -> &mut broadcast::Receiver<()> {
-        self.receiver
-            .as_mut()
-            .expect("disconnect receiver is held for the guard lifetime")
+    fn receiver_mut(&mut self) -> Option<&mut broadcast::Receiver<()>> {
+        self.receiver.as_mut()
     }
 }
 
@@ -412,8 +410,11 @@ async fn recv_disconnect(
     let Some(mut guard) = DisconnectReceiverGuard::take(slot) else {
         return false;
     };
+    let Some(receiver) = guard.receiver_mut() else {
+        return false;
+    };
     let fut = async {
-        match guard.receiver_mut().recv().await {
+        match receiver.recv().await {
             Ok(()) | Err(broadcast::error::RecvError::Lagged(_)) => true,
             Err(broadcast::error::RecvError::Closed) => false,
         }

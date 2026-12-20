@@ -277,6 +277,7 @@ impl fmt::Display for Points {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::disallowed_methods)]
     use super::*;
     use crate::constants::EA_DEFAULT_MAGIC;
 

@@ -131,6 +131,7 @@ impl RetryPolicy {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::disallowed_methods)]
     use super::*;
     use crate::error::RetcodeClass;
 

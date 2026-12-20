@@ -3,6 +3,7 @@
 //! All structs are marked `#[repr(C, packed)]` to match the wire layout
 //! in the MQL5 serialiser. When the `schema` feature is enabled, they
 //! additionally derive `schemars::JsonSchema` for JSON Schema export.
+#![allow(clippy::disallowed_methods)]
 
 use static_assertions::{assert_eq_size, const_assert_eq};
 
@@ -718,6 +719,7 @@ pub enum ProtocolCmd {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::disallowed_methods)]
     use super::*;
 
     #[test]

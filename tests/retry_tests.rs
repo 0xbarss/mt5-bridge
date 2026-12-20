@@ -1,3 +1,4 @@
+#![allow(clippy::disallowed_methods)]
 //! Tests for [`crate::RetryPolicy`].
 #![cfg(feature = "async")]
 //!

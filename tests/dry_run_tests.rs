@@ -1,3 +1,4 @@
+#![allow(clippy::disallowed_methods)]
 //! Integration tests for the dry-run and replay backends (A7).
 //!
 //! These exercises [`DryRunBackend`] and [`ReplayBackend`] through the

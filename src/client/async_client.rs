@@ -309,6 +309,26 @@ impl AsyncMt5Client {
             .await
     }
 
+    /// Calculate the profit of a hypothetical market order.
+    ///
+    /// Wraps [`Mt5Client::order_calc_profit`] in a blocking task.
+    pub async fn order_calc_profit(
+        &self,
+        side: TradeSide,
+        symbol: &str,
+        volume: f64,
+        open: f64,
+        close: f64,
+    ) -> Result<f64> {
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        self.pool
+            .run(Duration::from_secs(10), "order_calc_profit", move || {
+                inner.order_calc_profit(side, &symbol, volume, open, close)
+            })
+            .await
+    }
+
     /// Dry-run a hypothetical market order against the terminal's pre-trade checks.
     ///
     /// Wraps [`Mt5Client::order_check`] in a blocking task.

@@ -116,6 +116,21 @@ impl Mt5Client {
         self.direct.order_calc_margin(side, symbol, volume, price)
     }
 
+    /// Calculate the profit of a hypothetical market order.
+    ///
+    /// Wraps MT5 `OrderCalcProfit` via [`DirectClient::order_calc_profit`].
+    pub fn order_calc_profit(
+        &self,
+        side: TradeSide,
+        symbol: &str,
+        volume: f64,
+        open: f64,
+        close: f64,
+    ) -> Result<f64> {
+        self.direct
+            .order_calc_profit(side, symbol, volume, open, close)
+    }
+
     /// Dry-run a hypothetical market order against the terminal's pre-trade checks.
     ///
     /// Wraps MT5 `OrderCheck` via [`DirectClient::order_check`].

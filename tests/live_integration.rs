@@ -831,6 +831,56 @@ fn test_live_order_calc_margin_zero_volume_rejected() {
 }
 
 #[test]
+fn test_live_order_calc_profit_buy() {
+    let (client, _guard) = require_client_or_skip!("test_live_order_calc_profit_buy");
+
+    let info = client.symbol_info("BTCUSD").expect("symbol_info failed");
+    let tick = client.symbol_tick("BTCUSD").expect("symbol_tick failed");
+
+    let open = tick.ask;
+    let close = info.round_price(open + (100.0 * info.point));
+
+    let profit: f64 = client
+        .order_calc_profit(TradeSide::Buy, "BTCUSD", info.volume_min, open, close)
+        .expect("order_calc_profit buy should succeed");
+
+    // Buy profit = (close - open) * volume_min, should be positive.
+    assert!(profit > 0.0, "buy profit should be positive, got {profit}");
+}
+
+#[test]
+fn test_live_order_calc_profit_sell() {
+    let (client, _guard) = require_client_or_skip!("test_live_order_calc_profit_sell");
+
+    let info = client.symbol_info("BTCUSD").expect("symbol_info failed");
+    let tick = client.symbol_tick("BTCUSD").expect("symbol_tick failed");
+
+    let open = tick.bid;
+    let close = info.round_price(open - (100.0 * info.point));
+
+    let profit: f64 = client
+        .order_calc_profit(TradeSide::Sell, "BTCUSD", info.volume_min, open, close)
+        .expect("order_calc_profit sell should succeed");
+
+    // Sell profit = (open - close) * volume_min, should be positive.
+    assert!(profit > 0.0, "sell profit should be positive, got {profit}");
+}
+
+#[test]
+fn test_live_order_calc_profit_zero_volume_rejected() {
+    let (client, _guard) =
+        require_client_or_skip!("test_live_order_calc_profit_zero_volume_rejected");
+
+    let err = client
+        .order_calc_profit(TradeSide::Buy, "BTCUSD", 0.0, 1.0850, 1.0900)
+        .expect_err("zero volume order_calc_profit should be rejected");
+    assert!(
+        matches!(err, Mt5Error::OrderCalcProfitFailed { status: -1, .. }),
+        "expected OrderCalcProfitFailed(-1) for zero volume, got {err:?}"
+    );
+}
+
+#[test]
 fn test_live_order_manager_reconciliation_with_deals() {
     use mt5_bridge::{LifecycleState, OrderManager};
 

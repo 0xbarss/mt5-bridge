@@ -717,7 +717,57 @@ impl DirectClient {
                 status: 0,
             });
         }
-        Ok(f64::from_le_bytes(payload[..8].try_into().unwrap()))
+        let mut margin_bytes = [0u8; 8];
+        margin_bytes.copy_from_slice(&payload[..8]);
+        Ok(f64::from_le_bytes(margin_bytes))
+    }
+
+    /// Calculate the profit of a hypothetical market order (`OrderCalcProfit`).
+    ///
+    /// Wraps MT5 `OrderCalcProfit`. Request wire layout is
+    /// `[u8 side][str symbol][f64 volume][f64 open][f64 close]`; the success response
+    /// is `[f64 profit]` with status `1`.
+    pub(crate) fn order_calc_profit(
+        &self,
+        side: TradeSide,
+        symbol: &str,
+        volume: f64,
+        open: f64,
+        close: f64,
+    ) -> Result<f64> {
+        let mut writer = PayloadWriter::new();
+        writer.push_u8(side.wire_code() as u8);
+        writer.push_str(symbol);
+        writer.push_f64(volume);
+        writer.push_f64(open);
+        writer.push_f64(close);
+
+        let timeout = self.conn.config().query_timeout;
+        let (status, payload) =
+            match self.request(ProtocolCmd::OrderCalcProfit, writer.into_bytes(), timeout) {
+                RequestOutcome::Responded { status, payload } => (status, payload),
+                _ => {
+                    return Err(Mt5Error::OrderCalcProfitFailed {
+                        symbol: symbol.to_string(),
+                        status: 0,
+                    })
+                }
+            };
+        if status != 1 {
+            return Err(Mt5Error::OrderCalcProfitFailed {
+                symbol: symbol.to_string(),
+                status,
+            });
+        }
+        if payload.len() < 8 {
+            return Err(Mt5Error::OrderCalcProfitFailed {
+                symbol: symbol.to_string(),
+                status: 0,
+            });
+        }
+        let mut profit_bytes = [0u8; 8];
+        profit_bytes.copy_from_slice(&payload[..8]);
+        Ok(f64::from_le_bytes(profit_bytes))
     }
 
     /// Dry-run a hypothetical market order against the terminal's pre-trade checks.
@@ -2310,6 +2360,94 @@ mod tests {
         assert!((sell_margin - expected_sell).abs() < 1e-6);
 
         client.shutdown().unwrap();
+    }
+
+    #[test]
+    fn order_calc_profit_fake_ea_parity() {
+        // Successful buy and sell profit calculations return the profit.
+        let client = crate::testing::FakeEaServer::connect(Default::default()).unwrap();
+
+        // Buy profit = (close - open) * volume * 100000.
+        let buy_profit = client
+            .order_calc_profit(TradeSide::Buy, "EURUSD", 0.1, 1.0850, 1.0900)
+            .unwrap();
+        let expected_buy = (1.0900 - 1.0850) * 0.1 * 100_000.0;
+        assert!((buy_profit - expected_buy).abs() < 1e-6);
+
+        // Sell profit = -(close - open) * volume * 100000.
+        let sell_profit = client
+            .order_calc_profit(TradeSide::Sell, "GBPUSD", 0.2, 1.2500, 1.2450)
+            .unwrap();
+        let expected_sell = -(1.2450 - 1.2500) * 0.2 * 100_000.0;
+        assert!((sell_profit - expected_sell).abs() < 1e-6);
+
+        client.shutdown().unwrap();
+    }
+
+    #[test]
+    fn order_calc_profit_fake_ea_rejects_invalid_input() {
+        // Build a raw connection that returns status -1 for OrderCalcProfit, to verify the
+        // error mapping.
+        use crate::client::Mt5Client;
+        use crate::protocol::{read_frame, write_frame};
+        let (client_stream, mut server_stream) = tokio::io::duplex(64 * 1024);
+        let server_thread = std::thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            rt.block_on(async move {
+                while let Ok(frame) = read_frame(&mut server_stream).await {
+                    let cmd_id = frame.header.id;
+                    let req_id = frame.header.request_id;
+                    if cmd_id == ProtocolCmd::Init as u16 {
+                        let _ = write_frame(
+                            &mut server_stream,
+                            PacketKind::Response,
+                            cmd_id,
+                            1,
+                            req_id,
+                            &[],
+                        )
+                        .await;
+                    } else if cmd_id == ProtocolCmd::Shutdown as u16 {
+                        break;
+                    } else if cmd_id == ProtocolCmd::OrderCalcProfit as u16 {
+                        // Reject with status -1.
+                        let _ = write_frame(
+                            &mut server_stream,
+                            PacketKind::Response,
+                            cmd_id,
+                            -1,
+                            req_id,
+                            &[],
+                        )
+                        .await;
+                    }
+                }
+            });
+        });
+
+        let client = Mt5Client::from_stream(
+            client_stream,
+            ConnectionConfig::default(),
+            12345,
+            "secret",
+            "Demo-Server",
+            true,
+        )
+        .unwrap();
+
+        let err = client
+            .order_calc_profit(TradeSide::Buy, "EURUSD", 0.1, 1.0850, 1.0900)
+            .unwrap_err();
+        assert!(
+            matches!(err, Mt5Error::OrderCalcProfitFailed { status: -1, .. }),
+            "expected OrderCalcProfitFailed(-1), got {err:?}"
+        );
+
+        client.shutdown().unwrap();
+        server_thread.join().unwrap();
     }
 
     #[test]

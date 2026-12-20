@@ -186,6 +186,9 @@ pub enum Mt5Error {
     #[error("OrderCalcMargin failed for symbol '{symbol}' (status {status})")]
     OrderCalcMarginFailed { symbol: String, status: i32 },
 
+    #[error("OrderCalcProfit failed for symbol '{symbol}' (status {status})")]
+    OrderCalcProfitFailed { symbol: String, status: i32 },
+
     #[error("OrderCheck failed for symbol '{symbol}' (status {status})")]
     OrderCheckFailed { symbol: String, status: i32 },
 

@@ -1318,6 +1318,14 @@ class _SyncClientApi:
         volume: float,
         price: float,
     ) -> float: ...
+    def order_calc_profit(
+        self,
+        action: OrderTypeArg,
+        symbol: str,
+        volume: float,
+        open_price: float,
+        close: float,
+    ) -> float: ...
     def order_check(
         self,
         action: OrderTypeArg,
@@ -1550,6 +1558,14 @@ class _AsyncClientApi:
         symbol: str,
         volume: float,
         price: float,
+    ) -> float: ...
+    async def order_calc_profit(
+        self,
+        action: OrderTypeArg,
+        symbol: str,
+        volume: float,
+        open_price: float,
+        close: float,
     ) -> float: ...
     async def order_check(
         self,

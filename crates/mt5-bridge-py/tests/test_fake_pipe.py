@@ -1129,6 +1129,68 @@ def test_fake_pipe_order_calc_margin_async():
     asyncio.run(run())
 
 
+def test_fake_pipe_order_calc_profit():
+    client = testing.connect_fake()
+
+    # Sync client: buy and sell market orders return deterministic profit.
+    # Buy profit = (close - open) * volume * 1000.
+    buy_profit = client.order_calc_profit("buy", "EURUSD", 0.1, 1.0850, 1.0900)
+    assert abs(buy_profit - (1.0900 - 1.0850) * 0.1 * 1000.0) < 1e-6
+
+    # Sell profit = -(close - open) * volume * 1000.
+    sell_profit = client.order_calc_profit("sell", "GBPUSD", 0.2, 1.2500, 1.2450)
+    assert abs(sell_profit - (-(1.2450 - 1.2500) * 0.2 * 1000.0)) < 1e-6
+
+    # OrderType enum and int constants are accepted.
+    assert abs(
+        client.order_calc_profit(mb.OrderType.BUY, "EURUSD", 0.1, 1.0850, 1.0900)
+        - buy_profit
+    ) < 1e-6
+    assert abs(
+        client.order_calc_profit(0, "EURUSD", 0.1, 1.0850, 1.0900) - buy_profit
+    ) < 1e-6
+    assert abs(
+        client.order_calc_profit(1, "GBPUSD", 0.2, 1.2500, 1.2450) - sell_profit
+    ) < 1e-6
+
+    # Non-market order types are rejected.
+    for bad in [
+        mb.OrderType.BUY_LIMIT,
+        mb.OrderType.SELL_LIMIT,
+        mb.OrderType.BUY_STOP,
+        mb.OrderType.SELL_STOP,
+        mb.OrderType.BUY_STOP_LIMIT,
+        mb.OrderType.SELL_STOP_LIMIT,
+        "buy_limit",
+        2,
+    ]:
+        with pytest.raises((ValueError, mb.Mt5Error)):
+            client.order_calc_profit(bad, "EURUSD", 0.1, 1.0850, 1.0900)
+
+    client.shutdown()
+
+
+def test_fake_pipe_order_calc_profit_async():
+    async def run():
+        aclient = testing.connect_fake_async()
+
+        buy_profit = await aclient.order_calc_profit("buy", "EURUSD", 0.1, 1.0850, 1.0900)
+        assert abs(buy_profit - (1.0900 - 1.0850) * 0.1 * 1000.0) < 1e-6
+
+        sell_profit = await aclient.order_calc_profit(
+            "sell", "GBPUSD", 0.2, 1.2500, 1.2450
+        )
+        assert abs(sell_profit - (-(1.2450 - 1.2500) * 0.2 * 1000.0)) < 1e-6
+
+        for bad in ["buy_limit", 2]:
+            with pytest.raises((ValueError, mb.Mt5Error)):
+                await aclient.order_calc_profit(bad, "EURUSD", 0.1, 1.0850, 1.0900)
+
+        await aclient.shutdown()
+
+    asyncio.run(run())
+
+
 def test_fake_pipe_order_check():
     client = testing.connect_fake()
 

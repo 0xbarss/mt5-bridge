@@ -72,6 +72,22 @@ pub trait TradingBackend {
         Err(Mt5Error::UnsupportedFeature("OrderCalcMargin"))
     }
 
+    /// Calculate the profit of a hypothetical market order (`OrderCalcProfit`).
+    ///
+    /// Takes both an open and a close price. Default backend implementations
+    /// return [`Mt5Error::UnsupportedFeature`];
+    /// backends that wrap a real terminal should override this.
+    fn order_calc_profit(
+        &self,
+        _side: TradeSide,
+        _symbol: &str,
+        _volume: f64,
+        _open: f64,
+        _close: f64,
+    ) -> Result<f64> {
+        Err(Mt5Error::UnsupportedFeature("OrderCalcProfit"))
+    }
+
     /// Dry-run a hypothetical market order against the terminal's pre-trade checks.
     ///
     /// Returns an [`OrderCheckResult`] with retcode, balance, equity, profit,
@@ -315,6 +331,17 @@ impl TradingBackend for Mt5Client {
         Mt5Client::order_calc_margin(self, side, symbol, volume, price)
     }
 
+    fn order_calc_profit(
+        &self,
+        side: TradeSide,
+        symbol: &str,
+        volume: f64,
+        open: f64,
+        close: f64,
+    ) -> Result<f64> {
+        Mt5Client::order_calc_profit(self, side, symbol, volume, open, close)
+    }
+
     fn order_check(
         &self,
         side: TradeSide,
@@ -552,6 +579,17 @@ impl<T: TradingBackend + ?Sized> TradingBackend for Arc<T> {
         (**self).order_calc_margin(side, symbol, volume, price)
     }
 
+    fn order_calc_profit(
+        &self,
+        side: TradeSide,
+        symbol: &str,
+        volume: f64,
+        open: f64,
+        close: f64,
+    ) -> Result<f64> {
+        (**self).order_calc_profit(side, symbol, volume, open, close)
+    }
+
     fn order_check(
         &self,
         side: TradeSide,
@@ -728,6 +766,17 @@ impl<T: TradingBackend + ?Sized> TradingBackend for &T {
         price: f64,
     ) -> Result<f64> {
         (**self).order_calc_margin(side, symbol, volume, price)
+    }
+
+    fn order_calc_profit(
+        &self,
+        side: TradeSide,
+        symbol: &str,
+        volume: f64,
+        open: f64,
+        close: f64,
+    ) -> Result<f64> {
+        (**self).order_calc_profit(side, symbol, volume, open, close)
     }
 
     fn order_check(
@@ -1354,6 +1403,22 @@ impl TradingBackend for DryRunBackend {
         Ok(volume * price * 100_000.0 / 100.0)
     }
 
+    fn order_calc_profit(
+        &self,
+        side: TradeSide,
+        _symbol: &str,
+        volume: f64,
+        open: f64,
+        close: f64,
+    ) -> Result<f64> {
+        let points = close - open;
+        let profit = match side {
+            TradeSide::Buy => points * volume * 100_000.0,
+            TradeSide::Sell => -points * volume * 100_000.0,
+        };
+        Ok(profit)
+    }
+
     fn order_check(
         &self,
         _side: TradeSide,
@@ -1744,6 +1809,22 @@ impl TradingBackend for ReplayBackend {
         price: f64,
     ) -> Result<f64> {
         Ok(volume * price * 100_000.0 / 100.0)
+    }
+
+    fn order_calc_profit(
+        &self,
+        side: TradeSide,
+        _symbol: &str,
+        volume: f64,
+        open: f64,
+        close: f64,
+    ) -> Result<f64> {
+        let points = close - open;
+        let profit = match side {
+            TradeSide::Buy => points * volume * 100_000.0,
+            TradeSide::Sell => -points * volume * 100_000.0,
+        };
+        Ok(profit)
     }
 
     fn order_check(

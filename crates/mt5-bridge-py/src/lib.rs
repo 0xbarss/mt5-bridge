@@ -2774,6 +2774,35 @@ impl Client {
         Ok(margin)
     }
 
+    /// Calculate the profit of a hypothetical market order (`OrderCalcProfit`).
+    ///
+    /// `action` accepts `"buy"`, `"sell"`, an [`OrderType`](mt5_bridge::OrderType)
+    /// / `ORDER_TYPE_*` int, or an `mt5_bridge_py.constants.OrderType` value.
+    /// Non-market order types (limits, stops, stop-limits) are rejected.
+    fn order_calc_profit(
+        &self,
+        py: Python<'_>,
+        action: PyOrderTypeArg,
+        symbol: &str,
+        volume: f64,
+        open_price: f64,
+        close: f64,
+    ) -> PyResult<f64> {
+        let ot = parse_order_type(action)?;
+        let side = TradeSide::from_order_type(ot).ok_or_else(|| {
+            PyValueError::new_err(format!(
+                "order_calc_profit requires a market order type (buy/sell), got {ot:?}"
+            ))
+        })?;
+        let profit = py
+            .detach(|| {
+                self.inner
+                    .order_calc_profit(side, symbol, volume, open_price, close)
+            })
+            .map_err(to_py_err)?;
+        Ok(profit)
+    }
+
     /// Dry-run a hypothetical market order against the terminal's pre-trade checks.
     ///
     /// `action` accepts `"buy"`, `"sell"`, an [`OrderType`](mt5_bridge::OrderType)
@@ -3712,6 +3741,33 @@ impl AsyncClient {
             .run_blocking(move || inner.order_calc_margin(side, &symbol, volume, price))
             .await?;
         Ok(margin)
+    }
+
+    /// Calculate the profit of a hypothetical market order (`OrderCalcProfit`).
+    ///
+    /// `action` accepts `"buy"`, `"sell"`, an [`OrderType`](mt5_bridge::OrderType)
+    /// / `ORDER_TYPE_*` int, or an `mt5_bridge_py.constants.OrderType` value.
+    /// Non-market order types (limits, stops, stop-limits) are rejected.
+    async fn order_calc_profit(
+        &self,
+        action: PyOrderTypeArg,
+        symbol: &str,
+        volume: f64,
+        open_price: f64,
+        close: f64,
+    ) -> PyResult<f64> {
+        let ot = parse_order_type(action)?;
+        let side = TradeSide::from_order_type(ot).ok_or_else(|| {
+            PyValueError::new_err(format!(
+                "order_calc_profit requires a market order type (buy/sell), got {ot:?}"
+            ))
+        })?;
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        let profit = self
+            .run_blocking(move || inner.order_calc_profit(side, &symbol, volume, open_price, close))
+            .await?;
+        Ok(profit)
     }
 
     /// Dry-run a hypothetical market order against the terminal's pre-trade checks.

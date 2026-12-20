@@ -108,6 +108,7 @@ fn command_ids_agree_across_rust_and_ea() {
         ("CMD_VERSION", ProtocolCmd::Version),
         ("CMD_ORDER_CHECK", ProtocolCmd::OrderCheck),
         ("CMD_ORDER_CALC_MARGIN", ProtocolCmd::OrderCalcMargin),
+        ("CMD_ORDER_CALC_PROFIT", ProtocolCmd::OrderCalcProfit),
     ];
     for (name, cmd) in table {
         assert_eq!(define(&ea, name), cmd as u64, "EA {name}");
@@ -137,6 +138,9 @@ fn command_ids_agree_across_rust_and_ea() {
     assert!(ea.contains("case CMD_VERSION:") && ea.contains("void HandleVersion("));
     assert!(
         ea.contains("case CMD_ORDER_CALC_MARGIN:") && ea.contains("void HandleOrderCalcMargin(")
+    );
+    assert!(
+        ea.contains("case CMD_ORDER_CALC_PROFIT:") && ea.contains("void HandleOrderCalcProfit(")
     );
     assert!(ea.contains("case CMD_ORDER_CHECK:") && ea.contains("void HandleOrderCheck("));
     assert!(ea.contains("case CMD_SUBSCRIBE_TICKS:") && ea.contains("void HandleSubscribeTicks("));

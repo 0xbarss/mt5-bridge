@@ -897,6 +897,56 @@ impl FakeEaServer {
                                 false
                             }
                         }
+                        x if x == ProtocolCmd::OrderCalcProfit as u16 => {
+                            let side = reader.read_u8().unwrap_or(0);
+                            let sym = read_wire_str(&mut reader).unwrap_or_default();
+                            let volume = reader.read_f64().unwrap_or(0.0);
+                            let open = reader.read_f64().unwrap_or(0.0);
+                            let close = reader.read_f64().unwrap_or(0.0);
+
+                            let valid_side = matches!(side, 0 | 1);
+                            let valid = valid_side
+                                && !sym.is_empty()
+                                && volume.is_finite()
+                                && volume > 0.0
+                                && open.is_finite()
+                                && open > 0.0
+                                && close.is_finite()
+                                && close > 0.0;
+
+                            if !valid {
+                                let _ = write_frame(
+                                    &mut server_stream,
+                                    PacketKind::Response,
+                                    cmd_id,
+                                    -1,
+                                    req_id,
+                                    &[],
+                                )
+                                .await;
+                                false
+                            } else {
+                                // Deterministic synthetic profit: (close - open) * volume * contract_size.
+                                let contract_size = 100_000.0;
+                                let points = close - open;
+                                let profit = match side {
+                                    0 => points * volume * contract_size,  // Buy
+                                    _ => -points * volume * contract_size, // Sell
+                                };
+                                let mut p = Vec::new();
+                                p.extend_from_slice(&profit.to_le_bytes());
+                                let _ = write_frame(
+                                    &mut server_stream,
+                                    PacketKind::Response,
+                                    cmd_id,
+                                    1,
+                                    req_id,
+                                    &p,
+                                )
+                                .await;
+                                false
+                            }
+                        }
                         x if x == ProtocolCmd::OrderCheck as u16 => {
                             let side = reader.read_u8().unwrap_or(0);
                             let sym = read_wire_str(&mut reader).unwrap_or_default();

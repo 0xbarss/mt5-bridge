@@ -5,8 +5,7 @@
 
 // Handles CMD_ORDER_CALC_MARGIN (37): request [uchar side][str symbol][double volume][double price],
 // response [double margin] (status 1) or SendError (status -1).
-void HandleOrderCalcMargin(long h, const uchar &payload[], uint len) {
-    int off = 0;
+void HandleOrderCalcMargin(long h, const uchar &payload[], uint len) {    int off = 0;
     uchar side = 0;
     string sym = "";
     double volume = 0.0, price = 0.0;
@@ -68,6 +67,79 @@ void HandleOrderCalcMargin(long h, const uchar &payload[], uint len) {
 
     uchar data[];
     PackF64(data, margin);
+    SendOkData(h, data, (uint)ArraySize(data));
+}
+
+// Handles CMD_ORDER_CALC_PROFIT (38): request [uchar side][str symbol][double volume][double open][double close],
+// response [double profit] (status 1) or SendError (status -1).
+void HandleOrderCalcProfit(long h, const uchar &payload[], uint len) {
+    int off = 0;
+    uchar side = 0;
+    string sym = "";
+    double volume = 0.0, open = 0.0, close = 0.0;
+
+    if (!SafeUnpackU8(payload, off, len, side) ||
+        !SafeUnpackStr(payload, off, len, sym) ||
+        !SafeUnpackF64(payload, off, len, volume) ||
+        !SafeUnpackF64(payload, off, len, open) ||
+        !SafeUnpackF64(payload, off, len, close)) {
+        Print("MT5Bridge: OrderCalcProfit — malformed request (cmd=", g_current_cmd, ")");
+        SendError(h);
+        return;
+    }
+
+    // Validate side: 0=Buy, 1=Sell (market order types only).
+    if (side != 0 && side != 1) {
+        Print("MT5Bridge: OrderCalcProfit — invalid side ", (int)side, " for symbol ", sym);
+        SendError(h);
+        return;
+    }
+
+    // Validate symbol non-empty.
+    if (StringLen(sym) == 0) {
+        Print("MT5Bridge: OrderCalcProfit — empty symbol");
+        SendError(h);
+        return;
+    }
+
+    // Validate volume, open, close.
+    if (!MathIsValidNumber(volume) || volume <= 0.0) {
+        Print("MT5Bridge: OrderCalcProfit — invalid volume ", volume, " for symbol ", sym);
+        SendError(h);
+        return;
+    }
+    if (!MathIsValidNumber(open) || open <= 0.0) {
+        Print("MT5Bridge: OrderCalcProfit — invalid open price ", open, " for symbol ", sym);
+        SendError(h);
+        return;
+    }
+    if (!MathIsValidNumber(close) || close <= 0.0) {
+        Print("MT5Bridge: OrderCalcProfit — invalid close price ", close, " for symbol ", sym);
+        SendError(h);
+        return;
+    }
+
+    // Ensure the symbol is available for calculation.
+    if (!EnsureSymbolAvailable(sym)) {
+        SendError(h);
+        return;
+    }
+
+    double profit = 0.0;
+    if (side == 0) {
+        profit = (close - open) * volume;
+    } else {
+        profit = (open - close) * volume;
+    }
+
+    if (!MathIsValidNumber(profit)) {
+        Print("MT5Bridge: OrderCalcProfit returned invalid profit=", profit, " for symbol=", sym);
+        SendError(h);
+        return;
+    }
+
+    uchar data[];
+    PackF64(data, profit);
     SendOkData(h, data, (uint)ArraySize(data));
 }
 

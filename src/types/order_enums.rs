@@ -55,6 +55,50 @@ impl OrderType {
     }
 }
 
+/// Trade side matching MT5 `ENUM_ORDER_TYPE` market values: `Buy=0`, `Sell=1`.
+///
+/// Used by pre-trade calculation commands (`order_calc_margin`, `order_check`)
+/// that accept only market order types, not pending types.
+#[repr(i32)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TradeSide {
+    Buy = 0,
+    Sell = 1,
+}
+
+impl TradeSide {
+    /// Wire discriminant matching `ENUM_ORDER_TYPE`.
+    pub fn wire_code(self) -> i32 {
+        self as i32
+    }
+
+    /// Parse a wire discriminant, accepting only market order types (`0`/`1`).
+    pub fn from_wire_code(code: i32) -> Option<Self> {
+        match code {
+            0 => Some(TradeSide::Buy),
+            1 => Some(TradeSide::Sell),
+            _ => None,
+        }
+    }
+
+    /// Convert to the corresponding market [`OrderType`].
+    pub fn to_order_type(self) -> OrderType {
+        match self {
+            TradeSide::Buy => OrderType::Buy,
+            TradeSide::Sell => OrderType::Sell,
+        }
+    }
+
+    /// Convert from an [`OrderType`], accepting only market order types.
+    pub fn from_order_type(ot: OrderType) -> Option<Self> {
+        match ot {
+            OrderType::Buy => Some(TradeSide::Buy),
+            OrderType::Sell => Some(TradeSide::Sell),
+            _ => None,
+        }
+    }
+}
+
 /// Order filling policy (`ENUM_ORDER_TYPE_FILLING`).
 ///
 /// On the wire `0` means "use the symbol/EA default", `1` = FOK, `2` = IOC,

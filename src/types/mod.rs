@@ -45,7 +45,7 @@ pub use mismatch::{approx_price_eq, approx_volume_eq, AttributeMismatch, Mismatc
 pub use operation::{OperationKind, OperationRecord, OperationStatus};
 pub use order_book::{OrderBookLevel, OrderBookSnapshot};
 pub use order_check::OrderCheckResult;
-pub use order_enums::{FillingMode, OrderState, OrderType, OrderTypeTime, TradeStatus};
+pub use order_enums::{FillingMode, OrderState, OrderType, OrderTypeTime, TradeSide, TradeStatus};
 pub use order_request::{OrderRequest, OrderRequestBuilder};
 pub use position::Position;
 pub use price_ticks::{calculate_sl_ticks, calculate_tp_ticks, price_to_ticks, ticks_to_price};

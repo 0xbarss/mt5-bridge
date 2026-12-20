@@ -676,6 +676,50 @@ impl DirectClient {
         Ok(trade_result)
     }
 
+    /// Calculate the margin required for a hypothetical market order.
+    ///
+    /// Wraps MT5 `OrderCalcMargin`. Request wire layout is
+    /// `[u8 side][str symbol][f64 volume][f64 price]`; the success response
+    /// is `[f64 margin]` with status `1`.
+    pub(crate) fn order_calc_margin(
+        &self,
+        side: TradeSide,
+        symbol: &str,
+        volume: f64,
+        price: f64,
+    ) -> Result<f64> {
+        let mut writer = PayloadWriter::new();
+        writer.push_u8(side.wire_code() as u8);
+        writer.push_str(symbol);
+        writer.push_f64(volume);
+        writer.push_f64(price);
+
+        let timeout = self.conn.config().query_timeout;
+        let (status, payload) =
+            match self.request(ProtocolCmd::OrderCalcMargin, writer.into_bytes(), timeout) {
+                RequestOutcome::Responded { status, payload } => (status, payload),
+                _ => {
+                    return Err(Mt5Error::OrderCalcMarginFailed {
+                        symbol: symbol.to_string(),
+                        status: 0,
+                    })
+                }
+            };
+        if status != 1 {
+            return Err(Mt5Error::OrderCalcMarginFailed {
+                symbol: symbol.to_string(),
+                status,
+            });
+        }
+        if payload.len() < 8 {
+            return Err(Mt5Error::OrderCalcMarginFailed {
+                symbol: symbol.to_string(),
+                status: 0,
+            });
+        }
+        Ok(f64::from_le_bytes(payload[..8].try_into().unwrap()))
+    }
+
     fn map_trade_outcome(outcome: RequestOutcome, op: TradeOp<'_>) -> Result<TradeResult> {
         match outcome {
             RequestOutcome::NotConnected => Err(Mt5Error::TransmissionFailed(
@@ -2167,6 +2211,101 @@ mod tests {
         );
         assert_eq!(attempts.load(Ordering::SeqCst), 1);
         assert!(!client.is_alive());
+        server_thread.join().unwrap();
+    }
+
+    #[test]
+    fn order_calc_margin_fake_ea_parity() {
+        // Successful buy and sell calculations return the margin.
+        let client = crate::testing::FakeEaServer::connect(Default::default()).unwrap();
+
+        let buy_margin = client
+            .order_calc_margin(TradeSide::Buy, "EURUSD", 0.1, 1.0850)
+            .unwrap();
+        let expected_buy = 0.1 * 1.0850 * 100_000.0 / 100.0;
+        assert!((buy_margin - expected_buy).abs() < 1e-6);
+
+        let sell_margin = client
+            .order_calc_margin(TradeSide::Sell, "GBPUSD", 0.2, 1.2500)
+            .unwrap();
+        let expected_sell = 0.2 * 1.2500 * 100_000.0 / 100.0;
+        assert!((sell_margin - expected_sell).abs() < 1e-6);
+
+        client.shutdown().unwrap();
+    }
+
+    #[test]
+    fn order_calc_margin_fake_ea_rejects_invalid_input() {
+        // Build a raw connection that returns status -1 for OrderCalcMargin, to verify the
+        // error mapping. (TradeSide only admits 0/1, so an invalid side can't be reached via
+        // the safe API; a -1 status exercises the failure path instead.)
+        use crate::client::Mt5Client;
+        use crate::protocol::{read_frame, write_frame, PayloadReader};
+        let (client_stream, mut server_stream) = tokio::io::duplex(64 * 1024);
+        let server_thread = std::thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            rt.block_on(async move {
+                while let Ok(frame) = read_frame(&mut server_stream).await {
+                    let cmd_id = frame.header.id;
+                    let req_id = frame.header.request_id;
+                    if cmd_id == ProtocolCmd::Init as u16 {
+                        let _ = write_frame(
+                            &mut server_stream,
+                            PacketKind::Response,
+                            cmd_id,
+                            1,
+                            req_id,
+                            &[],
+                        )
+                        .await;
+                    } else if cmd_id == ProtocolCmd::Shutdown as u16 {
+                        break;
+                    } else if cmd_id == ProtocolCmd::OrderCalcMargin as u16 {
+                        let mut reader = PayloadReader::new(&frame.payload);
+                        let _side = reader.read_u8().unwrap_or(0);
+                        let _sym = read_wire_str(&mut reader);
+                        let _vol = reader.read_f64().unwrap_or(0.0);
+                        let _px = reader.read_f64().unwrap_or(0.0);
+                        // Reject with status -1.
+                        let _ = write_frame(
+                            &mut server_stream,
+                            PacketKind::Response,
+                            cmd_id,
+                            -1,
+                            req_id,
+                            &[],
+                        )
+                        .await;
+                    }
+                }
+            });
+        });
+
+        let client = Mt5Client::from_stream(
+            client_stream,
+            ConnectionConfig::default(),
+            12345,
+            "secret",
+            "Demo-Server",
+            true,
+        )
+        .unwrap();
+
+        // Manually craft an invalid-side payload through the direct client path is not possible
+        // via the safe API (TradeSide only allows 0/1), so instead verify that a -1 status maps
+        // to OrderCalcMarginFailed by having the server return -1 for any request.
+        let err = client
+            .order_calc_margin(TradeSide::Buy, "EURUSD", 0.1, 1.0850)
+            .unwrap_err();
+        assert!(
+            matches!(err, Mt5Error::OrderCalcMarginFailed { status: -1, .. }),
+            "expected OrderCalcMarginFailed(-1), got {err:?}"
+        );
+
+        client.shutdown().unwrap();
         server_thread.join().unwrap();
     }
 }

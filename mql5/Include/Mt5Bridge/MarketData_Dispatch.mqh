@@ -1,3 +1,8 @@
+//+------------------------------------------------------------------+
+//| MarketData_Dispatch.mqh                                          |
+//| MT5 Bridge — request dispatch router.                            |
+//+------------------------------------------------------------------+
+
 bool DispatchRequest(long h) {
     // Read 16-byte request header: [uint32 length][uint8 kind][uint8 _pad][uint16 id][int32 status][uint32 request_id]
     uchar hdr[];
@@ -60,6 +65,7 @@ bool DispatchRequest(long h) {
         case CMD_STATS:              HandleStats(h);                             break;
         case CMD_TERMINAL_INFO:      HandleTerminalInfo(h);                      break;
         case CMD_VERSION:            HandleVersion(h);                           break;
+        case CMD_ORDER_CALC_MARGIN:  HandleOrderCalcMargin(h, payload, pay_len); break;
         case CMD_RATES_FROM:         HandleCopyRatesFrom(h, payload, pay_len);   break;
         case CMD_RATES_FROM_POS:     HandleCopyRatesFromPos(h, payload, pay_len); break;
         case CMD_TICKS_FROM:         HandleCopyTicksFrom(h, payload, pay_len);    break;

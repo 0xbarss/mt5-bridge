@@ -13,7 +13,7 @@ use crate::client::Mt5Client;
 use crate::error::{Mt5Error, Result};
 use crate::types::{
     AccountInfo, CopyTicksFlags, Deal, DealEntry, HistoryOrder, HistoryResult, HistoryState, Level,
-    OrderRequest, OrderType, Position, Rate, TerminalInfo, Tick, Timeframe, TradeResult,
+    OrderRequest, OrderType, Position, Rate, TerminalInfo, Tick, Timeframe, TradeResult, TradeSide,
     VersionInfo, WorkingOrder,
 };
 use chrono::Utc;
@@ -57,6 +57,20 @@ pub trait TradingBackend {
         stop_loss: Level,
         take_profit: Level,
     ) -> Result<TradeResult>;
+
+    /// Calculate the margin required for a hypothetical market order.
+    ///
+    /// Default backend implementations return [`Mt5Error::UnsupportedFeature`];
+    /// backends that wrap a real terminal should override this.
+    fn order_calc_margin(
+        &self,
+        _side: TradeSide,
+        _symbol: &str,
+        _volume: f64,
+        _price: f64,
+    ) -> Result<f64> {
+        Err(Mt5Error::UnsupportedFeature("OrderCalcMargin"))
+    }
 
     /// Open positions, optionally filtered by magic number and/or symbol.
     fn positions_filtered(&self, magic: Option<u64>, symbol: Option<&str>)
@@ -273,6 +287,16 @@ impl TradingBackend for Mt5Client {
         take_profit: Level,
     ) -> Result<TradeResult> {
         Mt5Client::order_modify_with_magic(self, ticket, magic, stop_loss, take_profit)
+    }
+
+    fn order_calc_margin(
+        &self,
+        side: TradeSide,
+        symbol: &str,
+        volume: f64,
+        price: f64,
+    ) -> Result<f64> {
+        Mt5Client::order_calc_margin(self, side, symbol, volume, price)
     }
 
     fn positions_filtered(
@@ -492,6 +516,15 @@ impl<T: TradingBackend + ?Sized> TradingBackend for Arc<T> {
     ) -> Result<TradeResult> {
         (**self).order_modify_with_magic(ticket, magic, stop_loss, take_profit)
     }
+    fn order_calc_margin(
+        &self,
+        side: TradeSide,
+        symbol: &str,
+        volume: f64,
+        price: f64,
+    ) -> Result<f64> {
+        (**self).order_calc_margin(side, symbol, volume, price)
+    }
     fn positions_filtered(
         &self,
         magic: Option<u64>,
@@ -650,6 +683,15 @@ impl<T: TradingBackend + ?Sized> TradingBackend for &T {
         take_profit: Level,
     ) -> Result<TradeResult> {
         (**self).order_modify_with_magic(ticket, magic, stop_loss, take_profit)
+    }
+    fn order_calc_margin(
+        &self,
+        side: TradeSide,
+        symbol: &str,
+        volume: f64,
+        price: f64,
+    ) -> Result<f64> {
+        (**self).order_calc_margin(side, symbol, volume, price)
     }
     fn positions_filtered(
         &self,
@@ -1256,6 +1298,16 @@ impl TradingBackend for DryRunBackend {
         })
     }
 
+    fn order_calc_margin(
+        &self,
+        _side: TradeSide,
+        _symbol: &str,
+        volume: f64,
+        price: f64,
+    ) -> Result<f64> {
+        Ok(volume * price * 100_000.0 / 100.0)
+    }
+
     fn positions_filtered(
         &self,
         _magic: Option<u64>,
@@ -1617,6 +1669,16 @@ impl TradingBackend for ReplayBackend {
             request_id: 0,
             retcode_external: 0,
         })
+    }
+
+    fn order_calc_margin(
+        &self,
+        _side: TradeSide,
+        _symbol: &str,
+        volume: f64,
+        price: f64,
+    ) -> Result<f64> {
+        Ok(volume * price * 100_000.0 / 100.0)
     }
 
     fn positions_filtered(

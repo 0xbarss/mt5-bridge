@@ -1,3 +1,8 @@
+//+------------------------------------------------------------------+
+//| Queues.mqh                                                       |
+//| MT5 Bridge — subscription queue structures.                      |
+//+------------------------------------------------------------------+
+
 struct TickSubscription {
     string symbol;
     bool   enabled;

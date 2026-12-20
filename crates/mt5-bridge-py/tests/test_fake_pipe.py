@@ -1076,6 +1076,59 @@ def test_fake_pipe_constants_and_enums():
     asyncio.run(run_async())
 
 
+def test_fake_pipe_order_calc_margin():
+    client = testing.connect_fake()
+
+    # Sync client: buy and sell market orders return deterministic margin.
+    buy_margin = client.order_calc_margin("buy", "EURUSD", 0.1, 1.0850)
+    assert abs(buy_margin - 0.1 * 1.0850 * 1000.0) < 1e-6
+
+    sell_margin = client.order_calc_margin("sell", "GBPUSD", 0.2, 1.2500)
+    assert abs(sell_margin - 0.2 * 1.2500 * 1000.0) < 1e-6
+
+    # OrderType enum and int constants are accepted.
+    assert abs(
+        client.order_calc_margin(mb.OrderType.BUY, "EURUSD", 0.1, 1.0850) - buy_margin
+    ) < 1e-6
+    assert abs(client.order_calc_margin(0, "EURUSD", 0.1, 1.0850) - buy_margin) < 1e-6
+    assert abs(client.order_calc_margin(1, "GBPUSD", 0.2, 1.2500) - sell_margin) < 1e-6
+
+    # Non-market order types are rejected.
+    for bad in [
+        mb.OrderType.BUY_LIMIT,
+        mb.OrderType.SELL_LIMIT,
+        mb.OrderType.BUY_STOP,
+        mb.OrderType.SELL_STOP,
+        mb.OrderType.BUY_STOP_LIMIT,
+        mb.OrderType.SELL_STOP_LIMIT,
+        "buy_limit",
+        2,
+    ]:
+        with pytest.raises((ValueError, mb.Mt5Error)):
+            client.order_calc_margin(bad, "EURUSD", 0.1, 1.0850)
+
+    client.shutdown()
+
+
+def test_fake_pipe_order_calc_margin_async():
+    async def run():
+        aclient = testing.connect_fake_async()
+
+        buy_margin = await aclient.order_calc_margin("buy", "EURUSD", 0.1, 1.0850)
+        assert abs(buy_margin - 0.1 * 1.0850 * 1000.0) < 1e-6
+
+        sell_margin = await aclient.order_calc_margin("sell", "GBPUSD", 0.2, 1.2500)
+        assert abs(sell_margin - 0.2 * 1.2500 * 1000.0) < 1e-6
+
+        for bad in ["buy_limit", 2]:
+            with pytest.raises((ValueError, mb.Mt5Error)):
+                await aclient.order_calc_margin(bad, "EURUSD", 0.1, 1.0850)
+
+        await aclient.shutdown()
+
+    asyncio.run(run())
+
+
 def test_fake_pipe_numpy_and_namedtuples():
     import array
     import sys

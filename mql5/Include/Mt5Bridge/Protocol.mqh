@@ -1,3 +1,8 @@
+//+------------------------------------------------------------------+
+//| Protocol.mqh                                                     |
+//| MT5 Bridge — Protocol                                            |
+//+------------------------------------------------------------------+
+
 struct SECURITY_ATTRIBUTES {
     uint   nLength;
     uint   _padding;
@@ -131,6 +136,13 @@ uint  WaitForSingleObject(long hHandle, uint dwMilliseconds);
 #define CMD_HISTORY_ORDERS_TOTAL 33
 #define CMD_HISTORY_ORDERS_GET 34
 #define CMD_VERSION              35
+#define CMD_ORDER_CHECK          36
+#define CMD_ORDER_CALC_MARGIN    37
+#define CMD_ORDER_CALC_PROFIT    38
+#define CMD_ORDER_SEND_BATCH     39
+#define CMD_BOOK_GET             40
+#define CMD_KILL_SWITCH          41
+#define CMD_ORDER_CLOSE_BY       42
 
 enum ENUM_SERVER_TIME_CONVENTION {
     SERVER_TIME_FIXED = 0,

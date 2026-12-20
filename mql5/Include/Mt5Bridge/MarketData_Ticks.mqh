@@ -1,3 +1,8 @@
+//+------------------------------------------------------------------+
+//| MarketData_Ticks.mqh                                             |
+//| MT5 Bridge — ticks response builders.                            |
+//+------------------------------------------------------------------+
+
 void SendTicksResponse(long h, const MqlTick &ticks[], int send_ticks) {
     if (send_ticks <= 0) {
         uchar e[1];

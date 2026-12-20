@@ -183,6 +183,9 @@ pub enum Mt5Error {
     #[error("Historical orders query snapshot truncated: received {returned} items exceeding buffer capacity {capacity}")]
     HistoryOrdersTruncated { returned: usize, capacity: usize },
 
+    #[error("OrderCalcMargin failed for symbol '{symbol}' (status {status})")]
+    OrderCalcMarginFailed { symbol: String, status: i32 },
+
     #[error("Invalid request parameters: {0}")]
     InvalidRequest(String),
 

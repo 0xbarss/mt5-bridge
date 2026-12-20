@@ -46,7 +46,7 @@ use mt5_bridge::client::{Mt5Client, Mt5Manager, TerminalConfig, TerminalHandle, 
 use mt5_bridge::error::Mt5Error;
 use mt5_bridge::types::{
     AccountInfo, Bar, BridgeStats, DealEntry, HistoryResult, HistoryState, Level, OrderRequest,
-    PingResult, Rate, SymbolInfo, TerminalInfo, Tick, TradeResult, VersionInfo,
+    PingResult, Rate, SymbolInfo, TerminalInfo, Tick, TradeResult, TradeSide, VersionInfo,
 };
 use mt5_bridge::{CalendarEvent, Deal, HistoryOrder, Position, WorkingOrder};
 #[cfg(feature = "async")]
@@ -2672,6 +2672,31 @@ impl Client {
         Ok(PyTradeResult::from(result).into_pyobject(py)?.unbind())
     }
 
+    /// Calculate the margin required for a hypothetical market order.
+    ///
+    /// `action` accepts `"buy"`, `"sell"`, an [`OrderType`](mt5_bridge::OrderType)
+    /// / `ORDER_TYPE_*` int, or an `mt5_bridge_py.constants.OrderType` value.
+    /// Non-market order types (limits, stops, stop-limits) are rejected.
+    fn order_calc_margin(
+        &self,
+        py: Python<'_>,
+        action: PyOrderTypeArg,
+        symbol: &str,
+        volume: f64,
+        price: f64,
+    ) -> PyResult<f64> {
+        let ot = parse_order_type(action)?;
+        let side = TradeSide::from_order_type(ot).ok_or_else(|| {
+            PyValueError::new_err(format!(
+                "order_calc_margin requires a market order type (buy/sell), got {ot:?}"
+            ))
+        })?;
+        let margin = py
+            .detach(|| self.inner.order_calc_margin(side, symbol, volume, price))
+            .map_err(to_py_err)?;
+        Ok(margin)
+    }
+
     #[pyo3(signature = (magic=None, symbol=None, group=None, ticket=None))]
     fn positions<'py>(
         &self,
@@ -3559,6 +3584,32 @@ impl AsyncClient {
             })
             .await?;
         Ok(PyTradeResult::from(result))
+    }
+
+    /// Calculate the margin required for a hypothetical market order.
+    ///
+    /// `action` accepts `"buy"`, `"sell"`, an [`OrderType`](mt5_bridge::OrderType)
+    /// / `ORDER_TYPE_*` int, or an `mt5_bridge_py.constants.OrderType` value.
+    /// Non-market order types (limits, stops, stop-limits) are rejected.
+    async fn order_calc_margin(
+        &self,
+        action: PyOrderTypeArg,
+        symbol: &str,
+        volume: f64,
+        price: f64,
+    ) -> PyResult<f64> {
+        let ot = parse_order_type(action)?;
+        let side = TradeSide::from_order_type(ot).ok_or_else(|| {
+            PyValueError::new_err(format!(
+                "order_calc_margin requires a market order type (buy/sell), got {ot:?}"
+            ))
+        })?;
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        let margin = self
+            .run_blocking(move || inner.order_calc_margin(side, &symbol, volume, price))
+            .await?;
+        Ok(margin)
     }
 
     /// Query open positions, optionally filtered by magic, symbol, group mask, or ticket.

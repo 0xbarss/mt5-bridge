@@ -102,4 +102,17 @@ impl Mt5Client {
         self.direct
             .order_modify_with_magic(ticket, magic, stop_loss, take_profit)
     }
+
+    /// Calculate the margin required for a hypothetical market order.
+    ///
+    /// Wraps MT5 `OrderCalcMargin` via [`DirectClient::order_calc_margin`].
+    pub fn order_calc_margin(
+        &self,
+        side: TradeSide,
+        symbol: &str,
+        volume: f64,
+        price: f64,
+    ) -> Result<f64> {
+        self.direct.order_calc_margin(side, symbol, volume, price)
+    }
 }

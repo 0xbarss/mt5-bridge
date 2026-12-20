@@ -258,6 +258,7 @@ client.shutdown()
 | `client.order_close_with_magic(ticket, magic)` | `PyTradeResult` | Close with magic-number ownership check |
 | `client.order_modify(ticket, sl_mode, sl, tp_mode, tp)` | `PyTradeResult` | Modify SL/TP (modes: keep, clear, set) |
 | `client.order_modify_with_magic(ticket, magic, sl_level, tp_level)` | `PyTradeResult` | Modify with magic check (keep, clear, set:<price>) |
+| `client.order_calc_margin(action, symbol, volume, price)` | `float` | Margin required for a hypothetical market order (`action` in {"buy", "sell"} / ORDER_TYPE_BUY / ORDER_TYPE_SELL / int 0 or 1). Rejects non-market types. |
 
 MT5 order comments are limited to 31 bytes. Comments longer than the limit are truncated at a UTF-8 character boundary.
 
@@ -317,6 +318,7 @@ MT5 order comments are limited to 31 bytes. Comments longer than the limit are t
 | `await client.order_send(...)` | `PyTradeResult` | Place order (same params as sync) |
 | `await client.order_close(ticket)` | `PyTradeResult` | Close position |
 | `await client.order_modify(ticket, sl_mode, sl, tp_mode, tp)` | `PyTradeResult` | Modify SL/TP |
+| `await client.order_calc_margin(action, symbol, volume, price)` | `float` | Margin required for a hypothetical market order (`action` in {"buy", "sell"} / ORDER_TYPE_BUY / ORDER_TYPE_SELL / int 0 or 1). Rejects non-market types. |
 
 ### NumPy & namedtuple outputs
 

@@ -1,3 +1,8 @@
+//+------------------------------------------------------------------+
+//| MarketData_History.mqh                                           |
+//| MT5 Bridge — history orders/deals handlers.                      |
+//+------------------------------------------------------------------+
+
 void HandleDealsGet(long h, const uchar &payload[], uint len) {
     int off = 0;
     long from_utc = 0, to_utc = 0;

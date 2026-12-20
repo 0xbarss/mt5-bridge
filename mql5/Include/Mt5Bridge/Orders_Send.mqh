@@ -1,3 +1,8 @@
+//+------------------------------------------------------------------+
+//| Orders_Send.mqh                                                  |
+//| MT5 Bridge — order send handler.                                 |
+//+------------------------------------------------------------------+
+
 void HandleOrderSend(long h, const uchar &payload[], uint len) {
     int off = 0;
     string sym = "";

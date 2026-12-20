@@ -1,3 +1,8 @@
+//+------------------------------------------------------------------+
+//| Orders_Modify.mqh                                                |
+//| MT5 Bridge — order modify handler.                               |
+//+------------------------------------------------------------------+
+
 void SendModifyError(long h, uint retcode, ulong ticket, bool is_position) {
     uchar data[];
     PackU32(data, retcode);

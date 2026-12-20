@@ -1289,6 +1289,13 @@ class _SyncClientApi:
         sl_level: str,
         tp_level: str,
     ) -> PyTradeResult: ...
+    def order_calc_margin(
+        self,
+        action: OrderTypeArg,
+        symbol: str,
+        volume: float,
+        price: float,
+    ) -> float: ...
     def positions(
         self,
         magic: int | None = None,
@@ -1508,6 +1515,13 @@ class _AsyncClientApi:
         sl_level: str,
         tp_level: str,
     ) -> PyTradeResult: ...
+    async def order_calc_margin(
+        self,
+        action: OrderTypeArg,
+        symbol: str,
+        volume: float,
+        price: float,
+    ) -> float: ...
     async def positions(
         self,
         magic: int | None = None,

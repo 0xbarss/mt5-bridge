@@ -1,3 +1,7 @@
+//+------------------------------------------------------------------+
+//| Auth.mqh                                                         |
+//| MT5 Bridge — authentication state machine.                       |
+//+------------------------------------------------------------------+
 // Authentication state machine (replaces bare boolean g_authenticated).
 // States flow: Unauthenticated -> Authenticating -> Authenticated -> Stopped.
 enum AuthState { Unauthenticated, Authenticating, Authenticated, Stopped };

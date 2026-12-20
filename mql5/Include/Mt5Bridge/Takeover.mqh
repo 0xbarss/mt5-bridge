@@ -1,3 +1,8 @@
+//+------------------------------------------------------------------+
+//| Takeover.mqh                                                     |
+//| MT5 Bridge — pipe takeover state.                                |
+//+------------------------------------------------------------------+
+
 long g_server  = INVALID_HANDLE;
 long g_client  = INVALID_HANDLE;
 long g_takeover_event = 0;   // Win32 event handle; 0 = not created

@@ -1,3 +1,8 @@
+//+------------------------------------------------------------------+
+//| MarketData_Terminal.mqh                                          |
+//| MT5 Bridge — terminal info handler.                              |
+//+------------------------------------------------------------------+
+
 void HandlePing(long h) {
     long server_time = (long)TimeTradeServer();
     ulong monotonic_us = GetMicrosecondCount();

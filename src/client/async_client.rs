@@ -16,7 +16,7 @@ use crate::error::Result;
 use crate::gateway::executor::BlockingExecutor;
 use crate::types::{
     AccountInfo, Bar, CopyTicksFlags, Deal, HistoryOrder, Rate, TerminalInfo, Tick, Timeframe,
-    VersionInfo,
+    TradeSide, VersionInfo,
 };
 use std::sync::Arc;
 use std::time::Duration;
@@ -286,6 +286,25 @@ impl AsyncMt5Client {
         self.pool
             .run(Duration::from_secs(120), "copy_ticks_range", move || {
                 inner.copy_ticks_range(&symbol, date_from, date_to, flags)
+            })
+            .await
+    }
+
+    /// Calculate the margin required for a hypothetical market order.
+    ///
+    /// Wraps [`Mt5Client::order_calc_margin`] in a blocking task.
+    pub async fn order_calc_margin(
+        &self,
+        side: TradeSide,
+        symbol: &str,
+        volume: f64,
+        price: f64,
+    ) -> Result<f64> {
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        self.pool
+            .run(Duration::from_secs(10), "order_calc_margin", move || {
+                inner.order_calc_margin(side, &symbol, volume, price)
             })
             .await
     }

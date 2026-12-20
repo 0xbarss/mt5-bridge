@@ -1,3 +1,8 @@
+//+------------------------------------------------------------------+
+//| Orders_Cache.mqh                                                 |
+//| MT5 Bridge — order cache structures.                             |
+//+------------------------------------------------------------------+
+
 struct BridgeTradeResult {
     uint   retcode;
     ulong  deal;

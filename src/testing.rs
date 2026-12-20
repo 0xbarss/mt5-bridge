@@ -853,6 +853,50 @@ impl FakeEaServer {
                             .await;
                             false
                         }
+                        x if x == ProtocolCmd::OrderCalcMargin as u16 => {
+                            let side = reader.read_u8().unwrap_or(0);
+                            let sym = read_wire_str(&mut reader).unwrap_or_default();
+                            let volume = reader.read_f64().unwrap_or(0.0);
+                            let price = reader.read_f64().unwrap_or(0.0);
+
+                            let valid_side = matches!(side, 0 | 1);
+                            let valid = valid_side
+                                && !sym.is_empty()
+                                && volume.is_finite()
+                                && volume > 0.0
+                                && price.is_finite()
+                                && price > 0.0;
+
+                            if !valid {
+                                let _ = write_frame(
+                                    &mut server_stream,
+                                    PacketKind::Response,
+                                    cmd_id,
+                                    -1,
+                                    req_id,
+                                    &[],
+                                )
+                                .await;
+                                false
+                            } else {
+                                // Deterministic synthetic margin: notional * contract_size / leverage.
+                                let contract_size = 100_000.0;
+                                let leverage = 100.0;
+                                let margin = volume * price * contract_size / leverage;
+                                let mut p = Vec::new();
+                                p.extend_from_slice(&margin.to_le_bytes());
+                                let _ = write_frame(
+                                    &mut server_stream,
+                                    PacketKind::Response,
+                                    cmd_id,
+                                    1,
+                                    req_id,
+                                    &p,
+                                )
+                                .await;
+                                false
+                            }
+                        }
                         x if x == ProtocolCmd::PositionsGet as u16 => {
                             let magic = reader.read_u64().unwrap_or(0);
                             let sym = read_wire_str(&mut reader).unwrap_or_default();

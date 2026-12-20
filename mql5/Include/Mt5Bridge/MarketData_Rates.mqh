@@ -1,3 +1,8 @@
+//+------------------------------------------------------------------+
+//| MarketData_Rates.mqh                                             |
+//| MT5 Bridge — rates response builders.                            |
+//+------------------------------------------------------------------+
+
 void SendRatesResponse(long h, MqlRates &rates[], int send_bars) {
     if (send_bars <= 0) {
         uchar e[1];

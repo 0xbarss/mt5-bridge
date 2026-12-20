@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Pre-trade margin calculation (`order_calc_margin`):** New `CMD_ORDER_CALC_MARGIN` (37) command wrapping MT5 `OrderCalcMargin`, with EA handler `HandleOrderCalcMargin`, Rust `Mt5Client::order_calc_margin`/`AsyncMt5Client::order_calc_margin`, and Python `Client.order_calc_margin`/`AsyncClient.order_calc_margin`. Accepts market action ("buy"/"sell") and rejects non-market order types. Wire request `[u8 side][str symbol][f64 volume][f64 price]`; success response `[f64 margin]` with status `1`. Adds `TradeSide` (`Buy=0`, `Sell=1`) and `Mt5Error::OrderCalcMarginFailed`.
+
 ### Changed
 
 ### Fixed

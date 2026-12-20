@@ -24,6 +24,7 @@
 #include "../Include/Mt5Bridge/Takeover.mqh"
 #include "../Include/Mt5Bridge/Orders_Cache.mqh"
 #include "../Include/Mt5Bridge/Orders_Send.mqh"
+#include "../Include/Mt5Bridge/Orders_Check.mqh"
 #include "../Include/Mt5Bridge/Orders_Close.mqh"
 #include "../Include/Mt5Bridge/Orders_Modify.mqh"
 #include "../Include/Mt5Bridge/MarketData_Rates.mqh"

@@ -1,7 +1,7 @@
 """Type stubs for `mt5_bridge_py`."""
 
 from enum import IntEnum
-from typing import Any, AsyncIterator, Callable, Iterator, TypeAlias
+from typing import Any, AsyncIterator, Callable, Iterator, List, Self, TypeAlias, final
 
 from . import constants as constants
 from . import testing as testing
@@ -128,6 +128,7 @@ class StreamError(Mt5Error): ...
 class StreamLaggedError(StreamError): ...
 class StreamGapError(StreamError): ...
 
+@final
 class RetcodeClass(IntEnum):
     Accepted = 0
     Filled = 1
@@ -143,6 +144,7 @@ def last_error() -> tuple[int, str]: ...
 # Core market & account data types
 # ---------------------------------------------------------------------------
 
+@final
 class PyTerminalInfo:
     community_account: bool
     community_connection: bool
@@ -169,8 +171,8 @@ class PyTerminalInfo:
     server_time_convention: str
     server_utc_offset_seconds: int
     convert_to_utc: bool
-    def __init__(
-        self,
+    def __new__(
+        cls,
         *,
         community_account: bool = False,
         community_connection: bool = False,
@@ -197,22 +199,24 @@ class PyTerminalInfo:
         server_time_convention: str = "",
         server_utc_offset_seconds: int = 0,
         convert_to_utc: bool = False,
-    ) -> None: ...
+    ) -> Self: ...
     def __repr__(self) -> str: ...
 
+@final
 class PyVersionInfo:
     build: int
     mql_build: int
     release_date: str
-    def __init__(
-        self,
+    def __new__(
+        cls,
         *,
         build: int = 0,
         mql_build: int = 0,
         release_date: str = "",
-    ) -> None: ...
+    ) -> Self: ...
     def __repr__(self) -> str: ...
 
+@final
 class PyAccountInfo:
     login: int
     trade_mode: int
@@ -243,8 +247,8 @@ class PyAccountInfo:
     server: str
     currency: str
     company: str
-    def __init__(
-        self,
+    def __new__(
+        cls,
         balance: float = 0.0,
         equity: float = 0.0,
         margin: float = 0.0,
@@ -274,8 +278,9 @@ class PyAccountInfo:
         name: str = "",
         server: str = "",
         company: str = "",
-    ) -> None: ...
+    ) -> Self: ...
 
+@final
 class PySymbolInfo:
     custom: bool
     chart_mode: int
@@ -408,6 +413,7 @@ class PySymbolInfo:
     def price_multiplier(self) -> float: ...
     def __repr__(self) -> str: ...
 
+@final
 class PyTick:
     symbol: str
     time_msc: int
@@ -424,6 +430,7 @@ class PyTick:
     def mid(self) -> float: ...
     def as_namedtuple(self) -> Any: ...
 
+@final
 class PyBar:
     time: int
     open: float
@@ -431,21 +438,22 @@ class PyBar:
     low: float
     close: float
     volume: float
-    def __init__(
-        self,
+    def __new__(
+        cls,
         time: int,
         open: float,
         high: float,
         low: float,
         close: float,
         volume: float,
-    ) -> None: ...
+    ) -> Self: ...
     def mid(self) -> float: ...
     def typical_price(self) -> float: ...
     def range(self) -> float: ...
     def is_bullish(self) -> bool: ...
     def as_namedtuple(self) -> Any: ...
 
+@final
 class Rate:
     time: int
     open: float
@@ -455,8 +463,8 @@ class Rate:
     volume: int
     spread: int
     real_volume: int
-    def __init__(
-        self,
+    def __new__(
+        cls,
         time: int,
         open: float,
         high: float,
@@ -465,7 +473,7 @@ class Rate:
         volume: int,
         spread: int = 0,
         real_volume: int = 0,
-    ) -> None: ...
+    ) -> Self: ...
     @property
     def tick_volume(self) -> int: ...
     def mid(self) -> float: ...
@@ -474,12 +482,14 @@ class Rate:
     def is_bullish(self) -> bool: ...
     def as_namedtuple(self) -> Any: ...
 
+@final
 class CancelToken:
     def __init__(self) -> None: ...
     def cancel(self) -> None: ...
     def is_cancelled(self) -> bool: ...
     def reset(self) -> None: ...
 
+@final
 class HistoryResult:
     @property
     def rates(self) -> list[Rate]: ...
@@ -496,19 +506,21 @@ class HistoryResult:
     def to_pandas(self) -> Any: ...
     def __len__(self) -> int: ...
 
+@final
 class PyPingResult:
     server_time_secs: int
     protocol: int
     monotonic_microseconds: int
     rtt_us: int
-    def __init__(
-        self,
+    def __new__(
+        cls,
         server_time_secs: int,
         protocol: int,
         monotonic_microseconds: int,
         rtt_us: int,
-    ) -> None: ...
+    ) -> Self: ...
 
+@final
 class PyBridgeStats:
     uptime_secs: int
     requests_total: int
@@ -525,6 +537,7 @@ class PyBridgeStats:
     latency_p99_us: int
     def __init__(self) -> None: ...
 
+@final
 class PyTradeResult:
     retcode: int
     deal: int
@@ -537,8 +550,8 @@ class PyTradeResult:
     comment: str
     request_id: int
     retcode_external: int
-    def __init__(
-        self,
+    def __new__(
+        cls,
         retcode: int,
         deal: int,
         order: int,
@@ -550,12 +563,13 @@ class PyTradeResult:
         comment: str,
         request_id: int,
         retcode_external: int,
-    ) -> None: ...
+    ) -> Self: ...
     def is_success(self) -> bool: ...
     def is_filled(self) -> bool: ...
     def is_placed(self) -> bool: ...
     def description(self) -> str: ...
 
+@final
 class PyOrderCheckResult:
     retcode: int
     balance: float
@@ -565,8 +579,8 @@ class PyOrderCheckResult:
     margin_free: float
     margin_level: float
     comment: str
-    def __init__(
-        self,
+    def __new__(
+        cls,
         retcode: int,
         balance: float,
         equity: float,
@@ -575,19 +589,22 @@ class PyOrderCheckResult:
         margin_free: float,
         margin_level: float,
         comment: str,
-    ) -> None: ...
+    ) -> Self: ...
     def is_ok(self) -> bool: ...
 
+@final
 class PyEvent:
     event_type: int
     payload: bytes
-    def __init__(self, event_type: int, payload: bytes) -> None: ...
+    def __new__(cls, event_type: int, payload: bytes) -> Self: ...
     def decode(self) -> Any: ...
 
+@final
 class PyEventStream:
     def __aiter__(self) -> PyEventStream: ...
     async def __anext__(self) -> PyEvent: ...
 
+@final
 class PyPosition:
     ticket: int
     time: int
@@ -609,6 +626,7 @@ class PyPosition:
     time_update_msc: int
     def __init__(self) -> None: ...
 
+@final
 class PyWorkingOrder:
     ticket: int
     time_setup: int
@@ -636,6 +654,7 @@ class PyWorkingOrder:
     external_id: str
     def __init__(self) -> None: ...
 
+@final
 class PyHistoryOrder:
     ticket: int
     time_setup: int
@@ -663,6 +682,7 @@ class PyHistoryOrder:
     external_id: str
     def __init__(self) -> None: ...
 
+@final
 class PyDeal:
     ticket: int
     order: int
@@ -684,6 +704,7 @@ class PyDeal:
     external_id: str
     def __init__(self) -> None: ...
 
+@final
 class PyCalendarEvent:
     id: int
     time: int
@@ -701,6 +722,7 @@ class PyCalendarEvent:
 # Streaming types
 # ---------------------------------------------------------------------------
 
+@final
 class TickEvent:
     symbol: str
     time_msc: int
@@ -711,8 +733,8 @@ class TickEvent:
     volume: int
     flags: int
     event_seq: int
-    def __init__(
-        self,
+    def __new__(
+        cls,
         symbol: str = "",
         time_msc: int = 0,
         time: int = 0,
@@ -722,13 +744,14 @@ class TickEvent:
         volume: int = 0,
         flags: int = 0,
         event_seq: int = 0,
-    ) -> None: ...
+    ) -> Self: ...
     @staticmethod
     def from_bytes(payload: bytes) -> TickEvent: ...
     def spread(self) -> float: ...
     def mid(self) -> float: ...
     def as_namedtuple(self) -> Any: ...
 
+@final
 class TradeEvent:
     deal: int
     order: int
@@ -751,6 +774,7 @@ class TradeEvent:
     @staticmethod
     def from_bytes(payload: bytes) -> TradeEvent: ...
 
+@final
 class BookEvent:
     symbol: str
     time_msc: int
@@ -758,44 +782,47 @@ class BookEvent:
     price: float
     volume: float
     event_seq: int
-    def __init__(
-        self,
+    def __new__(
+        cls,
         symbol: str = "",
         time_msc: int = 0,
         is_buy: bool = False,
         price: float = 0.0,
         volume: float = 0.0,
         event_seq: int = 0,
-    ) -> None: ...
+    ) -> Self: ...
     @staticmethod
     def from_bytes(payload: bytes) -> BookEvent: ...
 
+@final
 class BookLevel:
     price: float
     volume: float
-    def __init__(
-        self,
+    def __new__(
+        cls,
         price: float = 0.0,
         volume: float = 0.0,
-    ) -> None: ...
+    ) -> Self: ...
 
+@final
 class BookSnapshot:
     symbol: str
     time_msc: int
     bids: list[BookLevel]
     asks: list[BookLevel]
-    def __init__(
-        self,
+    def __new__(
+        cls,
         symbol: str = "",
         time_msc: int = 0,
         bids: list[BookLevel] | None = None,
         asks: list[BookLevel] | None = None,
-    ) -> None: ...
+    ) -> Self: ...
     def imbalance(self, levels: int) -> float: ...
     def weighted_mid(self) -> float: ...
 
+@final
 class BookStream:
-    def __init__(self, symbol: str, throttle_ms: int = 100) -> None: ...
+    def __new__(cls, symbol: str, throttle_ms: int = 100) -> Self: ...
     def on_event(self, event: BookEvent) -> None: ...
     def snapshot(self, time_msc: int) -> BookSnapshot: ...
     def maybe_emit(self, time_msc: int) -> BookSnapshot | None: ...
@@ -805,6 +832,7 @@ class BookStream:
     @property
     def ask_levels(self) -> int: ...
 
+@final
 class BarEvent:
     symbol: str
     timeframe: str
@@ -822,25 +850,29 @@ class BarEvent:
     @property
     def bar(self) -> PyBar: ...
 
+@final
 class StreamMode(IntEnum):
     Latest = 0
     Lossless = 1
 
+@final
 class BackpressurePolicy(IntEnum):
     DropLatest = 0
     Block = 1
 
+@final
 class StreamConfig:
     buffer_size: int
     poll_interval_ms: int
     backpressure: BackpressurePolicy
-    def __init__(
-        self,
+    def __new__(
+        cls,
         buffer_size: int = 1024,
         poll_interval_ms: int = 50,
-        backpressure: BackpressurePolicy = BackpressurePolicy.DropLatest,
-    ) -> None: ...
+        backpressure: BackpressurePolicy = ...,
+    ) -> Self: ...
 
+@final
 class SequenceTracker:
     def __init__(self) -> None: ...
     def observe(self, seq: int) -> tuple[int, int] | None: ...
@@ -851,6 +883,7 @@ class SequenceTracker:
     @property
     def last_seq(self) -> int | None: ...
 
+@final
 class TickSubscription:
     @property
     def symbol(self) -> str: ...
@@ -869,6 +902,7 @@ class TickSubscription:
     def __iter__(self) -> Iterator[TickEvent]: ...
     def __next__(self) -> TickEvent: ...
 
+@final
 class AsyncTickSubscription:
     @property
     def symbol(self) -> str: ...
@@ -887,6 +921,7 @@ class AsyncTickSubscription:
     def __aiter__(self) -> AsyncIterator[TickEvent]: ...
     async def __anext__(self) -> TickEvent: ...
 
+@final
 class BookSubscription:
     @property
     def symbol(self) -> str: ...
@@ -903,6 +938,7 @@ class BookSubscription:
     def __iter__(self) -> Iterator[BookEvent]: ...
     def __next__(self) -> BookEvent: ...
 
+@final
 class AsyncBookSubscription:
     @property
     def symbol(self) -> str: ...
@@ -919,6 +955,7 @@ class AsyncBookSubscription:
     def __aiter__(self) -> AsyncIterator[BookEvent]: ...
     async def __anext__(self) -> BookEvent: ...
 
+@final
 class TradeSubscription:
     @property
     def lagged(self) -> int: ...
@@ -927,6 +964,7 @@ class TradeSubscription:
     def __iter__(self) -> Iterator[TradeEvent]: ...
     def __next__(self) -> TradeEvent: ...
 
+@final
 class AsyncTradeSubscription:
     @property
     def lagged(self) -> int: ...
@@ -935,21 +973,25 @@ class AsyncTradeSubscription:
     def __aiter__(self) -> AsyncIterator[TradeEvent]: ...
     async def __anext__(self) -> TradeEvent: ...
 
+@final
 class TickStream:
     def recv(self, timeout_ms: int | None = None) -> TickEvent | None: ...
     def __iter__(self) -> Iterator[TickEvent]: ...
     def __next__(self) -> TickEvent: ...
 
+@final
 class AsyncTickStream:
     async def recv(self, timeout_ms: int | None = None) -> TickEvent | None: ...
     def __aiter__(self) -> AsyncIterator[TickEvent]: ...
     async def __anext__(self) -> TickEvent: ...
 
+@final
 class BarStream:
     def recv(self, timeout_ms: int | None = None) -> PyBar | None: ...
     def __iter__(self) -> Iterator[PyBar]: ...
     def __next__(self) -> PyBar: ...
 
+@final
 class AsyncBarStream:
     async def recv(self, timeout_ms: int | None = None) -> PyBar | None: ...
     def __aiter__(self) -> AsyncIterator[PyBar]: ...
@@ -959,19 +1001,21 @@ class AsyncBarStream:
 # Session lifecycle, disconnect notifications & supervised gateway
 # ---------------------------------------------------------------------------
 
+@final
 class SessionConfig:
     initial_backoff_ms: int
     max_backoff_ms: int
     backoff_factor: float
     max_reconnect_attempts: int | None
-    def __init__(
-        self,
+    def __new__(
+        cls,
         initial_backoff_ms: int = 100,
         max_backoff_ms: int = 10000,
         backoff_factor: float = 2.0,
         max_reconnect_attempts: int | None = None,
-    ) -> None: ...
+    ) -> Self: ...
 
+@final
 class SessionStateStream:
     @property
     def current(self) -> LifecycleState: ...
@@ -982,6 +1026,7 @@ class SessionStateStream:
     def __iter__(self) -> Iterator[LifecycleState]: ...
     def __next__(self) -> LifecycleState: ...
 
+@final
 class AsyncSessionStateStream:
     @property
     def current(self) -> LifecycleState: ...
@@ -992,14 +1037,17 @@ class AsyncSessionStateStream:
     def __aiter__(self) -> AsyncIterator[LifecycleState]: ...
     async def __anext__(self) -> LifecycleState: ...
 
+@final
 class DisconnectSubscription:
     def recv(self, timeout_ms: int | None = None) -> bool: ...
     def try_recv(self) -> bool: ...
 
+@final
 class AsyncDisconnectSubscription:
     async def recv(self, timeout_ms: int | None = None) -> bool: ...
     def try_recv(self) -> bool: ...
 
+@final
 class ConflatedTickSubscription:
     @property
     def symbol(self) -> str: ...
@@ -1009,6 +1057,7 @@ class ConflatedTickSubscription:
     def __aiter__(self) -> AsyncIterator[PyTick]: ...
     async def __anext__(self) -> PyTick: ...
 
+@final
 class BookDeal:
     deal_ticket: int
     order_ticket: int
@@ -1021,6 +1070,7 @@ class BookDeal:
     reason: str
     comment: str
 
+@final
 class BookPosition:
     position_ticket: int
     magic: int
@@ -1042,12 +1092,14 @@ class BookPosition:
     last_updated: int
     realized_profit: float
 
+@final
 class PositionBook:
     open_positions: list[BookPosition]
     closed_positions: list[BookPosition]
     has_unknown: bool
     def get(self, ticket: int) -> BookPosition | None: ...
 
+@final
 class ReconnectingClient:
     @classmethod
     def connect_with_secret(
@@ -1117,7 +1169,7 @@ class ReconnectingClient:
     def is_session_ready(self) -> bool: ...
     def state_stream(self) -> AsyncSessionStateStream: ...
     def session_state_stream(self) -> AsyncSessionStateStream: ...
-    async def wait_ready(self, timeout_ms: int | None = 5000) -> None: ...
+    async def wait_ready(self, timeout_ms: int | None = None) -> None: ...
     async def account_info(self) -> PyAccountInfo: ...
     async def terminal_info(self) -> PyTerminalInfo: ...
     async def version(self) -> PyVersionInfo: ...
@@ -1169,6 +1221,12 @@ class ReconnectingClient:
         sl_price: float,
         tp_mode: str,
         tp_price: float,
+        price_mode: str = "keep",
+        price: float = 0.0,
+        expiration_mode: str = "keep",
+        expiration: float = 0.0,
+        stoplimit_mode: str = "keep",
+        stoplimit: float = 0.0,
     ) -> PyTradeResult: ...
     async def order_modify(
         self,
@@ -1177,12 +1235,12 @@ class ReconnectingClient:
         sl_price: float,
         tp_mode: str,
         tp_price: float,
-        price_mode: str,
-        price: float,
-        expiration_mode: str,
-        expiration: float,
-        stoplimit_mode: str,
-        stoplimit: float,
+        price_mode: str = "keep",
+        price: float = 0.0,
+        expiration_mode: str = "keep",
+        expiration: float = 0.0,
+        stoplimit_mode: str = "keep",
+        stoplimit: float = 0.0,
     ) -> PyTradeResult: ...
     def register_tick_subscription(self, symbol: str) -> None: ...
     def unregister_tick_subscription(self, symbol: str) -> None: ...
@@ -1330,22 +1388,22 @@ class _SyncClientApi:
         sl: float,
         tp_mode: str,
         tp: float,
-        price_mode: str,
-        price: float,
-        expiration_mode: str,
-        expiration: float,
-        stoplimit_mode: str,
-        stoplimit: float,
+        price_mode: str = "keep",
+        price: float = 0.0,
+        expiration_mode: str = "keep",
+        expiration: float = 0.0,
+        stoplimit_mode: str = "keep",
+        stoplimit: float = 0.0,
     ) -> PyTradeResult: ...
     def order_modify_with_magic(
         self,
         ticket: int,
         magic: int,
-        sl_level: str,
-        tp_level: str,
-        price_level: str,
-        expiration_level: str,
-        stoplimit_level: str,
+        sl_level: str = "keep",
+        tp_level: str = "keep",
+        price_level: str = "keep",
+        expiration_level: str = "keep",
+        stoplimit_level: str = "keep",
     ) -> PyTradeResult: ...
     def order_calc_margin(
         self,
@@ -1441,6 +1499,7 @@ class _SyncClientApi:
     ) -> BarStream: ...
     def last_error(self) -> tuple[int, str]: ...
 
+@final
 class Client(_SyncClientApi):
     def __init__(self) -> None: ...
     @classmethod
@@ -1585,22 +1644,22 @@ class _AsyncClientApi:
         sl: float,
         tp_mode: str,
         tp: float,
-        price_mode: str,
-        price: float,
-        expiration_mode: str,
-        expiration: float,
-        stoplimit_mode: str,
-        stoplimit: float,
+        price_mode: str = "keep",
+        price: float = 0.0,
+        expiration_mode: str = "keep",
+        expiration: float = 0.0,
+        stoplimit_mode: str = "keep",
+        stoplimit: float = 0.0,
     ) -> PyTradeResult: ...
     async def order_modify_with_magic(
         self,
         ticket: int,
         magic: int,
-        sl_level: str,
-        tp_level: str,
-        price_level: str,
-        expiration_level: str,
-        stoplimit_level: str,
+        sl_level: str = "keep",
+        tp_level: str = "keep",
+        price_level: str = "keep",
+        expiration_level: str = "keep",
+        stoplimit_level: str = "keep",
     ) -> PyTradeResult: ...
     async def order_calc_margin(
         self,
@@ -1700,6 +1759,7 @@ class _AsyncClientApi:
     async def events_dropped_total(self) -> int: ...
     async def get_orphan_count(self) -> int: ...
 
+@final
 class AsyncClient(_AsyncClientApi):
     def __init__(self) -> None: ...
     @classmethod
@@ -1716,16 +1776,17 @@ class AsyncClient(_AsyncClientApi):
         server: str = "",
     ) -> AsyncClient: ...
 
+@final
 class TerminalConfig:
-    def __init__(
-        self,
+    def __new__(
+        cls,
         id: str,
         pipe_name: str = "mt5bridge",
         secret: str | None = None,
         login: int = 0,
         password: str = "",
         server: str = "",
-    ) -> None: ...
+    ) -> Self: ...
     @property
     def id(self) -> str: ...
     @property
@@ -1735,38 +1796,40 @@ class TerminalConfig:
     @property
     def server(self) -> str: ...
 
+@final
 class TerminalStatus:
     id: str
     pipe_name: str
     alive: bool
     connected_at_unix: int
 
+@final
 class TerminalHandle(_SyncClientApi):
     @property
     def id(self) -> str: ...
     @property
-    def pipe_name(self) -> str: ...
+    def pipe_name(self) -> str: ...  # type: ignore[override]
     @property
     def connected_at_unix(self) -> int: ...
     def is_alive(self) -> bool: ...
     def status(self) -> TerminalStatus: ...
     def client(self) -> Client: ...
-    def __getattr__(self, name: str) -> Any: ...
     def __dir__(self) -> list[str]: ...
 
+@final
 class AsyncTerminalHandle(_AsyncClientApi):
     @property
     def id(self) -> str: ...
     @property
-    def pipe_name(self) -> str: ...
+    def pipe_name(self) -> str: ...  # type: ignore[override]
     @property
     def connected_at_unix(self) -> int: ...
     def is_alive(self) -> bool: ...
     def status(self) -> TerminalStatus: ...
     def client(self) -> AsyncClient: ...
-    def __getattr__(self, name: str) -> Any: ...
     def __dir__(self) -> list[str]: ...
 
+@final
 class Mt5Manager:
     def __init__(self) -> None: ...
     def connect(
@@ -1781,8 +1844,8 @@ class Mt5Manager:
     def connect_config(self, config: TerminalConfig) -> TerminalHandle: ...
     def connect_with_config(self, config: TerminalConfig) -> TerminalHandle: ...
     def get(self, id: str) -> TerminalHandle | None: ...
-    def list(self) -> list[str]: ...
-    def statuses(self) -> list[TerminalStatus]: ...
+    def list(self) -> List[str]: ...
+    def statuses(self) -> List[TerminalStatus]: ...
     def __len__(self) -> int: ...
     def is_empty(self) -> bool: ...
     def disconnect(self, id: str) -> bool: ...
@@ -1810,11 +1873,13 @@ class Mt5Manager:
 # Order manager & safety types
 # ---------------------------------------------------------------------------
 
+@final
 class UnknownBlockScope(IntEnum):
     Strategy = 0
     Symbol = 1
     Disabled = 2
 
+@final
 class LifecycleState(IntEnum):
     Starting = 0
     Connecting = 1
@@ -1825,6 +1890,7 @@ class LifecycleState(IntEnum):
     Degraded = 6
     Stopped = 7
 
+@final
 class OrderState(IntEnum):
     Created = 0
     Submitting = 1
@@ -1839,37 +1905,40 @@ class OrderState(IntEnum):
     PartiallyClosed = 10
     Closed = 11
 
+@final
 class SafetyPolicy:
     min_absent_observations: int
     min_absent_secs: int
     require_deal_history: bool
     unknown_block_scope: UnknownBlockScope
     require_stop_loss: bool
-    def __init__(
-        self,
+    def __new__(
+        cls,
         min_absent_observations: int = 3,
         min_absent_secs: int = 30,
         require_deal_history: bool = True,
-        unknown_block_scope: UnknownBlockScope = UnknownBlockScope.Strategy,
+        unknown_block_scope: UnknownBlockScope = ...,
         require_stop_loss: bool = True,
-    ) -> None: ...
+    ) -> Self: ...
 
+@final
 class RetryPolicy:
     max_attempts: int
     initial_ms: int
     max_ms: int
     jitter: float
-    def __init__(
-        self,
+    def __new__(
+        cls,
         max_attempts: int = 3,
         initial_ms: int = 100,
         max_ms: int = 5000,
         jitter: float = 0.2,
-    ) -> None: ...
+    ) -> Self: ...
     def should_retry(self, err: BaseException) -> bool: ...
     def backoff_delay_ms(self, retry_no: int) -> int: ...
     def __repr__(self) -> str: ...
 
+@final
 class TrackedOrder:
     client_order_id: str
     wire_id: str
@@ -1896,6 +1965,7 @@ class TrackedOrder:
     canonical_fingerprint: str
     closed_volume: float
 
+@final
 class ReconciliationReport:
     positions: list[PyPosition]
     pending_orders: list[PyWorkingOrder]
@@ -1909,10 +1979,11 @@ class ReconciliationReport:
     def is_clean(self) -> bool: ...
     def is_settled(self) -> bool: ...
 
+@final
 class OrderManager:
-    def __init__(
-        self, strategy_magic: int, policy: SafetyPolicy | None = None
-    ) -> None: ...
+    def __new__(
+        cls, strategy_magic: int, policy: SafetyPolicy | None = None
+    ) -> Self: ...
     @property
     def strategy_magic(self) -> int: ...
     def lifecycle(self) -> LifecycleState: ...
@@ -1971,6 +2042,12 @@ class OrderManager:
         sl_price: float = 0.0,
         tp_mode: str = "keep",
         tp_price: float = 0.0,
+        price_mode: str = "keep",
+        price: float = 0.0,
+        expiration_mode: str = "keep",
+        expiration: float = 0.0,
+        stoplimit_mode: str = "keep",
+        stoplimit: float = 0.0,
     ) -> PyTradeResult: ...
     def acknowledge_mismatch(self, client_order_id: str) -> TrackedOrder: ...
     def get_order(self, client_order_id: str) -> TrackedOrder | None: ...
@@ -1981,6 +2058,7 @@ def wire_id(client_order_id: str) -> str: ...
 def parse_wire_id(comment: str) -> str | None: ...
 def comment_matches_client_order_id(comment: str, client_order_id: str) -> bool: ...
 
+@final
 class WalVerifyReport:
     valid: bool
     valid_end: int
@@ -1989,6 +2067,7 @@ class WalVerifyReport:
     entries_count: int
     def __repr__(self) -> str: ...
 
+@final
 class WalConfig:
     def __init__(self) -> None: ...
     @property
@@ -2013,8 +2092,9 @@ class WalConfig:
     def with_migrate_legacy_json(self, migrate: bool) -> WalConfig: ...
     def __repr__(self) -> str: ...
 
+@final
 class WalOrderStore:
-    def __init__(self, path: str, config: WalConfig | None = None) -> None: ...
+    def __new__(cls, path: str, config: WalConfig | None = None) -> Self: ...
     def path(self) -> str: ...
     def save(self, orders: list[TrackedOrder]) -> None: ...
     def load(self) -> list[TrackedOrder]: ...
@@ -2025,28 +2105,31 @@ class WalOrderStore:
     def verify(self) -> WalVerifyReport: ...
     def __repr__(self) -> str: ...
 
+@final
 class FillModel:
     Immediate: FillModel
     NextTick: FillModel
     BarClose: FillModel
     def __repr__(self) -> str: ...
 
+@final
 class DryRunConfig:
     fill_model: FillModel
     initial_balance: float
     slippage_bps: float
     default_fill_price: float
-    def __init__(
-        self,
-        fill_model: FillModel = FillModel.IMMEDIATE,
+    def __new__(
+        cls,
+        fill_model: FillModel = ...,
         initial_balance: float = 10_000.0,
         slippage_bps: float = 0.0,
         default_fill_price: float = 1.0,
-    ) -> None: ...
+    ) -> Self: ...
     def __repr__(self) -> str: ...
 
+@final
 class DryRunBackend:
-    def __init__(self, config: DryRunConfig | None = None) -> None: ...
+    def __new__(cls, config: DryRunConfig | None = None) -> Self: ...
     def tick(self, symbol: str, bid: float, ask: float) -> None: ...
     def bar(self, symbol: str, close: float) -> None: ...
     def price(self, symbol: str) -> tuple[float, float] | None: ...
@@ -2089,6 +2172,7 @@ class DryRunBackend:
     ) -> PyTradeResult: ...
     def __repr__(self) -> str: ...
 
+@final
 class ReplayOrder:
     client_order_id: str
     symbol: str
@@ -2100,8 +2184,8 @@ class ReplayOrder:
     filled: bool
     fill_price: float
     fill_time: int
-    def __init__(
-        self,
+    def __new__(
+        cls,
         client_order_id: str = "",
         symbol: str = "",
         order_type: str = "buy",
@@ -2112,18 +2196,20 @@ class ReplayOrder:
         filled: bool = False,
         fill_price: float = 0.0,
         fill_time: int = 0,
-    ) -> None: ...
+    ) -> Self: ...
     def __repr__(self) -> str: ...
 
+@final
 class ReplayInput:
-    def __init__(self, orders: list[ReplayOrder] | None = None) -> None: ...
+    def __new__(cls, orders: list[ReplayOrder] | None = None) -> Self: ...
     def add(self, order: ReplayOrder) -> None: ...
     def len(self) -> int: ...
     def is_empty(self) -> bool: ...
     def __repr__(self) -> str: ...
 
+@final
 class ReplayBackend:
-    def __init__(self, input: ReplayInput) -> None: ...
+    def __new__(cls, input: ReplayInput) -> Self: ...
     def next(self) -> ReplayOrder | None: ...
     def remaining(self) -> int: ...
     def is_finished(self) -> bool: ...

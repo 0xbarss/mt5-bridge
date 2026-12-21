@@ -2,6 +2,12 @@
 
 from . import AsyncClient, Client, ReconnectingClient, SessionConfig
 
+__all__ = [
+    "connect_fake",
+    "connect_fake_async",
+    "connect_fake_reconnecting",
+]
+
 def connect_fake(
     balance: float = 10000.0,
     equity: float = 10000.0,

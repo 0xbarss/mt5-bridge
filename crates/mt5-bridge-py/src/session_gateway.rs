@@ -1494,7 +1494,7 @@ impl PyReconnectingClient {
     }
 
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (ticket, magic, sl_mode, sl_price, tp_mode, tp_price, price_mode, price, expiration_mode, expiration, stoplimit_mode, stoplimit))]
+    #[pyo3(signature = (ticket, magic, sl_mode, sl_price, tp_mode, tp_price, price_mode="keep", price=0.0, expiration_mode="keep", expiration=0.0, stoplimit_mode="keep", stoplimit=0.0))]
     async fn modify_order(
         &self,
         ticket: u64,

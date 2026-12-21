@@ -1327,13 +1327,13 @@ def test_fake_pipe_order_calc_profit():
     client = testing.connect_fake()
 
     # Sync client: buy and sell market orders return deterministic profit.
-    # Buy profit = (close - open) * volume * 1000.
+    # Buy profit = (close - open) * volume * 100_000.
     buy_profit = client.order_calc_profit("buy", "EURUSD", 0.1, 1.0850, 1.0900)
-    assert abs(buy_profit - (1.0900 - 1.0850) * 0.1 * 1000.0) < 1e-6
+    assert abs(buy_profit - (1.0900 - 1.0850) * 0.1 * 100_000.0) < 1e-6
 
-    # Sell profit = -(close - open) * volume * 1000.
+    # Sell profit = -(close - open) * volume * 100_000.
     sell_profit = client.order_calc_profit("sell", "GBPUSD", 0.2, 1.2500, 1.2450)
-    assert abs(sell_profit - (-(1.2450 - 1.2500) * 0.2 * 1000.0)) < 1e-6
+    assert abs(sell_profit - (-(1.2450 - 1.2500) * 0.2 * 100_000.0)) < 1e-6
 
     # OrderType enum and int constants are accepted.
     assert abs(
@@ -1369,12 +1369,12 @@ def test_fake_pipe_order_calc_profit_async():
         aclient = testing.connect_fake_async()
 
         buy_profit = await aclient.order_calc_profit("buy", "EURUSD", 0.1, 1.0850, 1.0900)
-        assert abs(buy_profit - (1.0900 - 1.0850) * 0.1 * 1000.0) < 1e-6
+        assert abs(buy_profit - (1.0900 - 1.0850) * 0.1 * 100_000.0) < 1e-6
 
         sell_profit = await aclient.order_calc_profit(
             "sell", "GBPUSD", 0.2, 1.2500, 1.2450
         )
-        assert abs(sell_profit - (-(1.2450 - 1.2500) * 0.2 * 1000.0)) < 1e-6
+        assert abs(sell_profit - (-(1.2450 - 1.2500) * 0.2 * 100_000.0)) < 1e-6
 
         for bad in ["buy_limit", 2]:
             with pytest.raises((ValueError, mb.Mt5Error)):

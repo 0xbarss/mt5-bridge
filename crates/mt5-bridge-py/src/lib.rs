@@ -2725,6 +2725,7 @@ impl Client {
     /// For pending orders, `price`, `expiration`, and `stoplimit` can also be changed.
     /// Each level uses a mode (`"keep"`, `"clear"`, `"set"`) plus a value.
     #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (ticket, sl_mode, sl, tp_mode, tp, price_mode="keep", price=0.0, expiration_mode="keep", expiration=0.0, stoplimit_mode="keep", stoplimit=0.0))]
     fn order_modify<'py>(
         &self,
         py: Python<'py>,
@@ -2765,6 +2766,7 @@ impl Client {
     /// For pending orders, `price`, `expiration`, and `stoplimit` can also be changed.
     /// Each level is a string: `"keep"`, `"clear"`, or `"set:<value>"`.
     #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (ticket, magic, sl_level="keep", tp_level="keep", price_level="keep", expiration_level="keep", stoplimit_level="keep"))]
     fn order_modify_with_magic<'py>(
         &self,
         py: Python<'py>,
@@ -3739,6 +3741,7 @@ impl AsyncClient {
     ///
     /// For pending orders, `price`, `expiration`, and `stoplimit` can also be changed.
     #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (ticket, sl_mode, sl, tp_mode, tp, price_mode="keep", price=0.0, expiration_mode="keep", expiration=0.0, stoplimit_mode="keep", stoplimit=0.0))]
     async fn order_modify(
         &self,
         ticket: u64,
@@ -3778,6 +3781,7 @@ impl AsyncClient {
     ///
     /// For pending orders, `price`, `expiration`, and `stoplimit` can also be changed.
     #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (ticket, magic, sl_level="keep", tp_level="keep", price_level="keep", expiration_level="keep", stoplimit_level="keep"))]
     async fn order_modify_with_magic(
         &self,
         ticket: u64,

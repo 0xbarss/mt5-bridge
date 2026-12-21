@@ -10,3 +10,8 @@ _sys.modules[f"{__name__}.constants"] = constants
 if hasattr(_ext, "testing"):
     testing = _ext.testing
     _sys.modules[f"{__name__}.testing"] = testing
+
+TimeframeArg = str | int | Timeframe
+OrderTypeArg = str | int | OrderType
+FillingModeArg = str | int | FillingMode
+OrderTypeTimeArg = str | int | OrderTypeTime

@@ -1449,6 +1449,100 @@ def test_fake_pipe_order_check_async():
     asyncio.run(run())
 
 
+def test_fake_pipe_kill_switch_status_disabled_by_default():
+    client = testing.connect_fake()
+
+    status = client.kill_switch_status()
+    assert isinstance(status, mb.KillSwitchStatus)
+    assert status.state == mb.KillSwitchState.Disabled
+    assert status.orders_blocked == 0
+    assert status.reason == ""
+    assert not status.is_blocking()
+
+    client.shutdown()
+
+
+def test_fake_pipe_kill_switch_enable_and_block():
+    client = testing.connect_fake()
+
+    # Enable the kill switch.
+    client.kill_switch_set(mb.KillSwitchState.Enabled, "manual test")
+
+    status = client.kill_switch_status()
+    assert status.state == mb.KillSwitchState.Enabled
+    assert status.reason == "manual test"
+    assert status.is_blocking()
+
+    # Order send should be blocked by the kill switch.
+    with pytest.raises(mb.Mt5Error):
+        client.order_send("EURUSD", "buy", 0.1, 0.0, sl=1.0800)
+
+    # Blocked order count should be 1.
+    status = client.kill_switch_status()
+    assert status.orders_blocked == 1
+
+    # Disable again.
+    client.kill_switch_set(mb.KillSwitchState.Disabled, "cleared")
+    status = client.kill_switch_status()
+    assert status.state == mb.KillSwitchState.Disabled
+    assert status.orders_blocked == 1  # counter is cumulative
+    assert not status.is_blocking()
+
+    client.shutdown()
+
+
+def test_fake_pipe_kill_switch_trip_blocks():
+    client = testing.connect_fake()
+
+    client.kill_switch_set(mb.KillSwitchState.Tripped, "risk breach")
+
+    status = client.kill_switch_status()
+    assert status.state == mb.KillSwitchState.Tripped
+    assert status.reason == "risk breach"
+    assert status.is_blocking()
+
+    with pytest.raises(mb.Mt5Error):
+        client.order_send("EURUSD", "buy", 0.1, 0.0, sl=1.0800)
+
+    status = client.kill_switch_status()
+    assert status.orders_blocked == 1
+
+    client.shutdown()
+
+
+def test_fake_pipe_kill_switch_status_async():
+    async def run():
+        aclient = testing.connect_fake_async()
+
+        status = await aclient.kill_switch_status()
+        assert status.state == mb.KillSwitchState.Disabled
+        assert status.orders_blocked == 0
+
+        await aclient.kill_switch_set(mb.KillSwitchState.Enabled, "async test")
+        status = await aclient.kill_switch_status()
+        assert status.state == mb.KillSwitchState.Enabled
+        assert status.reason == "async test"
+        assert status.is_blocking()
+
+        await aclient.kill_switch_set(mb.KillSwitchState.Disabled, "")
+        status = await aclient.kill_switch_status()
+        assert status.state == mb.KillSwitchState.Disabled
+
+        await aclient.shutdown()
+
+    asyncio.run(run())
+
+
+def test_fake_pipe_kill_switch_state_enum():
+    # KillSwitchState enum values (pyclass enum).
+    assert mb.KillSwitchState.Disabled == 0
+    assert mb.KillSwitchState.Enabled == 1
+    assert mb.KillSwitchState.Tripped == 2
+    assert int(mb.KillSwitchState.Disabled) == 0
+    assert int(mb.KillSwitchState.Enabled) == 1
+    assert int(mb.KillSwitchState.Tripped) == 2
+
+
 def test_fake_pipe_numpy_and_namedtuples():
     import array
     import sys

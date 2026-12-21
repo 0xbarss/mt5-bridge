@@ -45,9 +45,9 @@ use pyo3::Py;
 use mt5_bridge::client::{Mt5Client, Mt5Manager, TerminalConfig, TerminalHandle, TerminalStatus};
 use mt5_bridge::error::Mt5Error;
 use mt5_bridge::types::{
-    AccountInfo, Bar, BridgeStats, DealEntry, HistoryResult, HistoryState, Level, OrderCheckResult,
-    OrderRequest, PingResult, Rate, SymbolInfo, TerminalInfo, Tick, TradeResult, TradeSide,
-    VersionInfo,
+    AccountInfo, Bar, BridgeStats, DealEntry, HistoryResult, HistoryState, KillSwitchState,
+    KillSwitchStatus, Level, OrderCheckResult, OrderRequest, PingResult, Rate, SymbolInfo,
+    TerminalInfo, Tick, TradeResult, TradeSide, VersionInfo,
 };
 use mt5_bridge::{CalendarEvent, Deal, HistoryOrder, Position, WorkingOrder};
 #[cfg(feature = "async")]
@@ -1753,6 +1753,103 @@ impl From<OrderCheckResult> for PyOrderCheckResult {
     }
 }
 
+/// Python-visible result of a kill switch status query (`kill_switch_status`).
+#[pyclass(name = "KillSwitchStatus")]
+#[derive(Clone)]
+pub struct PyKillSwitchStatus {
+    #[pyo3(get)]
+    pub state: PyKillSwitchState,
+    #[pyo3(get, set)]
+    pub orders_blocked: u64,
+    #[pyo3(get, set)]
+    pub reason: String,
+}
+
+#[pymethods]
+impl PyKillSwitchStatus {
+    #[new]
+    fn new(
+        state: Py<PyKillSwitchState>,
+        py: Python<'_>,
+        orders_blocked: u64,
+        reason: String,
+    ) -> Self {
+        let state_ref = state.borrow(py);
+        Self {
+            state: *state_ref,
+            orders_blocked,
+            reason,
+        }
+    }
+
+    /// True when the kill switch is actively blocking orders (Enabled or Tripped).
+    fn is_blocking(&self) -> bool {
+        self.state.is_blocking()
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "KillSwitchStatus(state={:?}, orders_blocked={}, reason={:?})",
+            self.state, self.orders_blocked, self.reason
+        )
+    }
+}
+
+impl From<KillSwitchStatus> for PyKillSwitchStatus {
+    fn from(s: KillSwitchStatus) -> Self {
+        Self {
+            state: PyKillSwitchState::from(s.state),
+            orders_blocked: s.orders_blocked,
+            reason: s.reason,
+        }
+    }
+}
+
+/// Python-visible kill switch state enum.
+#[pyclass(name = "KillSwitchState", eq, eq_int)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PyKillSwitchState {
+    Disabled = 0,
+    Enabled = 1,
+    Tripped = 2,
+}
+
+impl From<KillSwitchState> for PyKillSwitchState {
+    fn from(s: KillSwitchState) -> Self {
+        match s {
+            KillSwitchState::Disabled => Self::Disabled,
+            KillSwitchState::Enabled => Self::Enabled,
+            KillSwitchState::Tripped => Self::Tripped,
+        }
+    }
+}
+
+impl From<PyKillSwitchState> for KillSwitchState {
+    fn from(s: PyKillSwitchState) -> Self {
+        match s {
+            PyKillSwitchState::Disabled => Self::Disabled,
+            PyKillSwitchState::Enabled => Self::Enabled,
+            PyKillSwitchState::Tripped => Self::Tripped,
+        }
+    }
+}
+
+#[pymethods]
+impl PyKillSwitchState {
+    /// True when this kill switch state actively blocks orders.
+    fn is_blocking(&self) -> bool {
+        matches!(self, Self::Enabled | Self::Tripped)
+    }
+
+    fn __repr__(&self) -> &'static str {
+        match self {
+            Self::Disabled => "KillSwitchState.DISABLED",
+            Self::Enabled => "KillSwitchState.ENABLED",
+            Self::Tripped => "KillSwitchState.TRIPPED",
+        }
+    }
+}
+
 /// A streamed event from MT5: `(event_type, payload_bytes)`.
 #[pyclass]
 #[derive(Clone)]
@@ -2878,6 +2975,37 @@ impl Client {
         Ok(PyOrderCheckResult::from(result))
     }
 
+    /// Query the runtime kill switch status from the EA.
+    ///
+    /// Returns a `KillSwitchStatus` with the current state, the number of
+    /// orders blocked since the EA started, and the latest reason string.
+    fn kill_switch_status<'py>(&self, py: Python<'py>) -> PyResult<Py<PyKillSwitchStatus>> {
+        let status = py
+            .detach(|| self.inner.kill_switch_status())
+            .map_err(to_py_err)?;
+        Ok(PyKillSwitchStatus::from(status).into_pyobject(py)?.unbind())
+    }
+
+    /// Set the runtime kill switch state on the EA.
+    ///
+    /// `state` accepts a `KillSwitchState` value (`Disabled`, `Enabled`,
+    /// `Tripped`). An optional `reason` string is recorded by the EA for auditing.
+    fn kill_switch_set(
+        &self,
+        py: Python<'_>,
+        state: Py<PyKillSwitchState>,
+        reason: &str,
+    ) -> PyResult<()> {
+        let state_ref = state.borrow(py);
+        let ks = match *state_ref {
+            PyKillSwitchState::Disabled => KillSwitchState::Disabled,
+            PyKillSwitchState::Enabled => KillSwitchState::Enabled,
+            PyKillSwitchState::Tripped => KillSwitchState::Tripped,
+        };
+        py.detach(|| self.inner.kill_switch_set(ks, reason))
+            .map_err(to_py_err)
+    }
+
     #[pyo3(signature = (magic=None, symbol=None, group=None, ticket=None))]
     fn positions<'py>(
         &self,
@@ -3891,6 +4019,39 @@ impl AsyncClient {
             .run_blocking(move || inner.order_check(side, &symbol, volume, price))
             .await?;
         Ok(PyOrderCheckResult::from(result))
+    }
+
+    /// Query the runtime kill switch status from the EA.
+    ///
+    /// Returns a `KillSwitchStatus` with the current state, the number of
+    /// orders blocked since the EA started, and the latest reason string.
+    async fn kill_switch_status(&self) -> PyResult<PyKillSwitchStatus> {
+        let inner = Arc::clone(&self.inner);
+        let status = self
+            .run_blocking(move || inner.kill_switch_status())
+            .await?;
+        Ok(PyKillSwitchStatus::from(status))
+    }
+
+    /// Set the runtime kill switch state on the EA.
+    ///
+    /// `state` accepts a `KillSwitchState` value (`Disabled`, `Enabled`,
+    /// `Tripped`). An optional `reason` string is recorded by the EA for auditing.
+    async fn kill_switch_set(&self, state: Py<PyKillSwitchState>, reason: &str) -> PyResult<()> {
+        let inner = Arc::clone(&self.inner);
+        let reason = reason.to_string();
+        self.run_blocking(move || {
+            Python::attach(|py| {
+                let state_ref = state.borrow(py);
+                let ks = match *state_ref {
+                    PyKillSwitchState::Disabled => KillSwitchState::Disabled,
+                    PyKillSwitchState::Enabled => KillSwitchState::Enabled,
+                    PyKillSwitchState::Tripped => KillSwitchState::Tripped,
+                };
+                inner.kill_switch_set(ks, &reason)
+            })
+        })
+        .await
     }
 
     /// Query open positions, optionally filtered by magic, symbol, group mask, or ticket.
@@ -5258,6 +5419,8 @@ fn _mt5_bridge_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyBridgeStats>()?;
     m.add_class::<PyTradeResult>()?;
     m.add_class::<PyOrderCheckResult>()?;
+    m.add_class::<PyKillSwitchStatus>()?;
+    m.add_class::<PyKillSwitchState>()?;
     m.add_class::<PyPosition>()?;
     m.add_class::<PyWorkingOrder>()?;
     m.add_class::<PyHistoryOrder>()?;

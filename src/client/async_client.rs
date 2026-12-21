@@ -15,8 +15,8 @@ use crate::client::Mt5Client;
 use crate::error::Result;
 use crate::gateway::executor::BlockingExecutor;
 use crate::types::{
-    AccountInfo, Bar, CopyTicksFlags, Deal, HistoryOrder, OrderCheckResult, Rate, TerminalInfo,
-    Tick, Timeframe, TradeSide, VersionInfo,
+    AccountInfo, Bar, CopyTicksFlags, Deal, HistoryOrder, KillSwitchState, KillSwitchStatus,
+    OrderCheckResult, Rate, TerminalInfo, Tick, Timeframe, TradeSide, VersionInfo,
 };
 use std::sync::Arc;
 use std::time::Duration;
@@ -344,6 +344,31 @@ impl AsyncMt5Client {
         self.pool
             .run(Duration::from_secs(10), "order_check", move || {
                 inner.order_check(side, &symbol, volume, price)
+            })
+            .await
+    }
+
+    /// Query the runtime kill switch status from the EA.
+    ///
+    /// Wraps [`Mt5Client::kill_switch_status`] in a blocking task.
+    pub async fn kill_switch_status(&self) -> Result<KillSwitchStatus> {
+        let inner = Arc::clone(&self.inner);
+        self.pool
+            .run(Duration::from_secs(10), "kill_switch_status", move || {
+                inner.kill_switch_status()
+            })
+            .await
+    }
+
+    /// Set the runtime kill switch state on the EA.
+    ///
+    /// Wraps [`Mt5Client::kill_switch_set`] in a blocking task.
+    pub async fn kill_switch_set(&self, state: KillSwitchState, reason: &str) -> Result<()> {
+        let inner = Arc::clone(&self.inner);
+        let reason = reason.to_string();
+        self.pool
+            .run(Duration::from_secs(10), "kill_switch_set", move || {
+                inner.kill_switch_set(state, &reason)
             })
             .await
     }

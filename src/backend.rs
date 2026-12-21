@@ -12,9 +12,9 @@
 use crate::client::Mt5Client;
 use crate::error::{Mt5Error, Result};
 use crate::types::{
-    AccountInfo, CopyTicksFlags, Deal, DealEntry, HistoryOrder, HistoryResult, HistoryState, Level,
-    OrderCheckResult, OrderRequest, OrderType, Position, Rate, TerminalInfo, Tick, Timeframe,
-    TradeResult, TradeSide, VersionInfo, WorkingOrder,
+    AccountInfo, CopyTicksFlags, Deal, DealEntry, HistoryOrder, HistoryResult, HistoryState,
+    KillSwitchState, KillSwitchStatus, Level, OrderCheckResult, OrderRequest, OrderType, Position,
+    Rate, TerminalInfo, Tick, Timeframe, TradeResult, TradeSide, VersionInfo, WorkingOrder,
 };
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
@@ -110,6 +110,27 @@ pub trait TradingBackend {
         _price: f64,
     ) -> Result<OrderCheckResult> {
         Err(Mt5Error::UnsupportedFeature("OrderCheck"))
+    }
+
+    /// Query the runtime kill switch status from the backend.
+    ///
+    /// Returns the current kill switch state, the number of orders blocked
+    /// since the backend started, and the latest reason string.
+    /// Default backend implementations return [`Mt5Error::UnsupportedFeature`];
+    /// backends that wrap a real terminal should override this.
+    fn kill_switch_status(&self) -> Result<KillSwitchStatus> {
+        Err(Mt5Error::UnsupportedFeature("KillSwitch"))
+    }
+
+    /// Set the runtime kill switch state on the backend.
+    ///
+    /// `state` must be `KillSwitchState::Disabled`, `KillSwitchState::Enabled`,
+    /// or `KillSwitchState::Tripped`. An optional `reason` string is recorded
+    /// by the backend for auditing.
+    /// Default backend implementations return [`Mt5Error::UnsupportedFeature`];
+    /// backends that wrap a real terminal should override this.
+    fn kill_switch_set(&self, _state: KillSwitchState, _reason: &str) -> Result<()> {
+        Err(Mt5Error::UnsupportedFeature("KillSwitch"))
     }
 
     /// Open positions, optionally filtered by magic number and/or symbol.
@@ -370,6 +391,14 @@ impl TradingBackend for Mt5Client {
         price: f64,
     ) -> Result<OrderCheckResult> {
         Mt5Client::order_check(self, side, symbol, volume, price)
+    }
+
+    fn kill_switch_status(&self) -> Result<KillSwitchStatus> {
+        Mt5Client::kill_switch_status(self)
+    }
+
+    fn kill_switch_set(&self, state: KillSwitchState, reason: &str) -> Result<()> {
+        Mt5Client::kill_switch_set(self, state, reason)
     }
 
     fn positions_filtered(

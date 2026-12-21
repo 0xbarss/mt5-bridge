@@ -330,7 +330,18 @@ impl DirectClient {
         writer.push_u32(PROTOCOL_VERSION);
 
         match self.request(ProtocolCmd::Init, writer.into_bytes(), CONTROL_TIMEOUT) {
-            RequestOutcome::Responded { status: 1, .. } => Ok(()),
+            RequestOutcome::Responded { status: 1, payload } => {
+                // Read the advertised capability bitmask from the trailing u32.
+                if payload.len() >= 4 {
+                    let capabilities =
+                        u32::from_le_bytes([payload[0], payload[1], payload[2], payload[3]]);
+                    if (capabilities & CAP_KILL_SWITCH) == 0 {
+                        self.kill_connection();
+                        return Err(Mt5Error::InitFailed(-1));
+                    }
+                }
+                Ok(())
+            }
             RequestOutcome::Responded { status, .. } => {
                 self.kill_connection();
                 Err(Mt5Error::InitFailed(status))
@@ -885,6 +896,116 @@ impl DirectClient {
             margin_level,
             comment,
         })
+    }
+
+    /// Query the runtime kill switch status from the EA.
+    ///
+    /// Sends `CMD_KILL_SWITCH` with action `0` (Query) and returns the current
+    /// kill switch state, the number of orders blocked since the EA started,
+    /// and the latest reason string.
+    ///
+    /// Wire request: `[u8 action=0]`
+    /// Wire response: `[u8 state][u64 orders_blocked][str reason]` with status `1`.
+    pub(crate) fn kill_switch_status(&self) -> Result<KillSwitchStatus> {
+        let mut writer = PayloadWriter::new();
+        writer.push_u8(0); // action: Query
+
+        let timeout = self.conn.config().query_timeout;
+        let (status, payload) =
+            match self.request(ProtocolCmd::KillSwitch, writer.into_bytes(), timeout) {
+                RequestOutcome::Responded { status, payload } => (status, payload),
+                _ => {
+                    return Err(Mt5Error::Other(
+                        "kill switch status query failed: no response".to_string(),
+                    ))
+                }
+            };
+        if status != 1 {
+            return Err(Mt5Error::Other(format!(
+                "kill switch status query failed with status {status}"
+            )));
+        }
+        if payload.len() < 1 + 8 + 4 {
+            return Err(Mt5Error::Other(format!(
+                "kill switch status payload too short: {} bytes",
+                payload.len()
+            )));
+        }
+        let mut off = 0;
+        let state_byte = payload[off];
+        off += 1;
+        let state = match state_byte {
+            0 => KillSwitchState::Disabled,
+            1 => KillSwitchState::Enabled,
+            2 => KillSwitchState::Tripped,
+            _ => {
+                return Err(Mt5Error::Other(format!(
+                    "invalid kill switch state byte {state_byte}"
+                )))
+            }
+        };
+        let mut orders_blocked_bytes = [0u8; 8];
+        orders_blocked_bytes.copy_from_slice(&payload[off..off + 8]);
+        let orders_blocked = u64::from_le_bytes(orders_blocked_bytes);
+        off += 8;
+        let mut reason_len_bytes = [0u8; 4];
+        reason_len_bytes.copy_from_slice(&payload[off..off + 4]);
+        let reason_len = u32::from_le_bytes(reason_len_bytes) as usize;
+        off += 4;
+        if off + reason_len > payload.len() {
+            return Err(Mt5Error::Other(format!(
+                "kill switch status reason exceeds payload: need {reason_len} bytes, {} remaining",
+                payload.len() - off
+            )));
+        }
+        let reason = String::from_utf8_lossy(&payload[off..off + reason_len])
+            .trim()
+            .to_string();
+
+        Ok(KillSwitchStatus {
+            state,
+            orders_blocked,
+            reason,
+        })
+    }
+
+    /// Set the runtime kill switch state on the EA.
+    ///
+    /// Sends `CMD_KILL_SWITCH` with the given action and optional reason.
+    ///
+    /// Action codes: `0` = Query, `1` = Disable, `2` = Enable, `3` = Trip.
+    ///
+    /// Wire request: `[u8 action][optional str reason]`
+    /// Wire response: status `1` on success, or status `-1` on rejection.
+    pub(crate) fn kill_switch_set(&self, state: KillSwitchState, reason: &str) -> Result<()> {
+        let action = match state {
+            KillSwitchState::Disabled => 1u8,
+            KillSwitchState::Enabled => 2u8,
+            KillSwitchState::Tripped => 3u8,
+        };
+
+        let mut writer = PayloadWriter::new();
+        writer.push_u8(action);
+        if !reason.is_empty() {
+            writer.push_str(reason);
+        }
+
+        let timeout = self.conn.config().query_timeout;
+        let (status, _payload) =
+            match self.request(ProtocolCmd::KillSwitch, writer.into_bytes(), timeout) {
+                RequestOutcome::Responded { status, payload } => (status, payload),
+                _ => {
+                    return Err(Mt5Error::Other(
+                        "kill switch set failed: no response".to_string(),
+                    ))
+                }
+            };
+        if status != 1 {
+            return Err(Mt5Error::KillSwitchRejected(format!(
+                "kill switch set rejected with status {status}"
+            )));
+        }
+        Ok(())
     }
 
     fn map_trade_outcome(outcome: RequestOutcome, op: TradeOp<'_>) -> Result<TradeResult> {
@@ -2909,6 +3030,154 @@ mod tests {
         assert_eq!(type_time, OrderTypeTime::SpecifiedDay.wire_code());
         assert_eq!(position, 555);
         assert_eq!(position_by, 666);
+
+        client.shutdown().unwrap();
+        server_thread.join().unwrap();
+    }
+
+    #[test]
+    fn kill_switch_status_fake_ea_parity() {
+        // Fresh FakeEaServer starts with kill switch Disabled and zero blocked orders.
+        let client = crate::testing::FakeEaServer::connect(Default::default()).unwrap();
+
+        let status = client.kill_switch_status().unwrap();
+        assert_eq!(status.state, KillSwitchState::Disabled);
+        assert_eq!(status.orders_blocked, 0);
+        assert_eq!(status.reason, "");
+
+        client.shutdown().unwrap();
+    }
+
+    #[test]
+    fn kill_switch_set_enable_then_status() {
+        let client = crate::testing::FakeEaServer::connect(Default::default()).unwrap();
+
+        // Enable the kill switch.
+        client
+            .kill_switch_set(KillSwitchState::Enabled, "risk limit breached")
+            .unwrap();
+
+        // Status should reflect Enabled state.
+        let status = client.kill_switch_status().unwrap();
+        assert_eq!(status.state, KillSwitchState::Enabled);
+        assert_eq!(status.reason, "risk limit breached");
+
+        // Disable again.
+        client
+            .kill_switch_set(KillSwitchState::Disabled, "cleared")
+            .unwrap();
+        let status = client.kill_switch_status().unwrap();
+        assert_eq!(status.state, KillSwitchState::Disabled);
+        assert_eq!(status.reason, "cleared");
+
+        client.shutdown().unwrap();
+    }
+
+    #[test]
+    fn kill_switch_blocks_order_send() {
+        let client = crate::testing::FakeEaServer::connect(Default::default()).unwrap();
+
+        // Enable kill switch before sending an order.
+        client
+            .kill_switch_set(KillSwitchState::Enabled, "testing block")
+            .unwrap();
+
+        // Order send should be rejected by the fake EA's kill switch.
+        let err = client
+            .order_send(&OrderRequest::buy("EURUSD", 0.1).stop_loss(1.0800))
+            .unwrap_err();
+        assert!(
+            matches!(err, Mt5Error::OrderSendFailed { .. }),
+            "expected OrderSendFailed when kill switch blocks, got {err:?}"
+        );
+
+        // Status should show one blocked order.
+        let status = client.kill_switch_status().unwrap();
+        assert_eq!(status.state, KillSwitchState::Enabled);
+        assert_eq!(status.orders_blocked, 1);
+        assert_eq!(status.reason, "testing block");
+
+        client.shutdown().unwrap();
+    }
+
+    #[test]
+    fn kill_switch_trip_then_status() {
+        let client = crate::testing::FakeEaServer::connect(Default::default()).unwrap();
+
+        client
+            .kill_switch_set(KillSwitchState::Tripped, "auto-trip on risk breach")
+            .unwrap();
+
+        let status = client.kill_switch_status().unwrap();
+        assert_eq!(status.state, KillSwitchState::Tripped);
+        assert_eq!(status.reason, "auto-trip on risk breach");
+        assert!(status.state.is_blocking());
+
+        client.shutdown().unwrap();
+    }
+
+    #[test]
+    fn kill_switch_rejects_invalid_status() {
+        // Build a raw connection that returns status -1 for KillSwitch, to verify error mapping.
+        use crate::client::Mt5Client;
+        use crate::protocol::{read_frame, write_frame};
+        let (client_stream, mut server_stream) = tokio::io::duplex(64 * 1024);
+        let server_thread = std::thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            rt.block_on(async move {
+                while let Ok(frame) = read_frame(&mut server_stream).await {
+                    let cmd_id = frame.header.id;
+                    let req_id = frame.header.request_id;
+                    if cmd_id == ProtocolCmd::Init as u16 {
+                        // Advertise capabilities including CAP_KILL_SWITCH.
+                        let mut caps = Vec::new();
+                        caps.extend_from_slice(&crate::ffi::CAP_KILL_SWITCH.to_le_bytes());
+                        let _ = write_frame(
+                            &mut server_stream,
+                            PacketKind::Response,
+                            cmd_id,
+                            1,
+                            req_id,
+                            &caps,
+                        )
+                        .await;
+                    } else if cmd_id == ProtocolCmd::Shutdown as u16 {
+                        break;
+                    } else if cmd_id == ProtocolCmd::KillSwitch as u16 {
+                        let _ = write_frame(
+                            &mut server_stream,
+                            PacketKind::Response,
+                            cmd_id,
+                            -1,
+                            req_id,
+                            &[],
+                        )
+                        .await;
+                    }
+                }
+            });
+        });
+
+        let client = Mt5Client::from_stream(
+            client_stream,
+            ConnectionConfig::default(),
+            12345,
+            "secret",
+            "Demo-Server",
+            true,
+        )
+        .unwrap();
+
+        let err = client
+            .kill_switch_set(KillSwitchState::Enabled, "test")
+            .unwrap_err();
+        assert!(
+            matches!(err, Mt5Error::KillSwitchRejected { .. }),
+            "expected KillSwitchRejected, got {err:?}"
+        );
 
         client.shutdown().unwrap();
         server_thread.join().unwrap();

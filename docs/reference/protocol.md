@@ -115,10 +115,28 @@ Error codes (`status < 0`):
 | `35` | `CMD_VERSION` | Req → Resp | Terminal and EA version: `build` (`int32`, `TERMINAL_BUILD`), `mql_build` (`int32`, `MQL_BUILD_NUMBER`), `release_date` (length-prefixed string, `__DATE__`). |
 | `36` | `CMD_ORDER_CHECK` | Req → Resp | Dry-run pre-trade check: request `[u8 side][str symbol][f64 volume][f64 price]` (side `0`=Buy, `1`=Sell); success response is an 84-byte `Mt5OrderCheckResult` (`retcode`, `balance`, `equity`, `profit`, `margin`, `margin_free`, `margin_level`, `comment`) with status `1`, or status `-1` on rejection. |
 | `37` | `CMD_ORDER_CALC_MARGIN` | Req → Resp | Margin required for a hypothetical market order: request `[u8 side][str symbol][f64 volume][f64 price]` (side `0`=Buy, `1`=Sell); success response `[f64 margin]` with status `1`, or status `-1` on rejection. |
+| `41` | `CMD_KILL_SWITCH` | Req → Resp | Runtime kill switch control and status query. Request: `[u8 action][optional str reason]` where action `0`=Query, `1`=Disable, `2`=Enable, `3`=Trip. Success response: `[u8 state][u64 orders_blocked][str reason]` with status `1`, where state `0`=Disabled, `1`=Enabled, `2`=Tripped. Status `-1` on rejection. |
 
 ---
 
-## 4. Push Event Types (`kind = PKT_EVENT`)
+## 4. Capability Bitmask
+
+The EA advertises supported optional features as a `uint32` bitmask in the trailing payload of the `CMD_INIT` success response. The Rust client reads this during the handshake and verifies required capabilities are present.
+
+| Bit | Value | Constant | Feature |
+| :-: | :---: | :--- | :--- |
+| 0 | `1` | `CAP_ORDER_CHECK` | `CMD_ORDER_CHECK` (36) |
+| 1 | `2` | `CAP_ORDER_CALC` | `CMD_ORDER_CALC_MARGIN` (37), `CMD_ORDER_CALC_PROFIT` (38) |
+| 2 | `4` | `CAP_BATCH` | `CMD_ORDER_SEND_BATCH` (39) |
+| 3 | `8` | `CAP_BOOK_GET` | `CMD_BOOK_GET` (40) |
+| 4 | `16` | `CAP_KILL_SWITCH` | `CMD_KILL_SWITCH` (41) runtime kill switch |
+| 5 | `32` | `CAP_CLOSE_BY` | `CMD_ORDER_CLOSE_BY` (42) / `position_by` |
+| 6 | `64` | `CAP_TRADE_FIELDS_V2` | Extended `CMD_ORDER_SEND` trailing fields |
+| 7 | `128` | `CAP_EXTENDED_IDEMPOTENCY` | Canonical full-request fingerprint on idempotent resends |
+
+---
+
+## 5. Push Event Types (`kind = PKT_EVENT`)
 
 | Event Type ID | Constant | Packed Struct | Size | Description |
 | :---: | :--- | :--- | :---: | :--- |
@@ -129,7 +147,7 @@ Error codes (`status < 0`):
 
 ---
 
-## 5. Authoritative Packed Struct Layouts (`#pragma pack(push, 1)`)
+## 6. Authoritative Packed Struct Layouts (`#pragma pack(push, 1)`)
 
 All structs are packed with 1-byte alignment. Struct sizes are compile-time asserted in Rust and matched by the MQL5 wire helpers.
 
@@ -514,7 +532,7 @@ typedef struct {
 
 ---
 
-## 6. Client Order ID & Wire Tokens
+## 7. Client Order ID & Wire Tokens
 
 To achieve idempotent order submissions without exceeding MT5's 31-byte order-comment limit:
 
@@ -525,7 +543,7 @@ To achieve idempotent order submissions without exceeding MT5's 31-byte order-co
 
 ---
 
-## 7. Buffer Limits & Constraints
+## 8. Buffer Limits & Constraints
 
 | Parameter | Value | Location | Description |
 | :--- | :---: | :--- | :--- |

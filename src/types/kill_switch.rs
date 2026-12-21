@@ -17,8 +17,12 @@ impl KillSwitchState {
         KillSwitchState::Tripped,
     ];
 
+    /// Returns `true` when the kill switch actively blocks outgoing orders.
+    ///
+    /// Both `Enabled` (manually activated) and `Tripped` (auto-tripped) block
+    /// order flow; `Disabled` does not.
     pub fn is_blocking(self) -> bool {
-        self == KillSwitchState::Tripped
+        matches!(self, KillSwitchState::Enabled | KillSwitchState::Tripped)
     }
 }
 
@@ -39,5 +43,41 @@ impl Default for KillSwitchStatus {
             orders_blocked: 0,
             reason: String::new(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::disallowed_methods)]
+    use super::*;
+
+    #[test]
+    fn kill_switch_state_is_blocking_enabled_and_tripped() {
+        assert!(!KillSwitchState::Disabled.is_blocking());
+        assert!(KillSwitchState::Enabled.is_blocking());
+        assert!(KillSwitchState::Tripped.is_blocking());
+    }
+
+    #[test]
+    fn kill_switch_state_variants_match_wire_codes() {
+        assert_eq!(KillSwitchState::Disabled as u8, 0);
+        assert_eq!(KillSwitchState::Enabled as u8, 1);
+        assert_eq!(KillSwitchState::Tripped as u8, 2);
+        assert_eq!(
+            KillSwitchState::VARIANTS,
+            [
+                KillSwitchState::Disabled,
+                KillSwitchState::Enabled,
+                KillSwitchState::Tripped
+            ]
+        );
+    }
+
+    #[test]
+    fn kill_switch_status_default() {
+        let status = KillSwitchStatus::default();
+        assert_eq!(status.state, KillSwitchState::Disabled);
+        assert_eq!(status.orders_blocked, 0);
+        assert_eq!(status.reason, "");
     }
 }

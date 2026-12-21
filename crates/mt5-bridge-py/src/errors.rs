@@ -293,6 +293,9 @@ pub(crate) fn to_py_err(err: RustMt5Error) -> PyErr {
             set_attr(py, e, "symbol", symbol);
             set_attr(py, e, "status", status);
         }),
+        RustMt5Error::KillSwitchRejected(reason) => make_err::<Mt5Error>(msg, |py, e| {
+            set_attr(py, e, "reason", reason);
+        }),
         RustMt5Error::SymbolInfoFailed(symbol)
         | RustMt5Error::SymbolTickFailed(symbol)
         | RustMt5Error::SymbolSelectFailed(symbol) => make_err::<Mt5Error>(msg, |py, e| {

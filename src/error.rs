@@ -192,6 +192,9 @@ pub enum Mt5Error {
     #[error("OrderCheck failed for symbol '{symbol}' (status {status})")]
     OrderCheckFailed { symbol: String, status: i32 },
 
+    #[error("Order rejected by kill switch: {0}")]
+    KillSwitchRejected(String),
+
     #[error("Invalid request parameters: {0}")]
     InvalidRequest(String),
 

@@ -117,9 +117,8 @@ void HandleOrderSend(long h, const uchar &payload[], uint len) {
         return;
     }
 
-    // Emergency kill switch check
-    if (InpEnableKillSwitch) {
-        Print("MT5Bridge: order rejected — sym=", sym, " emergency kill switch is active");
+    // Emergency kill switch check (runtime state, initialized from InpEnableKillSwitch).
+    if (KillSwitchCheckBlock(sym)) {
         SendError(h);
         return;
     }

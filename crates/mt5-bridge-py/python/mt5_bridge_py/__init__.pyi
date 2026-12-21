@@ -593,6 +593,26 @@ class PyOrderCheckResult:
     def is_ok(self) -> bool: ...
 
 @final
+class KillSwitchState(IntEnum):
+    Disabled = 0
+    Enabled = 1
+    Tripped = 2
+    def is_blocking(self) -> bool: ...
+
+@final
+class KillSwitchStatus:
+    state: KillSwitchState
+    orders_blocked: int
+    reason: str
+    def __new__(
+        cls,
+        state: KillSwitchState,
+        orders_blocked: int,
+        reason: str,
+    ) -> Self: ...
+    def is_blocking(self) -> bool: ...
+
+@final
 class PyEvent:
     event_type: int
     payload: bytes
@@ -1427,6 +1447,8 @@ class _SyncClientApi:
         volume: float,
         price: float,
     ) -> PyOrderCheckResult: ...
+    def kill_switch_status(self) -> KillSwitchStatus: ...
+    def kill_switch_set(self, state: KillSwitchState, reason: str) -> None: ...
     def positions(
         self,
         magic: int | None = None,
@@ -1683,6 +1705,8 @@ class _AsyncClientApi:
         volume: float,
         price: float,
     ) -> PyOrderCheckResult: ...
+    async def kill_switch_status(self) -> KillSwitchStatus: ...
+    async def kill_switch_set(self, state: KillSwitchState, reason: str) -> None: ...
     async def positions(
         self,
         magic: int | None = None,

@@ -144,6 +144,19 @@ uint  WaitForSingleObject(long hHandle, uint dwMilliseconds);
 #define CMD_KILL_SWITCH          41
 #define CMD_ORDER_CLOSE_BY       42
 
+// Capability bitmask advertised by the EA in the CMD_INIT success response.
+// Each bit indicates support for an optional protocol feature.
+#define CAP_ORDER_CHECK          1  // CMD_ORDER_CHECK (36)
+#define CAP_ORDER_CALC           2  // CMD_ORDER_CALC_MARGIN (37), CMD_ORDER_CALC_PROFIT (38)
+#define CAP_BATCH                4  // CMD_ORDER_SEND_BATCH (39)
+#define CAP_BOOK_GET             8  // CMD_BOOK_GET (40)
+#define CAP_KILL_SWITCH         16  // CMD_KILL_SWITCH (41) runtime kill switch
+#define CAP_CLOSE_BY            32  // CMD_ORDER_CLOSE_BY (42) / position_by
+#define CAP_TRADE_FIELDS_V2     64  // Extended order_send trailing fields
+#define CAP_EXTENDED_IDEMPOTENCY 128 // Canonical full-request fingerprint on idempotent resends
+
+#define SUPPORTED_CAPABILITIES  (CAP_ORDER_CHECK | CAP_ORDER_CALC | CAP_BATCH | CAP_BOOK_GET | CAP_KILL_SWITCH | CAP_CLOSE_BY | CAP_TRADE_FIELDS_V2 | CAP_EXTENDED_IDEMPOTENCY)
+
 enum ENUM_SERVER_TIME_CONVENTION {
     SERVER_TIME_FIXED = 0,
     SERVER_TIME_NEW_YORK_DST = 1,

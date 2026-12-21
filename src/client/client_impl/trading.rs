@@ -171,4 +171,21 @@ impl Mt5Client {
     ) -> Result<OrderCheckResult> {
         self.direct.order_check(side, symbol, volume, price)
     }
+
+    /// Query the runtime kill switch status from the EA.
+    ///
+    /// Returns the current kill switch state, the number of orders blocked
+    /// since the EA started, and the latest reason string.
+    pub fn kill_switch_status(&self) -> Result<KillSwitchStatus> {
+        self.direct.kill_switch_status()
+    }
+
+    /// Set the runtime kill switch state on the EA.
+    ///
+    /// `state` must be `KillSwitchState::Disabled`, `KillSwitchState::Enabled`,
+    /// or `KillSwitchState::Tripped`. An optional `reason` string is recorded
+    /// by the EA for auditing.
+    pub fn kill_switch_set(&self, state: KillSwitchState, reason: &str) -> Result<()> {
+        self.direct.kill_switch_set(state, reason)
+    }
 }

@@ -51,6 +51,9 @@ struct ServerState {
     history_orders: Vec<Mt5Order>,
     ea_cache: HashMap<String, Mt5TradeResult>,
     disconnected_once: bool,
+    kill_switch_state: u8, // 0=Disabled, 1=Enabled, 2=Tripped
+    kill_switch_orders_blocked: u64,
+    kill_switch_reason: String,
 }
 
 impl ServerState {
@@ -63,6 +66,9 @@ impl ServerState {
             history_orders: Vec::new(),
             ea_cache: HashMap::new(),
             disconnected_once: false,
+            kill_switch_state: 0,
+            kill_switch_orders_blocked: 0,
+            kill_switch_reason: String::new(),
         }
     }
 }
@@ -737,85 +743,102 @@ impl FakeEaServer {
                             let position = reader.read_u64().unwrap_or(0);
                             let position_by = reader.read_u64().unwrap_or(0);
 
-                            if config.disconnect_on_order_send && !state.disconnected_once {
-                                state.disconnected_once = true;
-                                if config.execute_before_disconnect {
-                                    record_order(
-                                        &mut state,
-                                        &sym,
-                                        otype,
-                                        vol,
-                                        price,
-                                        sl,
-                                        tp,
-                                        &comment,
-                                        magic,
-                                        exp,
-                                        filling,
-                                        stop_limit,
-                                        type_time,
-                                        position,
-                                        position_by,
-                                    );
-                                }
-                                break;
-                            }
-
-                            if let Some(retcode) = config.reject_retcode {
-                                let res = Mt5TradeResult {
-                                    retcode,
-                                    ..Default::default()
-                                };
+                            // Kill switch check: block order send when kill switch is active.
+                            let kill_switch_active =
+                                state.kill_switch_state == 1 || state.kill_switch_state == 2;
+                            if kill_switch_active {
+                                state.kill_switch_orders_blocked += 1;
                                 let _ = write_frame(
                                     &mut server_stream,
                                     PacketKind::Response,
                                     cmd_id,
-                                    0,
+                                    -1,
                                     req_id,
-                                    as_bytes(&res),
+                                    &[],
                                 )
                                 .await;
                                 false
                             } else {
-                                let wire_key = parse_wire_id(&comment).map(str::to_string);
-                                let res = if let Some(cached) =
-                                    wire_key.as_ref().and_then(|k| state.ea_cache.get(k))
-                                {
-                                    *cached
-                                } else {
-                                    let executed = record_order(
-                                        &mut state,
-                                        &sym,
-                                        otype,
-                                        vol,
-                                        price,
-                                        sl,
-                                        tp,
-                                        &comment,
-                                        magic,
-                                        exp,
-                                        filling,
-                                        stop_limit,
-                                        type_time,
-                                        position,
-                                        position_by,
-                                    );
-                                    if let Some(k) = wire_key {
-                                        state.ea_cache.insert(k, executed);
+                                if config.disconnect_on_order_send && !state.disconnected_once {
+                                    state.disconnected_once = true;
+                                    if config.execute_before_disconnect {
+                                        record_order(
+                                            &mut state,
+                                            &sym,
+                                            otype,
+                                            vol,
+                                            price,
+                                            sl,
+                                            tp,
+                                            &comment,
+                                            magic,
+                                            exp,
+                                            filling,
+                                            stop_limit,
+                                            type_time,
+                                            position,
+                                            position_by,
+                                        );
                                     }
-                                    executed
-                                };
-                                let _ = write_frame(
-                                    &mut server_stream,
-                                    PacketKind::Response,
-                                    cmd_id,
-                                    1,
-                                    req_id,
-                                    as_bytes(&res),
-                                )
-                                .await;
-                                false
-                            }
+                                    break;
+                                }
+
+                                if let Some(retcode) = config.reject_retcode {
+                                    let res = Mt5TradeResult {
+                                        retcode,
+                                        ..Default::default()
+                                    };
+                                    let _ = write_frame(
+                                        &mut server_stream,
+                                        PacketKind::Response,
+                                        cmd_id,
+                                        0,
+                                        req_id,
+                                        as_bytes(&res),
+                                    )
+                                    .await;
+                                    false
+                                } else {
+                                    let wire_key = parse_wire_id(&comment).map(str::to_string);
+                                    let res = if let Some(cached) =
+                                        wire_key.as_ref().and_then(|k| state.ea_cache.get(k))
+                                    {
+                                        *cached
+                                    } else {
+                                        let executed = record_order(
+                                            &mut state,
+                                            &sym,
+                                            otype,
+                                            vol,
+                                            price,
+                                            sl,
+                                            tp,
+                                            &comment,
+                                            magic,
+                                            exp,
+                                            filling,
+                                            stop_limit,
+                                            type_time,
+                                            position,
+                                            position_by,
+                                        );
+                                        if let Some(k) = wire_key {
+                                            state.ea_cache.insert(k, executed);
+                                        }
+                                        executed
+                                    };
+                                    let _ = write_frame(
+                                        &mut server_stream,
+                                        PacketKind::Response,
+                                        cmd_id,
+                                        1,
+                                        req_id,
+                                        as_bytes(&res),
+                                    )
+                                    .await;
+                                    false
+                                }
+                            } // close kill_switch_active else block
                         }
                         x if x == ProtocolCmd::OrderClose as u16 => {
                             let ticket = reader.read_u64().unwrap_or(0);
@@ -1060,6 +1083,66 @@ impl FakeEaServer {
                                 let mut cbuf = [0u8; 32];
                                 cbuf[..comment.len()].copy_from_slice(comment);
                                 p.extend_from_slice(&cbuf); // comment (32 bytes)
+                                let _ = write_frame(
+                                    &mut server_stream,
+                                    PacketKind::Response,
+                                    cmd_id,
+                                    1,
+                                    req_id,
+                                    &p,
+                                )
+                                .await;
+                                false
+                            }
+                        }
+                        x if x == ProtocolCmd::KillSwitch as u16 => {
+                            let action = reader.read_u8().unwrap_or(0);
+                            let reason = read_wire_str(&mut reader).unwrap_or_default();
+
+                            // Reject invalid actions.
+                            if action > 3 {
+                                let _ = write_frame(
+                                    &mut server_stream,
+                                    PacketKind::Response,
+                                    cmd_id,
+                                    -1,
+                                    req_id,
+                                    &[],
+                                )
+                                .await;
+                                false
+                            } else {
+                                let new_state = match action {
+                                    0 => state.kill_switch_state, // Query: no change
+                                    1 => 0,                       // Disable
+                                    2 => 1,                       // Enable
+                                    3 => 2,                       // Trip
+                                    _ => state.kill_switch_state, // unreachable: action > 3 rejected above
+                                };
+
+                                state.kill_switch_state = new_state;
+                                if action == 0 {
+                                    // Query: keep existing reason unchanged.
+                                } else if !reason.is_empty() {
+                                    state.kill_switch_reason = reason;
+                                } else {
+                                    state.kill_switch_reason = match action {
+                                        1 => "Manually disabled".to_string(),
+                                        2 => "Manually enabled".to_string(),
+                                        3 => "Manually tripped".to_string(),
+                                        _ => String::new(),
+                                    };
+                                }
+
+                                let mut p = Vec::new();
+                                p.push(state.kill_switch_state);
+                                p.extend_from_slice(
+                                    &state.kill_switch_orders_blocked.to_le_bytes(),
+                                );
+                                p.extend_from_slice(
+                                    &(state.kill_switch_reason.len() as u32).to_le_bytes(),
+                                );
+                                p.extend_from_slice(state.kill_switch_reason.as_bytes());
                                 let _ = write_frame(
                                     &mut server_stream,
                                     PacketKind::Response,

@@ -24,6 +24,7 @@
 #include "../Include/Mt5Bridge/Takeover.mqh"
 #include "../Include/Mt5Bridge/Orders_Cache.mqh"
 #include "../Include/Mt5Bridge/Orders_Send.mqh"
+#include "../Include/Mt5Bridge/KillSwitch.mqh"
 #include "../Include/Mt5Bridge/Orders_Check.mqh"
 #include "../Include/Mt5Bridge/Orders_Close.mqh"
 #include "../Include/Mt5Bridge/Orders_Modify.mqh"
@@ -85,6 +86,9 @@ int OnInit() {
         Print("MT5Bridge: INIT_FAILED — live trading account detected but InpLiveAckAcknowledged is false. Set InpLiveAckAcknowledged=true to permit live trading.");
         return INIT_FAILED;
     }
+
+    // Initialize the runtime kill switch from InpEnableKillSwitch.
+    KillSwitchInit();
 
     long observed_offset = 0;
     if (TryObservedServerUtcOffset(observed_offset)) {

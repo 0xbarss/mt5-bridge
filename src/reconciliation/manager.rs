@@ -9,9 +9,9 @@ use crate::reconciliation::state::{
     DEAL_WINDOW_SLACK_SECS,
 };
 use crate::types::{
-    comment_matches_client_order_id, parse_wire_id, wire_id, Deal, Level, OrderRequest, OrderState,
-    OrderType, Position, RejectionEvidence, TrackedOrder, TradeEvent, TradeResult, WorkingOrder,
-    MAX_CLIENT_ORDER_ID_BYTES,
+    comment_matches_client_order_id, parse_wire_id, wire_id, CloseOutcome, Deal, Level,
+    OrderRequest, OrderState, OrderType, Position, RejectionEvidence, TrackedOrder, TradeEvent,
+    TradeResult, WorkingOrder, MAX_CLIENT_ORDER_ID_BYTES,
 };
 use chrono::Utc;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -1306,7 +1306,8 @@ impl OrderManager {
     ///
     /// Tracks partial close progress via [`OrderState::PartiallyClosed`] and
     /// `closed_volume`, transitioning to [`OrderState::Closed`] only when the
-    /// remaining open volume reaches zero.
+    /// remaining open volume reaches zero. The executed volume is classified
+    /// through [`CloseOutcome`] so callers can distinguish full vs partial closes.
     pub fn close_position_volume<B: TradingBackend + ?Sized>(
         &mut self,
         client: &B,
@@ -1339,6 +1340,8 @@ impl OrderManager {
                             && o.state == OrderState::Accepted
                             && res.deal == 0;
                         if is_pending_cancel {
+                            // Pending-order cancellation: Cancelled is the correct terminal state
+                            // for a cancelled pending order, never for a position close.
                             o.state = OrderState::Cancelled;
                             o.updated_at = now;
                             events_to_emit.push(OrderEvent::Closed {
@@ -1346,27 +1349,42 @@ impl OrderManager {
                                 reason: DealReason::Expert,
                             });
                         } else {
+                            // Position close: classify the executed volume via CloseOutcome so
+                            // the tracked state reflects full vs partial close explicitly.
+                            let remaining_before = o.position_remaining_volume();
                             let closed_delta = if res.volume > 0.0 {
-                                res.volume
+                                res.volume.min(remaining_before)
                             } else if res.retcode != 10010 {
-                                o.position_remaining_volume()
+                                // Broker confirmed a full close but did not report volume:
+                                // assume the entire remaining volume was closed.
+                                remaining_before
                             } else {
+                                // DONE_PARTIAL with no reported volume: nothing confirmed yet.
                                 0.0
                             };
                             o.closed_volume = (o.closed_volume + closed_delta).min(o.filled_volume);
                             let remaining = o.position_remaining_volume();
-                            if remaining > 1e-6 || res.retcode == 10010 {
-                                o.state = OrderState::PartiallyClosed;
-                                events_to_emit.push(OrderEvent::PartiallyClosed {
-                                    client_order_id: o.client_order_id.clone(),
-                                    closed_volume: closed_delta,
-                                    remaining_volume: remaining,
-                                });
-                            } else {
+
+                            let close_outcome = CloseOutcome {
+                                ticket,
+                                requested_volume: remaining_before,
+                                closed_volume: closed_delta,
+                                remaining_volume: remaining,
+                            };
+
+                            if close_outcome.is_complete() {
                                 o.state = OrderState::Closed;
                                 events_to_emit.push(OrderEvent::Closed {
                                     client_order_id: o.client_order_id.clone(),
                                     reason: DealReason::Expert,
+                                });
+                            } else {
+                                // Partially closed: some volume remains open.
+                                o.state = OrderState::PartiallyClosed;
+                                events_to_emit.push(OrderEvent::PartiallyClosed {
+                                    client_order_id: o.client_order_id.clone(),
+                                    closed_volume: close_outcome.closed_volume,
+                                    remaining_volume: close_outcome.remaining_volume,
                                 });
                             }
                             o.updated_at = now;

@@ -222,47 +222,6 @@ impl OrderType {
     }
 }
 
-impl OrderState {
-    pub(crate) fn to_byte(self) -> u8 {
-        match self {
-            OrderState::Created => 0,
-            OrderState::Submitting => 1,
-            OrderState::Accepted => 2,
-            OrderState::PartiallyFilled => 3,
-            OrderState::Filled => 4,
-            OrderState::Cancelled => 5,
-            OrderState::Rejected => 6,
-            OrderState::Unknown => 7,
-            OrderState::Reconciled => 8,
-            OrderState::Mismatched => 9,
-            OrderState::PartiallyClosed => 10,
-            OrderState::Closed => 11,
-        }
-    }
-    pub(crate) fn from_byte(b: u8) -> std::io::Result<Self> {
-        Ok(match b {
-            0 => OrderState::Created,
-            1 => OrderState::Submitting,
-            2 => OrderState::Accepted,
-            3 => OrderState::PartiallyFilled,
-            4 => OrderState::Filled,
-            5 => OrderState::Cancelled,
-            6 => OrderState::Rejected,
-            7 => OrderState::Unknown,
-            8 => OrderState::Reconciled,
-            9 => OrderState::Mismatched,
-            10 => OrderState::PartiallyClosed,
-            11 => OrderState::Closed,
-            other => {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::InvalidData,
-                    format!("invalid OrderState discriminant {other}"),
-                ))
-            }
-        })
-    }
-}
-
 impl MismatchKind {
     pub(crate) fn to_byte(self) -> u8 {
         match self {
@@ -592,19 +551,25 @@ impl TrackedOrder {
 impl crate::types::OperationKind {
     pub(crate) fn to_byte(self) -> u8 {
         match self {
-            crate::types::OperationKind::Close => 0,
-            crate::types::OperationKind::Modify => 1,
-            crate::types::OperationKind::Cancel => 2,
-            crate::types::OperationKind::CloseBy => 3,
+            crate::types::OperationKind::Send => 0,
+            crate::types::OperationKind::Close => 1,
+            crate::types::OperationKind::PartialClose => 2,
+            crate::types::OperationKind::ModifySl => 3,
+            crate::types::OperationKind::ModifyTp => 4,
+            crate::types::OperationKind::CancelPending => 5,
+            crate::types::OperationKind::CloseBy => 6,
         }
     }
 
     pub(crate) fn from_byte(b: u8) -> std::io::Result<Self> {
         Ok(match b {
-            0 => crate::types::OperationKind::Close,
-            1 => crate::types::OperationKind::Modify,
-            2 => crate::types::OperationKind::Cancel,
-            3 => crate::types::OperationKind::CloseBy,
+            0 => crate::types::OperationKind::Send,
+            1 => crate::types::OperationKind::Close,
+            2 => crate::types::OperationKind::PartialClose,
+            3 => crate::types::OperationKind::ModifySl,
+            4 => crate::types::OperationKind::ModifyTp,
+            5 => crate::types::OperationKind::CancelPending,
+            6 => crate::types::OperationKind::CloseBy,
             other => {
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::InvalidData,
@@ -647,6 +612,10 @@ impl crate::types::OperationRecord {
         write_u64(w, self.ticket)?;
         write_u8(w, self.kind.to_byte())?;
         write_u8(w, self.status.to_byte())?;
+        write_string(w, &self.request_fingerprint)?;
+        write_u8(w, self.before_state.to_byte())?;
+        write_u8(w, self.intended_after_state.to_byte())?;
+        write_u8(w, self.reconciled as u8)?;
         write_string(w, &self.detail)?;
         write_i64(w, self.created_at)?;
         write_i64(w, self.updated_at)?;
@@ -659,6 +628,10 @@ impl crate::types::OperationRecord {
             ticket: read_u64(r)?,
             kind: crate::types::OperationKind::from_byte(read_u8(r)?)?,
             status: crate::types::OperationStatus::from_byte(read_u8(r)?)?,
+            request_fingerprint: read_string(r)?,
+            before_state: crate::types::order_enums::OrderState::from_byte(read_u8(r)?)?,
+            intended_after_state: crate::types::order_enums::OrderState::from_byte(read_u8(r)?)?,
+            reconciled: read_u8(r)? != 0,
             detail: read_string(r)?,
             created_at: read_i64(r)?,
             updated_at: read_i64(r)?,

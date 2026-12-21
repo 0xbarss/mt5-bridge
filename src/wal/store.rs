@@ -1032,10 +1032,19 @@ mod operation_journal_tests {
         let path = temp_dir().join(format!("mt5_wal_ops_test_{}.wal", std::process::id()));
         let store = WalOrderStore::open(&path).unwrap();
 
-        let mut op = OperationRecord::new("op-1", 42, OperationKind::Close, 1_700_000_000);
+        let mut op = OperationRecord::new(
+            "op-1",
+            42,
+            OperationKind::Close,
+            crate::types::order_enums::OrderState::Created,
+            crate::types::order_enums::OrderState::Closed,
+            1_700_000_000,
+        );
         store.record_operation(&op).unwrap();
         op.status = OperationStatus::Succeeded;
         op.detail = "closed".to_string();
+        op.request_fingerprint = "fp-abc123".to_string();
+        op.reconciled = true;
         op.updated_at = 1_700_000_005;
         store.update_operation(&op).unwrap();
         store.save(&[]).unwrap();
@@ -1047,6 +1056,16 @@ mod operation_journal_tests {
         assert_eq!(ops[0].ticket, 42);
         assert_eq!(ops[0].kind, OperationKind::Close);
         assert_eq!(ops[0].status, OperationStatus::Succeeded);
+        assert_eq!(ops[0].request_fingerprint, "fp-abc123");
+        assert_eq!(
+            ops[0].before_state,
+            crate::types::order_enums::OrderState::Created
+        );
+        assert_eq!(
+            ops[0].intended_after_state,
+            crate::types::order_enums::OrderState::Closed
+        );
+        assert!(ops[0].reconciled);
         assert_eq!(ops[0].detail, "closed");
         assert_eq!(ops[0].updated_at, 1_700_000_005);
 

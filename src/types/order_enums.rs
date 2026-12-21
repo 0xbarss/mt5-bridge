@@ -231,9 +231,10 @@ impl OrderTypeTime {
 }
 
 /// Complete lifecycle state of an order in the execution state machine.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub enum OrderState {
     /// Initial state before network transmission.
+    #[default]
     Created,
     /// Actively transmitting or awaiting confirmation.
     Submitting,
@@ -260,6 +261,50 @@ pub enum OrderState {
     PartiallyClosed,
     /// A filled position associated with this order was fully closed.
     Closed,
+}
+
+impl OrderState {
+    /// Wire discriminant for durable serialization.
+    pub fn to_byte(self) -> u8 {
+        match self {
+            OrderState::Created => 0,
+            OrderState::Submitting => 1,
+            OrderState::Accepted => 2,
+            OrderState::PartiallyFilled => 3,
+            OrderState::Filled => 4,
+            OrderState::Cancelled => 5,
+            OrderState::Rejected => 6,
+            OrderState::Unknown => 7,
+            OrderState::Reconciled => 8,
+            OrderState::Mismatched => 9,
+            OrderState::PartiallyClosed => 10,
+            OrderState::Closed => 11,
+        }
+    }
+
+    /// Parse a wire discriminant back into an [`OrderState`].
+    pub fn from_byte(b: u8) -> std::io::Result<Self> {
+        Ok(match b {
+            0 => OrderState::Created,
+            1 => OrderState::Submitting,
+            2 => OrderState::Accepted,
+            3 => OrderState::PartiallyFilled,
+            4 => OrderState::Filled,
+            5 => OrderState::Cancelled,
+            6 => OrderState::Rejected,
+            7 => OrderState::Unknown,
+            8 => OrderState::Reconciled,
+            9 => OrderState::Mismatched,
+            10 => OrderState::PartiallyClosed,
+            11 => OrderState::Closed,
+            other => {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    format!("invalid OrderState discriminant {other}"),
+                ))
+            }
+        })
+    }
 }
 
 /// Trade execution status classification (high-level convenience classification).

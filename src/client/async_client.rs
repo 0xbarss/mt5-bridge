@@ -16,8 +16,8 @@ use crate::error::Result;
 use crate::gateway::executor::BlockingExecutor;
 use crate::types::{
     AccountInfo, Bar, CopyTicksFlags, Deal, HistoryOrder, KillSwitchState, KillSwitchStatus,
-    OrderBookSnapshot, OrderCheckResult, Rate, TerminalInfo, Tick, Timeframe, TradeSide,
-    VersionInfo,
+    OrderBookSnapshot, OrderCheckResult, OrderRequest, Rate, TerminalInfo, Tick, Timeframe,
+    TradeResult, TradeSide, VersionInfo,
 };
 use std::sync::Arc;
 use std::time::Duration;
@@ -402,6 +402,18 @@ impl AsyncMt5Client {
         self.pool
             .run(Duration::from_secs(10), "book_get", move || {
                 inner.book_get(&symbol)
+            })
+            .await
+    }
+
+    /// Submit multiple trading orders in a single pipe round-trip.
+    ///
+    /// Wraps [`Mt5Client::order_send_batch`] in a blocking task.
+    pub async fn order_send_batch(&self, requests: Vec<OrderRequest>) -> Result<Vec<TradeResult>> {
+        let inner = Arc::clone(&self.inner);
+        self.pool
+            .run(Duration::from_secs(30), "order_send_batch", move || {
+                inner.order_send_batch(&requests)
             })
             .await
     }

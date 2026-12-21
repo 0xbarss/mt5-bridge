@@ -14,6 +14,15 @@ impl Mt5Client {
         self.direct.order_send(req)
     }
 
+    /// Submit multiple trading orders in a single pipe round-trip.
+    ///
+    /// Returns one [`TradeResult`] per request in positional order. When the
+    /// connected EA does not advertise `CAP_BATCH`, falls back to sequential
+    /// [`order_send`](Self::order_send) calls.
+    pub fn order_send_batch(&self, requests: &[OrderRequest]) -> Result<Vec<TradeResult>> {
+        self.direct.order_send_batch(requests)
+    }
+
     /// Close an existing position by its ticket number.
     pub fn order_close(&self, ticket: u64) -> Result<TradeResult> {
         self.order_close_with_magic(ticket, 0)

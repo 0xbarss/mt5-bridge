@@ -344,6 +344,13 @@ bool SafeUnpackU8(const uchar &b[], int &off, uint total_len, uchar &val) {
     return true;
 }
 
+bool SafeUnpackU16(const uchar &b[], int &off, uint total_len, ushort &val) {
+    if ((uint)off + 2 > total_len || (uint)off + 2 > (uint)ArraySize(b)) return false;
+    val = (ushort)((uint)b[off] | ((uint)b[off + 1] << 8));
+    off += 2;
+    return true;
+}
+
 // Unpack length-prefixed UTF-8 string with strict bounds verification.
 bool SafeUnpackStr(const uchar &b[], int &off, uint total_len, string &s) {
     uint str_len = 0;
@@ -363,6 +370,12 @@ bool SafeUnpackStr(const uchar &b[], int &off, uint total_len, string &s) {
 void PackU8(uchar &b[], uchar v) {
     int n = ArraySize(b); ArrayResize(b, n + 1);
     b[n] = v;
+}
+
+void PackU16(uchar &b[], ushort v) {
+    int n = ArraySize(b); ArrayResize(b, n + 2);
+    b[n]     = (uchar)(v & 0xFF);
+    b[n + 1] = (uchar)((v >> 8) & 0xFF);
 }
 
 void PackI32(uchar &b[], int v) {

@@ -72,6 +72,7 @@ For step-by-step installation and connection, see:
 | Method | Signature | Description |
 | :--- | :--- | :--- |
 | `order_send` | `pub fn order_send(&self, req: &OrderRequest) -> Result<TradeResult>` | Submits a market order (Buy/Sell) or pending order (Limit/Stop). |
+| `order_send_batch` | `pub fn order_send_batch(&self, requests: &[OrderRequest]) -> Result<Vec<TradeResult>>` | Submits up to 64 orders in a single pipe round-trip (falls back to sequential `order_send` if `CAP_BATCH` is absent). |
 | `order_close` | `pub fn order_close(&self, ticket: u64) -> Result<TradeResult>` | Closes an open position or cancels a pending order by ticket ID. |
 | `close_position` | `pub fn close_position(&self, ticket: u64) -> Result<TradeResult>` | Semantic alias for closing an open market position by ticket ID. |
 | `order_close_with_magic` | `pub fn order_close_with_magic(&self, ticket: u64, magic: u64) -> Result<TradeResult>` | Closes position with strategy magic-number ownership verification. |

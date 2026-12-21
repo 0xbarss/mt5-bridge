@@ -1406,6 +1406,7 @@ class _SyncClientApi:
         position_by: int | None = None,
         trade_action: TradeActionArg | None = None,
     ) -> PyTradeResult: ...
+    def order_send_batch(self, requests: list[dict[str, Any]]) -> list[PyTradeResult]: ...
     def order_close(
         self,
         ticket: int,
@@ -1665,6 +1666,7 @@ class _AsyncClientApi:
         position_by: int | None = None,
         trade_action: TradeActionArg | None = None,
     ) -> PyTradeResult: ...
+    async def order_send_batch(self, requests: list[dict[str, Any]]) -> list[PyTradeResult]: ...
     async def order_close(
         self,
         ticket: int,

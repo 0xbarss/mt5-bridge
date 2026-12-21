@@ -113,6 +113,14 @@ impl PayloadWriter {
         self.buf.push(v);
     }
 
+    pub fn push_u16(&mut self, v: u16) {
+        self.buf.extend_from_slice(&v.to_le_bytes());
+    }
+
+    pub fn push_bytes(&mut self, bytes: &[u8]) {
+        self.buf.extend_from_slice(bytes);
+    }
+
     pub fn push_i32(&mut self, v: i32) {
         self.buf.extend_from_slice(&v.to_le_bytes());
     }
@@ -179,6 +187,11 @@ impl<'a> PayloadReader<'a> {
 
     pub fn read_u8(&mut self) -> Result<u8> {
         Ok(self.take(1)?[0])
+    }
+
+    pub fn read_u16(&mut self) -> Result<u16> {
+        let b = self.take(2)?;
+        Ok(u16::from_le_bytes([b[0], b[1]]))
     }
 
     pub fn read_i32(&mut self) -> Result<i32> {

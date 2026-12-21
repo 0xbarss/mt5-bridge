@@ -1017,6 +1017,7 @@ impl PyReconnectingClient {
             reject_retcode,
             disconnect_on_order_send,
             execute_before_disconnect,
+            ..Default::default()
         };
         let connector = move || mt5_bridge::testing::FakeEaServer::connect(fake_cfg.clone());
         let cfg = session_config_from_args(

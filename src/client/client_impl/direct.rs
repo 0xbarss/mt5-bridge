@@ -1,7 +1,7 @@
 use crate::error::{mt5_retcode_description, Mt5Error, Result};
 use crate::ffi::*;
 use crate::market::calendar::parse_calendar_events;
-use crate::protocol::PayloadWriter;
+use crate::protocol::{PayloadReader, PayloadWriter};
 use crate::transport::{ConnectionConfig, PipeConnection, RequestOutcome, TransportRuntime};
 #[cfg(feature = "async")]
 use crate::transport::{
@@ -14,7 +14,8 @@ use std::mem::size_of;
 use std::os::raw::c_int;
 use std::ptr::read_unaligned;
 #[cfg(feature = "async")]
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::AtomicU64;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -37,6 +38,7 @@ pub(crate) struct DirectAuth<'a> {
 pub(crate) struct DirectClient {
     runtime: TransportRuntime,
     conn: Arc<PipeConnection>,
+    capabilities: AtomicU32,
     #[cfg(feature = "async")]
     event_callback: Arc<Mutex<Option<Mt5EventCallback>>>,
     #[cfg(feature = "async")]
@@ -119,6 +121,7 @@ impl DirectClient {
         let client = Self {
             runtime,
             conn,
+            capabilities: AtomicU32::new(0),
             #[cfg(feature = "async")]
             event_callback,
             #[cfg(feature = "async")]
@@ -193,6 +196,7 @@ impl DirectClient {
         let client = Self {
             runtime,
             conn,
+            capabilities: AtomicU32::new(0),
             #[cfg(feature = "async")]
             event_callback,
             #[cfg(feature = "async")]
@@ -339,6 +343,7 @@ impl DirectClient {
                         self.kill_connection();
                         return Err(Mt5Error::InitFailed(-1));
                     }
+                    self.capabilities.store(capabilities, Ordering::Release);
                 }
                 Ok(())
             }
@@ -571,7 +576,7 @@ impl DirectClient {
         }
     }
 
-    pub(crate) fn order_send(&self, req: &OrderRequest) -> Result<TradeResult> {
+    fn encode_order_send_payload(req: &OrderRequest) -> Vec<u8> {
         let effective_cmt = req.effective_comment();
         let mut writer = PayloadWriter::new();
         writer.push_str(&req.symbol);
@@ -595,9 +600,14 @@ impl DirectClient {
         writer.push_u64(req.position.unwrap_or(0));
         writer.push_u64(req.position_by.unwrap_or(0));
         writer.push_u8(req.trade_action.map_or(0, |m| m.wire_code()));
+        writer.into_bytes()
+    }
+
+    pub(crate) fn order_send(&self, req: &OrderRequest) -> Result<TradeResult> {
+        let payload = Self::encode_order_send_payload(req);
 
         let timeout = self.conn.config().order_timeout;
-        let outcome = self.request(ProtocolCmd::OrderSend, writer.into_bytes(), timeout);
+        let outcome = self.request(ProtocolCmd::OrderSend, payload, timeout);
         let trade_result = Self::map_trade_outcome(
             outcome,
             TradeOp::Send {
@@ -618,6 +628,119 @@ impl DirectClient {
             "Order executed successfully"
         );
         Ok(trade_result)
+    }
+
+    pub(crate) fn order_send_batch(&self, requests: &[OrderRequest]) -> Result<Vec<TradeResult>> {
+        if requests.is_empty() {
+            return Ok(Vec::new());
+        }
+        if requests.len() > MAX_BATCH_ORDERS {
+            return Err(Mt5Error::Other(format!(
+                "Batch size {} exceeds maximum of {}",
+                requests.len(),
+                MAX_BATCH_ORDERS
+            )));
+        }
+        for req in requests {
+            req.validate()?;
+        }
+
+        // Fall back to sequential order_send when the EA does not advertise CAP_BATCH.
+        if (self.capabilities.load(Ordering::Acquire) & CAP_BATCH) == 0 {
+            let mut results = Vec::with_capacity(requests.len());
+            for req in requests {
+                match self.order_send(req) {
+                    Ok(res) => results.push(res),
+                    Err(Mt5Error::OrderSendFailed {
+                        retcode,
+                        description,
+                        ..
+                    }) => results.push(TradeResult {
+                        retcode,
+                        deal: 0,
+                        order: 0,
+                        position: 0,
+                        volume: 0.0,
+                        price: 0.0,
+                        bid: 0.0,
+                        ask: 0.0,
+                        comment: description.to_string(),
+                        request_id: 0,
+                        retcode_external: 0,
+                    }),
+                    Err(e) => return Err(e),
+                }
+            }
+            return Ok(results);
+        }
+
+        let mut writer = PayloadWriter::new();
+        writer.push_u32(requests.len() as u32);
+        for req in requests {
+            let entry = Self::encode_order_send_payload(req);
+            let entry_len = u16::try_from(entry.len()).map_err(|_| {
+                Mt5Error::Other(format!(
+                    "Batch entry payload size {} exceeds u16::MAX",
+                    entry.len()
+                ))
+            })?;
+            writer.push_u16(entry_len);
+            writer.push_bytes(&entry);
+        }
+
+        let timeout = self.conn.config().order_timeout;
+        match self.request(ProtocolCmd::OrderSendBatch, writer.into_bytes(), timeout) {
+            RequestOutcome::NotConnected => Err(Mt5Error::TransmissionFailed(
+                "Bridge pipe is disconnected".to_string(),
+            )),
+            RequestOutcome::SendFailed => Err(Mt5Error::TransmissionFailed(
+                "Failed to transmit OrderSendBatch packet to MT5 bridge".to_string(),
+            )),
+            RequestOutcome::UnknownExecution => Err(Mt5Error::UnknownExecutionState {
+                symbol: requests[0].symbol.clone(),
+                client_order_id: requests[0].client_order_id.clone(),
+                description: "Batch order request sent, but pipe response was lost or timed out. Reconcile broker state before retrying.".to_string(),
+            }),
+            RequestOutcome::Responded { status: 1, payload } => {
+                let mut reader = PayloadReader::new(&payload);
+                let count = reader.read_u32()? as usize;
+                if count != requests.len() {
+                    return Err(Mt5Error::Other(format!(
+                        "OrderSendBatch response count {count} does not match request count {}",
+                        requests.len()
+                    )));
+                }
+                let mut results = Vec::with_capacity(count);
+                for _ in 0..count {
+                    let entry_len = reader.read_u16()? as usize;
+                    let entry_bytes = reader.read_bytes(entry_len)?;
+                    if entry_bytes.len() >= size_of::<Mt5TradeResult>() {
+                        let raw = unsafe {
+                            read_unaligned(entry_bytes.as_ptr() as *const Mt5TradeResult)
+                        };
+                        results.push(TradeResult::from_raw(raw));
+                    } else {
+                        results.push(TradeResult {
+                            retcode: 0,
+                            deal: 0,
+                            order: 0,
+                            position: 0,
+                            volume: 0.0,
+                            price: 0.0,
+                            bid: 0.0,
+                            ask: 0.0,
+                            comment: "Rejected by EA preflight".to_string(),
+                            request_id: 0,
+                            retcode_external: 0,
+                        });
+                    }
+                }
+                Ok(results)
+            }
+            RequestOutcome::Responded { status, .. } => Err(Mt5Error::Other(format!(
+                "OrderSendBatch failed with status {status}"
+            ))),
+        }
     }
 
     pub(crate) fn order_close_with_magic(&self, ticket: u64, magic: u64) -> Result<TradeResult> {
@@ -3455,5 +3578,186 @@ mod tests {
 
         client.shutdown().unwrap();
         server_thread.join().unwrap();
+    }
+
+    #[test]
+    fn order_send_batch_fake_ea_parity() {
+        let client = crate::testing::FakeEaServer::connect(Default::default()).unwrap();
+
+        // Empty batch is a no-op returning an empty Vec.
+        assert!(client.order_send_batch(&[]).unwrap().is_empty());
+
+        let requests = vec![
+            OrderRequest::buy("EURUSD", 0.1)
+                .stop_loss(1.0800)
+                .magic(101),
+            OrderRequest::sell("GBPUSD", 0.2)
+                .stop_loss(1.2900)
+                .magic(102),
+            OrderRequest::pending("EURUSD", OrderType::BuyLimit, 0.15, 1.0750).magic(103),
+        ];
+        let results = client.order_send_batch(&requests).unwrap();
+        assert_eq!(results.len(), 3);
+        assert_eq!(results[0].retcode, 10009);
+        assert_eq!(results[1].retcode, 10009);
+        assert_eq!(results[2].retcode, 10008);
+        assert_ne!(results[0].order, results[1].order);
+
+        let positions = client.positions().unwrap();
+        assert_eq!(positions.len(), 2);
+        let pending = client.pending_orders().unwrap();
+        assert_eq!(pending.len(), 1);
+
+        client.shutdown().unwrap();
+    }
+
+    #[test]
+    fn order_send_batch_rejects_over_cap() {
+        let client = crate::testing::FakeEaServer::connect(Default::default()).unwrap();
+        let requests = vec![OrderRequest::buy("EURUSD", 0.01); MAX_BATCH_ORDERS + 1];
+        let err = client.order_send_batch(&requests).unwrap_err();
+        assert!(err.to_string().contains("exceeds maximum"));
+        client.shutdown().unwrap();
+    }
+
+    #[test]
+    fn order_send_batch_partial_failure_returns_per_entry_retcodes() {
+        let (client_stream, mut server_stream) = tokio::io::duplex(64 * 1024);
+        let server_thread = std::thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            rt.block_on(async move {
+                while let Ok(frame) = read_frame(&mut server_stream).await {
+                    let cmd_id = frame.header.id;
+                    let req_id = frame.header.request_id;
+                    let payload = frame.payload;
+                    if cmd_id == ProtocolCmd::Init as u16 {
+                        let _ = write_frame(
+                            &mut server_stream,
+                            PacketKind::Response,
+                            cmd_id,
+                            1,
+                            req_id,
+                            &SUPPORTED_CAPABILITIES.to_le_bytes(),
+                        )
+                        .await;
+                    } else if cmd_id == ProtocolCmd::Shutdown as u16 {
+                        let _ = write_frame(
+                            &mut server_stream,
+                            PacketKind::Response,
+                            cmd_id,
+                            1,
+                            req_id,
+                            &[],
+                        )
+                        .await;
+                        break;
+                    } else if cmd_id == ProtocolCmd::OrderSendBatch as u16 {
+                        let mut reader = PayloadReader::new(&payload);
+                        let count = reader.read_u32().unwrap();
+                        assert_eq!(count, 3);
+
+                        let mut resp = Vec::new();
+                        resp.extend_from_slice(&count.to_le_bytes());
+
+                        // Entry 0: filled (10009)
+                        let ok = Mt5TradeResult {
+                            retcode: 10009,
+                            deal: 10,
+                            order: 11,
+                            position: 11,
+                            volume: 0.1,
+                            price: 1.1,
+                            ..Default::default()
+                        };
+                        let ok_bytes = unsafe {
+                            std::slice::from_raw_parts(
+                                (&ok as *const Mt5TradeResult) as *const u8,
+                                std::mem::size_of::<Mt5TradeResult>(),
+                            )
+                        };
+                        resp.extend_from_slice(&(ok_bytes.len() as u16).to_le_bytes());
+                        resp.extend_from_slice(ok_bytes);
+
+                        // Entry 1: broker rejection (10019 NO_MONEY)
+                        let rej = Mt5TradeResult {
+                            retcode: 10019,
+                            ..Default::default()
+                        };
+                        let rej_bytes = unsafe {
+                            std::slice::from_raw_parts(
+                                (&rej as *const Mt5TradeResult) as *const u8,
+                                std::mem::size_of::<Mt5TradeResult>(),
+                            )
+                        };
+                        resp.extend_from_slice(&(rej_bytes.len() as u16).to_le_bytes());
+                        resp.extend_from_slice(rej_bytes);
+
+                        // Entry 2: EA preflight rejection (0-byte entry)
+                        resp.extend_from_slice(&0u16.to_le_bytes());
+
+                        let _ = write_frame(
+                            &mut server_stream,
+                            PacketKind::Response,
+                            cmd_id,
+                            1,
+                            req_id,
+                            &resp,
+                        )
+                        .await;
+                    }
+                }
+            });
+        });
+
+        let client = Mt5Client::from_stream(
+            client_stream,
+            ConnectionConfig::default(),
+            12345,
+            "secret",
+            "Demo-Server",
+            true,
+        )
+        .unwrap();
+
+        let requests = vec![
+            OrderRequest::buy("EURUSD", 0.1),
+            OrderRequest::buy("EURUSD", 100.0),
+            OrderRequest::buy("INVALID", 0.1),
+        ];
+        let results = client.order_send_batch(&requests).unwrap();
+        assert_eq!(results.len(), 3);
+        assert!(results[0].is_success());
+        assert_eq!(results[0].retcode, 10009);
+        assert!(!results[1].is_success());
+        assert_eq!(results[1].retcode, 10019);
+        assert!(!results[2].is_success());
+        assert_eq!(results[2].retcode, 0);
+
+        client.shutdown().unwrap();
+        server_thread.join().unwrap();
+    }
+
+    #[test]
+    fn order_send_batch_falls_back_when_cap_batch_absent() {
+        let cfg = crate::testing::FakeEaConfig {
+            capabilities: SUPPORTED_CAPABILITIES & !CAP_BATCH,
+            ..Default::default()
+        };
+        let client = crate::testing::FakeEaServer::connect(cfg).unwrap();
+
+        let requests = vec![
+            OrderRequest::buy("EURUSD", 0.1).stop_loss(1.0800),
+            OrderRequest::sell("GBPUSD", 0.2).stop_loss(1.2900),
+        ];
+        let results = client.order_send_batch(&requests).unwrap();
+        assert_eq!(results.len(), 2);
+        assert_eq!(results[0].retcode, 10009);
+        assert_eq!(results[1].retcode, 10009);
+        assert_eq!(client.positions().unwrap().len(), 2);
+
+        client.shutdown().unwrap();
     }
 }

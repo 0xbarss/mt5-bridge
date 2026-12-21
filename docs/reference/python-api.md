@@ -264,6 +264,7 @@ client.shutdown()
 | Method | Returns | Description |
 | :--- | :--- | :--- |
 | `client.order_send(symbol, order_type, volume, price, sl=0.0, tp=0.0, comment="", deviation=None, expiration=None, magic=None, client_order_id=None, type_filling=None, stop_limit=0.0, type_time=None, position=None, position_by=None, trade_action=None)` | `PyTradeResult` | Market or pending order. `type_filling` in {FOK, IOC, RETURN} / FillingMode / int 0-2; `None` lets the EA auto-select via `GetSymbolFillingMode`. `type_time` in {gtc, day, specified, specified_day} / OrderTypeTime / int 0-3; `None` defaults to GTC, or SPECIFIED when `expiration` is set. `stop_limit` is the trigger price for stop-limit orders; `position` and `position_by` are position tickets forwarded to `MqlTradeRequest`. `trade_action` in {"deal", "close_by"} / TradeAction / int 1 or 7; `None` defaults to DEAL. CLOSE_BY closes a position by an opposite one (hedging) and requires both `position` and `position_by`. order_type in {buy, sell, buy_limit, sell_limit, buy_stop, sell_stop, buy_stop_limit, sell_stop_limit} |
+| `client.order_send_batch(requests)` | `list[PyTradeResult]` | Submit up to 64 orders in a single pipe round-trip. `requests` is a list of dicts with keys matching `order_send` (`symbol`, `order_type`, `volume`, and optional `price`, `sl`, `tp`, etc.). |
 | `client.order_close(ticket)` | `PyTradeResult` | Close position / cancel pending order |
 | `client.order_close_with_magic(ticket, magic)` | `PyTradeResult` | Close with magic-number ownership check |
 | `client.order_modify(ticket, sl_mode, sl, tp_mode, tp)` | `PyTradeResult` | Modify SL/TP (modes: keep, clear, set) |
@@ -434,6 +435,7 @@ compat.shutdown()
 | `await client.history_orders(from_, to, group=None, ticket=None, position=None)` | `list[PyHistoryOrder]` | Historical orders with optional group, ticket, or position filters |
 | `await client.history_orders_total(from_, to)` | `int` | Number of historical orders in a UTC time range |
 | `await client.order_send(...)` | `PyTradeResult` | Place order (same params as sync) |
+| `await client.order_send_batch(requests)` | `list[PyTradeResult]` | Submit up to 64 orders in a single pipe round-trip (same dict schema as sync) |
 | `await client.order_close(ticket)` | `PyTradeResult` | Close position |
 | `await client.order_modify(ticket, sl_mode, sl, tp_mode, tp)` | `PyTradeResult` | Modify SL/TP |
 | `await client.order_calc_margin(action, symbol, volume, price)` | `float` | Margin required for a hypothetical market order (`action` in {"buy", "sell"} / ORDER_TYPE_BUY / ORDER_TYPE_SELL / int 0 or 1). Rejects non-market types. |

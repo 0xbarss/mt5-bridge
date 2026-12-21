@@ -28,6 +28,7 @@ pub struct FakeEaConfig {
     pub reject_retcode: Option<u32>,
     pub disconnect_on_order_send: bool,
     pub execute_before_disconnect: bool,
+    pub capabilities: u32,
 }
 
 impl Default for FakeEaConfig {
@@ -39,6 +40,7 @@ impl Default for FakeEaConfig {
             reject_retcode: None,
             disconnect_on_order_send: false,
             execute_before_disconnect: false,
+            capabilities: crate::ffi::SUPPORTED_CAPABILITIES,
         }
     }
 }
@@ -301,7 +303,7 @@ impl FakeEaServer {
                                 cmd_id,
                                 1,
                                 req_id,
-                                &[],
+                                &config.capabilities.to_le_bytes(),
                             )
                             .await;
                             false
@@ -727,27 +729,37 @@ impl FakeEaServer {
                             false
                         }
                         x if x == ProtocolCmd::OrderSend as u16 => {
-                            let sym = read_wire_str(&mut reader).unwrap_or_default();
-                            let otype = reader.read_i32().unwrap_or(0);
-                            let vol = reader.read_f64().unwrap_or(0.0);
-                            let price = reader.read_f64().unwrap_or(0.0);
-                            let sl = reader.read_f64().unwrap_or(0.0);
-                            let tp = reader.read_f64().unwrap_or(0.0);
-                            let comment = read_wire_str(&mut reader).unwrap_or_default();
-                            let _dev = reader.read_u32().unwrap_or(10);
-                            let exp = reader.read_i64().unwrap_or(0);
-                            let magic = reader.read_u64().unwrap_or(0);
-                            let filling = reader.read_u8().unwrap_or(0);
-                            let stop_limit = reader.read_f64().unwrap_or(0.0);
-                            let type_time = reader.read_u8().unwrap_or(0);
-                            let position = reader.read_u64().unwrap_or(0);
-                            let position_by = reader.read_u64().unwrap_or(0);
-
-                            // Kill switch check: block order send when kill switch is active.
-                            let kill_switch_active =
-                                state.kill_switch_state == 1 || state.kill_switch_state == 2;
-                            if kill_switch_active {
-                                state.kill_switch_orders_blocked += 1;
+                            match execute_fake_order_send(&mut state, &config, &mut reader) {
+                                FakeOrderSendResult::Disconnect => break,
+                                FakeOrderSendResult::KillBlocked => {
+                                    let _ = write_frame(
+                                        &mut server_stream,
+                                        PacketKind::Response,
+                                        cmd_id,
+                                        -1,
+                                        req_id,
+                                        &[],
+                                    )
+                                    .await;
+                                    false
+                                }
+                                FakeOrderSendResult::Done(status, res) => {
+                                    let _ = write_frame(
+                                        &mut server_stream,
+                                        PacketKind::Response,
+                                        cmd_id,
+                                        status,
+                                        req_id,
+                                        as_bytes(&res),
+                                    )
+                                    .await;
+                                    false
+                                }
+                            }
+                        }
+                        x if x == ProtocolCmd::OrderSendBatch as u16 => {
+                            let count = reader.read_u32().unwrap_or(0) as usize;
+                            if count > crate::ffi::MAX_BATCH_ORDERS {
                                 let _ = write_frame(
                                     &mut server_stream,
                                     PacketKind::Response,
@@ -759,86 +771,48 @@ impl FakeEaServer {
                                 .await;
                                 false
                             } else {
-                                if config.disconnect_on_order_send && !state.disconnected_once {
-                                    state.disconnected_once = true;
-                                    if config.execute_before_disconnect {
-                                        record_order(
-                                            &mut state,
-                                            &sym,
-                                            otype,
-                                            vol,
-                                            price,
-                                            sl,
-                                            tp,
-                                            &comment,
-                                            magic,
-                                            exp,
-                                            filling,
-                                            stop_limit,
-                                            type_time,
-                                            position,
-                                            position_by,
-                                        );
+                                let mut resp = Vec::new();
+                                resp.extend_from_slice(&(count as u32).to_le_bytes());
+                                let mut should_break = false;
+                                for _ in 0..count {
+                                    let entry_len = reader.read_u16().unwrap_or(0) as usize;
+                                    let entry_bytes = reader.read_bytes(entry_len).unwrap_or(&[]);
+                                    let mut entry_reader = PayloadReader::new(entry_bytes);
+                                    match execute_fake_order_send(
+                                        &mut state,
+                                        &config,
+                                        &mut entry_reader,
+                                    ) {
+                                        FakeOrderSendResult::Disconnect => {
+                                            should_break = true;
+                                            break;
+                                        }
+                                        FakeOrderSendResult::KillBlocked => {
+                                            resp.extend_from_slice(&0u16.to_le_bytes());
+                                        }
+                                        FakeOrderSendResult::Done(_status, res) => {
+                                            let bytes = as_bytes(&res);
+                                            resp.extend_from_slice(
+                                                &(bytes.len() as u16).to_le_bytes(),
+                                            );
+                                            resp.extend_from_slice(bytes);
+                                        }
                                     }
+                                }
+                                if should_break {
                                     break;
                                 }
-
-                                if let Some(retcode) = config.reject_retcode {
-                                    let res = Mt5TradeResult {
-                                        retcode,
-                                        ..Default::default()
-                                    };
-                                    let _ = write_frame(
-                                        &mut server_stream,
-                                        PacketKind::Response,
-                                        cmd_id,
-                                        0,
-                                        req_id,
-                                        as_bytes(&res),
-                                    )
-                                    .await;
-                                    false
-                                } else {
-                                    let wire_key = parse_wire_id(&comment).map(str::to_string);
-                                    let res = if let Some(cached) =
-                                        wire_key.as_ref().and_then(|k| state.ea_cache.get(k))
-                                    {
-                                        *cached
-                                    } else {
-                                        let executed = record_order(
-                                            &mut state,
-                                            &sym,
-                                            otype,
-                                            vol,
-                                            price,
-                                            sl,
-                                            tp,
-                                            &comment,
-                                            magic,
-                                            exp,
-                                            filling,
-                                            stop_limit,
-                                            type_time,
-                                            position,
-                                            position_by,
-                                        );
-                                        if let Some(k) = wire_key {
-                                            state.ea_cache.insert(k, executed);
-                                        }
-                                        executed
-                                    };
-                                    let _ = write_frame(
-                                        &mut server_stream,
-                                        PacketKind::Response,
-                                        cmd_id,
-                                        1,
-                                        req_id,
-                                        as_bytes(&res),
-                                    )
-                                    .await;
-                                    false
-                                }
-                            } // close kill_switch_active else block
+                                let _ = write_frame(
+                                    &mut server_stream,
+                                    PacketKind::Response,
+                                    cmd_id,
+                                    1,
+                                    req_id,
+                                    &resp,
+                                )
+                                .await;
+                                false
+                            }
                         }
                         x if x == ProtocolCmd::OrderClose as u16 => {
                             let ticket = reader.read_u64().unwrap_or(0);
@@ -1613,6 +1587,101 @@ impl FakeEaServer {
 
         Mt5Client::from_stream(client_stream, ConnectionConfig::default(), 0, "", "", true)
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+enum FakeOrderSendResult {
+    Disconnect,
+    KillBlocked,
+    Done(i32, Mt5TradeResult),
+}
+
+fn execute_fake_order_send(
+    state: &mut ServerState,
+    config: &FakeEaConfig,
+    reader: &mut PayloadReader<'_>,
+) -> FakeOrderSendResult {
+    let sym = read_wire_str(reader).unwrap_or_default();
+    let otype = reader.read_i32().unwrap_or(0);
+    let vol = reader.read_f64().unwrap_or(0.0);
+    let price = reader.read_f64().unwrap_or(0.0);
+    let sl = reader.read_f64().unwrap_or(0.0);
+    let tp = reader.read_f64().unwrap_or(0.0);
+    let comment = read_wire_str(reader).unwrap_or_default();
+    let _dev = reader.read_u32().unwrap_or(10);
+    let exp = reader.read_i64().unwrap_or(0);
+    let magic = reader.read_u64().unwrap_or(0);
+    let filling = reader.read_u8().unwrap_or(0);
+    let stop_limit = reader.read_f64().unwrap_or(0.0);
+    let type_time = reader.read_u8().unwrap_or(0);
+    let position = reader.read_u64().unwrap_or(0);
+    let position_by = reader.read_u64().unwrap_or(0);
+
+    let kill_switch_active = state.kill_switch_state == 1 || state.kill_switch_state == 2;
+    if kill_switch_active {
+        state.kill_switch_orders_blocked += 1;
+        return FakeOrderSendResult::KillBlocked;
+    }
+
+    if config.disconnect_on_order_send && !state.disconnected_once {
+        state.disconnected_once = true;
+        if config.execute_before_disconnect {
+            record_order(
+                state,
+                &sym,
+                otype,
+                vol,
+                price,
+                sl,
+                tp,
+                &comment,
+                magic,
+                exp,
+                filling,
+                stop_limit,
+                type_time,
+                position,
+                position_by,
+            );
+        }
+        return FakeOrderSendResult::Disconnect;
+    }
+
+    if let Some(retcode) = config.reject_retcode {
+        let res = Mt5TradeResult {
+            retcode,
+            ..Default::default()
+        };
+        return FakeOrderSendResult::Done(0, res);
+    }
+
+    let wire_key = parse_wire_id(&comment).map(str::to_string);
+    let res = if let Some(cached) = wire_key.as_ref().and_then(|k| state.ea_cache.get(k)) {
+        *cached
+    } else {
+        let executed = record_order(
+            state,
+            &sym,
+            otype,
+            vol,
+            price,
+            sl,
+            tp,
+            &comment,
+            magic,
+            exp,
+            filling,
+            stop_limit,
+            type_time,
+            position,
+            position_by,
+        );
+        if let Some(k) = wire_key {
+            state.ea_cache.insert(k, executed);
+        }
+        executed
+    };
+    FakeOrderSendResult::Done(1, res)
 }
 
 #[allow(clippy::too_many_arguments)]

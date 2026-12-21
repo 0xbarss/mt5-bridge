@@ -39,6 +39,7 @@ bool DispatchRequest(long h) {
         case CMD_RATES:             HandleCopyRates(h, payload, pay_len);         break;
         case CMD_ACCOUNT:           HandleAccount(h);                             break;
         case CMD_ORDER_SEND:        HandleOrderSend(h, payload, pay_len);         break;
+        case CMD_ORDER_SEND_BATCH:  HandleOrderSendBatch(h, payload, pay_len);    break;
         case CMD_ORDER_CLOSE:       HandleOrderClose(h, payload, pay_len);        break;
         case CMD_ORDER_MODIFY:      HandleOrderModify(h, payload, pay_len);       break;
         case CMD_SYM_TICK:          HandleSymbolInfoTick(h, payload, pay_len);    break;

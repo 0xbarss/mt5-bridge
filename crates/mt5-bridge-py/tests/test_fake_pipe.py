@@ -2929,3 +2929,51 @@ def test_replay_order_roundtrip():
     r = repr(order)
     assert "EURUSD" in r
     assert "sell_stop" in r
+
+
+def test_fake_pipe_order_send_batch_sync():
+    client = testing.connect_fake()
+    try:
+        assert client.order_send_batch([]) == []
+        results = client.order_send_batch([
+            {"symbol": "EURUSD", "order_type": "buy", "volume": 0.1, "sl": 1.08},
+            {"symbol": "GBPUSD", "order_type": "sell", "volume": 0.2, "sl": 1.29},
+            {"symbol": "EURUSD", "order_type": "buy_limit", "volume": 0.15, "price": 1.075},
+        ])
+        assert len(results) == 3
+        assert results[0].retcode == 10009
+        assert results[1].retcode == 10009
+        assert results[2].retcode == 10008
+        assert len(client.positions()) == 2
+        assert len(client.pending_orders()) == 1
+    finally:
+        client.shutdown()
+
+
+def test_fake_pipe_order_send_batch_validation_errors():
+    client = testing.connect_fake()
+    try:
+        with pytest.raises(TypeError):
+            client.order_send_batch(["not-a-dict"])  # type: ignore[list-item]
+        with pytest.raises(KeyError):
+            client.order_send_batch([{"symbol": "EURUSD"}])
+        over_cap = [{"symbol": "EURUSD", "order_type": "buy", "volume": 0.01}] * 65
+        with pytest.raises(mb.Mt5Error):
+            client.order_send_batch(over_cap)
+    finally:
+        client.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_fake_pipe_order_send_batch_async():
+    client = testing.connect_fake_async()
+    try:
+        results = await client.order_send_batch([
+            {"symbol": "EURUSD", "order_type": "buy", "volume": 0.1, "sl": 1.08},
+            {"symbol": "GBPUSD", "order_type": "sell", "volume": 0.2, "sl": 1.29},
+        ])
+        assert len(results) == 2
+        assert results[0].retcode == 10009
+        assert results[1].retcode == 10009
+    finally:
+        await client.shutdown()

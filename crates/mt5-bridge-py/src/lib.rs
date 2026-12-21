@@ -2364,6 +2364,108 @@ impl From<CalendarEvent> for PyCalendarEvent {
     }
 }
 
+fn dict_get_opt<'py>(
+    dict: &Bound<'py, pyo3::types::PyDict>,
+    key: &str,
+) -> PyResult<Option<Bound<'py, PyAny>>> {
+    match dict.get_item(key)? {
+        Some(val) if !val.is_none() => Ok(Some(val)),
+        _ => Ok(None),
+    }
+}
+
+fn parse_order_request_dict(item: &Bound<'_, PyAny>) -> PyResult<OrderRequest> {
+    let dict = item
+        .cast::<pyo3::types::PyDict>()
+        .map_err(|_| pyo3::exceptions::PyTypeError::new_err("each batch request must be a dict"))?;
+    let symbol: String = dict_get_opt(dict, "symbol")?
+        .ok_or_else(|| {
+            pyo3::exceptions::PyKeyError::new_err("batch request missing required key 'symbol'")
+        })?
+        .extract()?;
+    let order_type_arg: PyOrderTypeArg = dict_get_opt(dict, "order_type")?
+        .ok_or_else(|| {
+            pyo3::exceptions::PyKeyError::new_err("batch request missing required key 'order_type'")
+        })?
+        .extract()?;
+    let volume: f64 = dict_get_opt(dict, "volume")?
+        .ok_or_else(|| {
+            pyo3::exceptions::PyKeyError::new_err("batch request missing required key 'volume'")
+        })?
+        .extract()?;
+    let price: f64 = dict_get_opt(dict, "price")?
+        .map(|v| v.extract())
+        .transpose()?
+        .unwrap_or(0.0);
+    let sl: f64 = dict_get_opt(dict, "sl")?
+        .map(|v| v.extract())
+        .transpose()?
+        .unwrap_or(0.0);
+    let tp: f64 = dict_get_opt(dict, "tp")?
+        .map(|v| v.extract())
+        .transpose()?
+        .unwrap_or(0.0);
+    let comment: String = dict_get_opt(dict, "comment")?
+        .map(|v| v.extract())
+        .transpose()?
+        .unwrap_or_default();
+    let deviation: Option<u32> = dict_get_opt(dict, "deviation")?
+        .map(|v| v.extract())
+        .transpose()?;
+    let expiration: Option<i64> = dict_get_opt(dict, "expiration")?
+        .map(|v| v.extract())
+        .transpose()?;
+    let magic: Option<u64> = dict_get_opt(dict, "magic")?
+        .map(|v| v.extract())
+        .transpose()?;
+    let client_order_id: Option<String> = dict_get_opt(dict, "client_order_id")?
+        .map(|v| v.extract())
+        .transpose()?;
+    let type_filling: Option<PyFillingModeArg> = dict_get_opt(dict, "type_filling")?
+        .map(|v| v.extract())
+        .transpose()?;
+    let stop_limit: f64 = dict_get_opt(dict, "stop_limit")?
+        .map(|v| v.extract())
+        .transpose()?
+        .unwrap_or(0.0);
+    let type_time: Option<PyOrderTypeTimeArg> = dict_get_opt(dict, "type_time")?
+        .map(|v| v.extract())
+        .transpose()?;
+    let position: Option<u64> = dict_get_opt(dict, "position")?
+        .map(|v| v.extract())
+        .transpose()?;
+    let position_by: Option<u64> = dict_get_opt(dict, "position_by")?
+        .map(|v| v.extract())
+        .transpose()?;
+    let trade_action: Option<PyTradeActionArg> = dict_get_opt(dict, "trade_action")?
+        .map(|v| v.extract())
+        .transpose()?;
+
+    Ok(OrderRequest {
+        symbol,
+        order_type: parse_order_type(order_type_arg)?,
+        volume,
+        price,
+        stop_loss: sl,
+        take_profit: tp,
+        comment,
+        deviation,
+        expiration,
+        magic,
+        client_order_id,
+        stop_limit,
+        type_filling: type_filling.map(parse_filling_mode).transpose()?,
+        type_time: type_time.map(parse_type_time).transpose()?,
+        position,
+        position_by,
+        trade_action: trade_action.map(parse_trade_action).transpose()?,
+    })
+}
+
+fn parse_order_requests_list(requests: &[Bound<'_, PyAny>]) -> PyResult<Vec<OrderRequest>> {
+    requests.iter().map(parse_order_request_dict).collect()
+}
+
 #[pyclass]
 #[derive(Clone)]
 pub(crate) struct Client {
@@ -2806,6 +2908,25 @@ impl Client {
             .detach(|| self.inner.order_send(&req))
             .map_err(to_py_err)?;
         Ok(PyTradeResult::from(result).into_pyobject(py)?.unbind())
+    }
+
+    /// Submit a batch of orders in a single named-pipe round-trip.
+    ///
+    /// Each entry in `requests` must be a dict with keys matching `order_send`
+    /// (`symbol`, `order_type`, `volume`, and optional `price`, `sl`, `tp`, etc.).
+    fn order_send_batch<'py>(
+        &self,
+        py: Python<'py>,
+        requests: Vec<Bound<'py, PyAny>>,
+    ) -> PyResult<Vec<Py<PyTradeResult>>> {
+        let parsed = parse_order_requests_list(&requests)?;
+        let results = py
+            .detach(|| self.inner.order_send_batch(&parsed))
+            .map_err(to_py_err)?;
+        results
+            .into_iter()
+            .map(|r| Ok(PyTradeResult::from(r).into_pyobject(py)?.unbind()))
+            .collect()
     }
 
     #[pyo3(signature = (ticket, volume=None, deviation=None, magic=None))]
@@ -3901,6 +4022,20 @@ impl AsyncClient {
             })
             .await?;
         Ok(PyTradeResult::from(result))
+    }
+
+    /// Submit a batch of orders in a single named-pipe round-trip.
+    async fn order_send_batch(&self, requests: Vec<Py<PyAny>>) -> PyResult<Vec<PyTradeResult>> {
+        let parsed = Python::attach(|py| {
+            let bound: Vec<Bound<'_, PyAny>> =
+                requests.iter().map(|r| r.bind(py).clone()).collect();
+            parse_order_requests_list(&bound)
+        })?;
+        let inner = Arc::clone(&self.inner);
+        let results = self
+            .run_blocking(move || inner.order_send_batch(&parsed))
+            .await?;
+        Ok(results.into_iter().map(PyTradeResult::from).collect())
     }
 
     /// Close or partially close a position, or cancel a pending order, by ticket.
@@ -5361,6 +5496,7 @@ fn build_fake_config(
         reject_retcode,
         disconnect_on_order_send,
         execute_before_disconnect,
+        ..Default::default()
     }
 }
 

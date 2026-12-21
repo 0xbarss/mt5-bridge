@@ -28,6 +28,35 @@ pub trait TradingBackend {
     /// [`Mt5Error::TransmissionFailed`] only when it certainly did not.
     fn order_send(&self, req: &OrderRequest) -> Result<TradeResult>;
 
+    /// Submit multiple orders in a single batch when supported by the backend.
+    fn order_send_batch(&self, requests: &[OrderRequest]) -> Result<Vec<TradeResult>> {
+        let mut results = Vec::with_capacity(requests.len());
+        for req in requests {
+            match self.order_send(req) {
+                Ok(res) => results.push(res),
+                Err(crate::error::Mt5Error::OrderSendFailed {
+                    retcode,
+                    description,
+                    ..
+                }) => results.push(TradeResult {
+                    retcode,
+                    deal: 0,
+                    order: 0,
+                    position: 0,
+                    volume: 0.0,
+                    price: 0.0,
+                    bid: 0.0,
+                    ask: 0.0,
+                    comment: description.to_string(),
+                    request_id: 0,
+                    retcode_external: 0,
+                }),
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(results)
+    }
+
     /// Close a position, verifying ownership by magic number.
     fn order_close_with_magic(&self, ticket: u64, magic: u64) -> Result<TradeResult>;
 
@@ -345,6 +374,10 @@ impl TradingBackend for Mt5Client {
         Mt5Client::order_send(self, req)
     }
 
+    fn order_send_batch(&self, requests: &[OrderRequest]) -> Result<Vec<TradeResult>> {
+        Mt5Client::order_send_batch(self, requests)
+    }
+
     fn order_close_with_magic(&self, ticket: u64, magic: u64) -> Result<TradeResult> {
         Mt5Client::order_close_with_magic(self, ticket, magic)
     }
@@ -626,6 +659,10 @@ impl<T: TradingBackend + ?Sized> TradingBackend for Arc<T> {
     fn order_send(&self, req: &OrderRequest) -> Result<TradeResult> {
         (**self).order_send(req)
     }
+
+    fn order_send_batch(&self, requests: &[OrderRequest]) -> Result<Vec<TradeResult>> {
+        (**self).order_send_batch(requests)
+    }
     fn order_close_with_magic(&self, ticket: u64, magic: u64) -> Result<TradeResult> {
         (**self).order_close_with_magic(ticket, magic)
     }
@@ -834,6 +871,10 @@ impl<T: TradingBackend + ?Sized> TradingBackend for Arc<T> {
 impl<T: TradingBackend + ?Sized> TradingBackend for &T {
     fn order_send(&self, req: &OrderRequest) -> Result<TradeResult> {
         (**self).order_send(req)
+    }
+
+    fn order_send_batch(&self, requests: &[OrderRequest]) -> Result<Vec<TradeResult>> {
+        (**self).order_send_batch(requests)
     }
     fn order_close_with_magic(&self, ticket: u64, magic: u64) -> Result<TradeResult> {
         (**self).order_close_with_magic(ticket, magic)

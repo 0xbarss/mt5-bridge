@@ -390,7 +390,10 @@ impl OrderManager {
         for (cid, order) in &self.orders {
             let is_terminal = matches!(
                 order.state,
-                OrderState::Cancelled | OrderState::Rejected | OrderState::Filled
+                OrderState::Cancelled
+                    | OrderState::Rejected
+                    | OrderState::Filled
+                    | OrderState::Closed
             );
             if is_terminal && (now - order.updated_at) >= max_age_seconds {
                 pruned_cids.push(cid.clone());
@@ -443,20 +446,34 @@ impl OrderManager {
 
         if let Some(cid) = &req.client_order_id {
             if let Some(existing) = self.orders.get(cid) {
-                let same_intent = existing.symbol.eq_ignore_ascii_case(&req.symbol)
-                    && existing.order_type == req.order_type
-                    && (existing.requested_volume - req.volume).abs() <= 1e-8;
+                let req_fp = req.canonical_fingerprint();
+                let same_intent = if !existing.canonical_fingerprint.is_empty() {
+                    existing.canonical_fingerprint == req_fp
+                } else {
+                    existing.symbol.eq_ignore_ascii_case(&req.symbol)
+                        && existing.order_type == req.order_type
+                        && (existing.requested_volume - req.volume).abs() <= 1e-8
+                        && (existing.requested_price - req.price).abs() <= 1e-8
+                        && (existing.requested_stop_loss - req.stop_loss).abs() <= 1e-8
+                        && (existing.requested_take_profit - req.take_profit).abs() <= 1e-8
+                };
                 if !same_intent {
                     return Err(Mt5Error::ClientOrderIdConflict {
                         client_order_id: cid.clone(),
                         reason: format!(
-                            "already used for {:?} {} {} lots, not {:?} {} {} lots",
+                            "already used for a different request ({:?} {} {} lots, price={}, sl={}, tp={}); refusing replay for {:?} {} {} lots, price={}, sl={}, tp={}",
                             existing.order_type,
                             existing.symbol,
                             existing.requested_volume,
+                            existing.requested_price,
+                            existing.requested_stop_loss,
+                            existing.requested_take_profit,
                             req.order_type,
                             req.symbol,
-                            req.volume
+                            req.volume,
+                            req.price,
+                            req.stop_loss,
+                            req.take_profit,
                         ),
                     });
                 }
@@ -1282,27 +1299,87 @@ impl OrderManager {
         ticket: u64,
     ) -> Result<TradeResult> {
         let outcome = client.order_close_with_magic(ticket, self.strategy_magic.get());
+        self.apply_close_outcome(ticket, outcome)
+    }
+
+    /// Close a specific volume of an existing position owned by this strategy.
+    ///
+    /// Tracks partial close progress via [`OrderState::PartiallyClosed`] and
+    /// `closed_volume`, transitioning to [`OrderState::Closed`] only when the
+    /// remaining open volume reaches zero.
+    pub fn close_position_volume<B: TradingBackend + ?Sized>(
+        &mut self,
+        client: &B,
+        ticket: u64,
+        volume: f64,
+    ) -> Result<TradeResult> {
+        let outcome =
+            client.order_close_with_deviation(ticket, self.strategy_magic.get(), 10, volume);
+        self.apply_close_outcome(ticket, outcome)
+    }
+
+    fn apply_close_outcome(
+        &mut self,
+        ticket: u64,
+        outcome: Result<TradeResult>,
+    ) -> Result<TradeResult> {
         match outcome {
             Ok(res) => {
-                let mut touched = false;
+                // Close order accepted/placed by broker, not yet filled: keep position active
+                // until a fill is confirmed by reconciliation.
+                if res.retcode == 10008 {
+                    return Ok(res);
+                }
+                let mut events_to_emit = Vec::new();
+                let mut to_persist = Vec::new();
+                let now = chrono::Utc::now().timestamp();
                 for o in self.orders.values_mut() {
                     if o.position_ticket == ticket || o.order_ticket == ticket {
-                        o.state = OrderState::Cancelled;
-                        o.updated_at = chrono::Utc::now().timestamp();
-                        touched = true;
-                    }
-                }
-                if touched {
-                    for o in self.orders.values() {
-                        if o.position_ticket == ticket || o.order_ticket == ticket {
-                            self.emit(OrderEvent::Closed {
+                        let is_pending_cancel = o.order_type.is_pending()
+                            && o.state == OrderState::Accepted
+                            && res.deal == 0;
+                        if is_pending_cancel {
+                            o.state = OrderState::Cancelled;
+                            o.updated_at = now;
+                            events_to_emit.push(OrderEvent::Closed {
                                 client_order_id: o.client_order_id.clone(),
                                 reason: DealReason::Expert,
                             });
-                            if let Err(e) = self.persist_update(o) {
-                                error!(ticket, error = %e, "Failed to journal position close");
+                        } else {
+                            let closed_delta = if res.volume > 0.0 {
+                                res.volume
+                            } else if res.retcode != 10010 {
+                                o.position_remaining_volume()
+                            } else {
+                                0.0
+                            };
+                            o.closed_volume = (o.closed_volume + closed_delta).min(o.filled_volume);
+                            let remaining = o.position_remaining_volume();
+                            if remaining > 1e-6 || res.retcode == 10010 {
+                                o.state = OrderState::PartiallyClosed;
+                                events_to_emit.push(OrderEvent::PartiallyClosed {
+                                    client_order_id: o.client_order_id.clone(),
+                                    closed_volume: closed_delta,
+                                    remaining_volume: remaining,
+                                });
+                            } else {
+                                o.state = OrderState::Closed;
+                                events_to_emit.push(OrderEvent::Closed {
+                                    client_order_id: o.client_order_id.clone(),
+                                    reason: DealReason::Expert,
+                                });
                             }
+                            o.updated_at = now;
                         }
+                        to_persist.push(o.clone());
+                    }
+                }
+                for ev in events_to_emit {
+                    self.emit(ev);
+                }
+                for o in &to_persist {
+                    if let Err(e) = self.persist_update(o) {
+                        error!(ticket, error = %e, "Failed to journal position close");
                     }
                 }
                 Ok(res)
@@ -1545,6 +1622,50 @@ mod tests {
             }
             other => panic!("expected OwnershipMismatch, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn idempotency_rejects_reused_client_order_id_with_changed_risk_or_execution_fields() {
+        let mut manager = OrderManager::try_new(EA_DEFAULT_MAGIC).expect("valid manager");
+        let backend = RecordingBackend::default();
+
+        let base = OrderRequest::buy("EURUSD", 0.1)
+            .stop_loss(1.0800)
+            .take_profit(1.1000)
+            .deviation(15)
+            .client_order_id("cid-fp-test-1");
+        let tracked = manager
+            .submit_order(&backend, base.clone())
+            .expect("initial submit");
+        assert!(!tracked.canonical_fingerprint.is_empty());
+
+        // Identical request replays cleanly without hitting backend again.
+        let replay = manager
+            .submit_order(&backend, base.clone())
+            .expect("replay");
+        assert_eq!(replay.client_order_id, "cid-fp-test-1");
+        assert_eq!(backend.sent().len(), 1);
+
+        // Changing any execution-relevant field must fail with ClientOrderIdConflict.
+        let variants = [
+            base.clone().stop_loss(1.0750),
+            base.clone().take_profit(1.1100),
+            base.clone().deviation(25),
+            base.clone().expiration(1_900_000_000),
+            base.clone().type_filling(crate::FillingMode::Ioc),
+            base.clone().type_time(crate::OrderTypeTime::Day),
+            base.clone().comment("changed comment"),
+        ];
+        for mut variant in variants {
+            let err = manager
+                .check_idempotency_and_magic(&mut variant)
+                .expect_err("changed field must conflict");
+            assert!(
+                matches!(err, Mt5Error::ClientOrderIdConflict { .. }),
+                "expected ClientOrderIdConflict, got {err:?}"
+            );
+        }
+        assert_eq!(backend.sent().len(), 1);
     }
 
     /// Backend that records whether `order_send` was invoked and reports a filled deal.

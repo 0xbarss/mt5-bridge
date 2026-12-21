@@ -339,15 +339,21 @@ impl TrackedOrder {
         let mut mm = Vec::new();
         self.check_symbol(&pos.symbol, &mut mm);
         self.check_direction(pos.is_buy(), &mut mm);
-        self.check_volume(self.requested_volume, pos.volume, &mut mm);
+        let expected_open = (self.requested_volume - self.closed_volume).max(0.0);
+        self.check_volume(expected_open, pos.volume, &mut mm);
         self.check_protection(pos.stop_loss, pos.take_profit, &mut mm);
         self.check_magic(pos.magic, &mut mm);
 
         self.position_ticket = pos.ticket;
-        self.filled_volume = pos.volume;
-        self.remaining_volume = (self.requested_volume - pos.volume).max(0.0);
+        self.filled_volume = (pos.volume + self.closed_volume).max(self.filled_volume);
+        self.remaining_volume = (self.requested_volume - self.filled_volume).max(0.0);
         self.average_price = pos.price_open;
-        self.finish_reconcile(OrderState::Reconciled, mm.clone());
+        let ok_state = if self.closed_volume > 1e-6 {
+            OrderState::PartiallyClosed
+        } else {
+            OrderState::Reconciled
+        };
+        self.finish_reconcile(ok_state, mm.clone());
         mm
     }
 
@@ -416,8 +422,18 @@ impl TrackedOrder {
             self.check_volume(self.requested_volume, filled, &mut mm);
             if let Some(pos) = position {
                 self.check_protection(pos.stop_loss, pos.take_profit, &mut mm);
+                if filled - pos.volume > 1e-6 {
+                    self.closed_volume = (filled - pos.volume).max(0.0);
+                    ok_state = OrderState::PartiallyClosed;
+                } else {
+                    ok_state = OrderState::Reconciled;
+                }
+            } else if matches!(self.state, OrderState::PartiallyClosed | OrderState::Closed) {
+                self.closed_volume = filled;
+                ok_state = OrderState::Closed;
+            } else {
+                ok_state = OrderState::Reconciled;
             }
-            ok_state = OrderState::Reconciled;
         }
         self.finish_reconcile(ok_state, mm.clone());
         mm

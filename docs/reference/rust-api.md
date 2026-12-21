@@ -674,7 +674,7 @@ pub struct Deal {
 
 `OrderManager` wraps `Mt5Client` with production-grade execution and recovery guarantees:
 
-- **Order Idempotency**: Maps `client_order_id` to deterministic wire tokens; short-circuits duplicates.
+- **Order Idempotency**: Maps `client_order_id` to deterministic wire tokens; short-circuits duplicates. A canonical request fingerprint covering every execution-relevant field is compared on replay — reusing an ID with changed risk parameters (stop loss, take profit, deviation, etc.) is rejected with `ClientOrderIdConflict`.
 - **Durable Write-Ahead Journaling**: `OrderStore` trait (e.g. `JsonFileStore`) persists intents to disk before wire transmission.
 - **Uncertain Execution Handling**: Disconnects after submission map to `OrderState::Unknown`, not blind retries.
 - **Broker Reconciliation**: Syncs in-memory orders with live MT5 positions, working orders, deal history.

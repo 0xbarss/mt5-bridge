@@ -13,7 +13,7 @@
 
 `OrderManager` wraps `Mt5Client` with production-grade execution and recovery guarantees:
 
-- **Client Order ID Deduplication**: Replays of existing orders are returned from local memory without sending duplicate orders to the broker.
+- **Client Order ID Deduplication**: Replays of existing orders are returned from local memory without sending duplicate orders to the broker. Each tracked order carries a canonical request fingerprint covering every execution-relevant field (symbol, type, volume, price, SL, TP, stop_limit, comment, deviation, expiration, magic, filling mode, type_time, position, position_by, trade_action); reusing the same `client_order_id` with a different fingerprint is rejected with `ClientOrderIdConflict` instead of silently returning the earlier execution.
 - **Uncertain Execution Protection**: Disconnects after order submission are flagged as `OrderState::Unknown` rather than triggering dangerous blind retries.
 - **Broker State Reconciliation**: Automatically syncs local in-memory orders with live broker state after reconnects or startup.
 - **Durable Write-Ahead Journaling**: Persists order intents to disk before transmission.

@@ -715,6 +715,10 @@ impl OrderRequest {
     /// Two requests with the same fingerprint are equivalent for idempotency
     /// and reconciliation comparisons. The decimal formatting is fixed so the
     /// same string can be reproduced by the EA-side cache validation.
+    ///
+    /// The fingerprint uses the raw `comment` field rather than [`effective_comment`]
+    /// because `client_order_id` is the idempotency lookup key (compared separately
+    /// before the fingerprint check) and must not influence the fingerprint itself.
     pub fn canonical_fingerprint(&self) -> String {
         format!(
             "v1|symbol={}|type={}|volume={:.8}|price={:.8}|sl={:.8}|tp={:.8}|stop_limit={:.8}|comment={}|deviation={}|expiration={}|magic={}|filling={}|time={}|position={}|position_by={}|trade_action={}",
@@ -725,7 +729,7 @@ impl OrderRequest {
             self.stop_loss,
             self.take_profit,
             self.stop_limit,
-            self.effective_comment(),
+            self.comment,
             self.deviation.unwrap_or(10),
             self.expiration.unwrap_or(0),
             self.magic.unwrap_or(0),

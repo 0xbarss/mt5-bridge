@@ -23,57 +23,10 @@ void ProcessOrderSendPayload(const uchar &payload[], uint len, int &out_status, 
         return;
     }
 
-    // Idempotency check: if client_order_id was passed, check cache to prevent duplicate fills
-    string cid = "";
-    if (StringLen(comment) > 0) {
-        cid = ExtractClientOrderId(comment);
-    }
-
-    int cache_idx = (StringLen(cid) > 0) ? FindCachedOrderIndex(cid) : -1;
-    if (cache_idx < 0 && StringLen(cid) > 0) {
-        uint hist_retcode = 0;
-        ulong hist_deal = 0, hist_order = 0, hist_position = 0;
-        double hist_volume = 0.0, hist_price = 0.0;
-        if (FindHistoricalExecution(cid, sym, otype, volume,
-                                    hist_retcode, hist_deal, hist_order, hist_position,
-                                    hist_volume, hist_price)) {
-            Print("MT5Bridge: recovered idempotent execution for key=", cid,
-                  " from terminal history (deal=", hist_deal, ", order=", hist_order, ")");
-            CacheOrderExecution(cid, sym, otype, volume, hist_retcode, hist_deal, hist_order,
-                                hist_position, hist_volume, hist_price);
-            cache_idx = FindCachedOrderIndex(cid);
-        }
-    }
-    if (cache_idx >= 0) {
-        // Defence in depth: only replay an execution recorded for the SAME request. If the key matches
-        // but symbol/type/volume differ, replaying would hand this caller someone else's fill, so refuse.
-        if (g_order_cache[cache_idx].symbol != sym ||
-            g_order_cache[cache_idx].otype != otype ||
-            MathAbs(g_order_cache[cache_idx].req_volume - volume) > 1e-9) {
-            Print("MT5Bridge: REJECTED order — idempotency key ", cid, " was already used for a different request (",
-                  g_order_cache[cache_idx].symbol, " type=", g_order_cache[cache_idx].otype,
-                  " vol=", g_order_cache[cache_idx].req_volume, "); refusing to replay it for ",
-                  sym, " type=", otype, " vol=", volume);
-            out_status = -1; ArrayResize(out_data, 0);
-            return;
-        }
-        Print("MT5Bridge: idempotent order replay for key=", cid, " (returning cached deal=", g_order_cache[cache_idx].deal,
-              ", order=", g_order_cache[cache_idx].order, ")");
-        uchar cdata[];
-        PackU32(cdata, g_order_cache[cache_idx].retcode);
-        PackU64(cdata, g_order_cache[cache_idx].deal);
-        PackU64(cdata, g_order_cache[cache_idx].order);
-        PackU64(cdata, g_order_cache[cache_idx].position);
-        PackF64(cdata, g_order_cache[cache_idx].volume);
-        PackF64(cdata, g_order_cache[cache_idx].price);
-        out_status = 1;
-        ArrayCopy(out_data, cdata);
-        return;
-    }
-
     uint deviation = 10;
     SafeUnpackU32(payload, off, len, deviation);
     if (deviation == 0) deviation = 10;
+    uint raw_deviation = deviation;
     if (InpMaxDeviation > 0 && deviation > InpMaxDeviation) {
         deviation = InpMaxDeviation;
     }
@@ -129,6 +82,74 @@ void ProcessOrderSendPayload(const uchar &payload[], uint len, int &out_status, 
     if (is_close_by && (position == 0 || position_by == 0)) {
         Print("MT5Bridge: Close-By requires both position and position_by for sym=", sym);
         out_status = -1; ArrayResize(out_data, 0);
+        return;
+    }
+
+    // Idempotency check: if client_order_id was passed, check cache to prevent duplicate fills
+    string cid = "";
+    if (StringLen(comment) > 0) {
+        cid = ExtractClientOrderId(comment);
+    }
+
+    string req_fp = "";
+    if (StringLen(cid) > 0) {
+        req_fp = BuildOrderFingerprint(
+            sym, otype, volume, price, sl, tp, stop_limit, comment,
+            raw_deviation, expiration, magic, filling_wire, type_time_wire,
+            position, position_by, trade_action_wire
+        );
+    }
+
+    int cache_idx = (StringLen(cid) > 0) ? FindCachedOrderIndex(cid) : -1;
+    if (cache_idx < 0 && StringLen(cid) > 0) {
+        uint hist_retcode = 0;
+        ulong hist_deal = 0, hist_order = 0, hist_position = 0;
+        double hist_volume = 0.0, hist_price = 0.0;
+        if (FindHistoricalExecution(cid, sym, otype, volume, sl, tp,
+                                    hist_retcode, hist_deal, hist_order, hist_position,
+                                    hist_volume, hist_price)) {
+            Print("MT5Bridge: recovered idempotent execution for key=", cid,
+                  " from terminal history (deal=", hist_deal, ", order=", hist_order, ")");
+            CacheOrderExecution(cid, sym, otype, volume, req_fp, hist_retcode, hist_deal, hist_order,
+                                hist_position, hist_volume, hist_price);
+            cache_idx = FindCachedOrderIndex(cid);
+        }
+    }
+    if (cache_idx >= 0) {
+        // Defence in depth: only replay an execution recorded for the SAME canonical request.
+        bool mismatch = false;
+        if (StringLen(g_order_cache[cache_idx].fingerprint) > 0) {
+            mismatch = (g_order_cache[cache_idx].fingerprint != req_fp);
+        } else {
+            mismatch = (g_order_cache[cache_idx].symbol != sym ||
+                        g_order_cache[cache_idx].otype != otype ||
+                        MathAbs(g_order_cache[cache_idx].req_volume - volume) > 1e-9);
+        }
+        if (mismatch) {
+            Print("MT5Bridge: REJECTED order — idempotency key ", cid, " was already used for a different request (",
+                  g_order_cache[cache_idx].symbol, " type=", g_order_cache[cache_idx].otype,
+                  " vol=", g_order_cache[cache_idx].req_volume, "); refusing to replay it for ",
+                  sym, " type=", otype, " vol=", volume);
+            out_status = -1; ArrayResize(out_data, 0);
+            return;
+        }
+        Print("MT5Bridge: idempotent order replay for key=", cid, " (returning cached deal=", g_order_cache[cache_idx].deal,
+              ", order=", g_order_cache[cache_idx].order, ")");
+        uchar cdata[];
+        PackU32(cdata, g_order_cache[cache_idx].retcode);
+        PackU64(cdata, g_order_cache[cache_idx].deal);
+        PackU64(cdata, g_order_cache[cache_idx].order);
+        PackU64(cdata, g_order_cache[cache_idx].position);
+        PackF64(cdata, g_order_cache[cache_idx].volume);
+        PackF64(cdata, g_order_cache[cache_idx].price);
+        // Pad to full 104-byte TradeResult wire frame so callers expecting fixed-size replies decode cleanly.
+        PackF64(cdata, 0.0);
+        PackF64(cdata, 0.0);
+        PackFixedString32(cdata, "");
+        PackU64(cdata, 0);
+        PackU32(cdata, 0);
+        out_status = 1;
+        ArrayCopy(out_data, cdata);
         return;
     }
 
@@ -588,7 +609,7 @@ void ProcessOrderSendPayload(const uchar &payload[], uint len, int &out_status, 
                res.retcode == TRADE_RETCODE_PLACED ||
                res.retcode == TRADE_RETCODE_DONE_PARTIAL)) {
         if (StringLen(cid) > 0) {
-            CacheOrderExecution(cid, sym, otype, volume, res.retcode, res.deal, res.order, pos_ticket, res.volume, exec_price);
+            CacheOrderExecution(cid, sym, otype, volume, req_fp, res.retcode, res.deal, res.order, pos_ticket, res.volume, exec_price);
         }
         out_status = 1;
         ArrayCopy(out_data, data);

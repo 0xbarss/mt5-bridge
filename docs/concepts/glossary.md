@@ -73,7 +73,7 @@ Past bars, ticks, deals, or orders queried from MT5. Range queries use UTC times
 ## I
 
 **Idempotency**  
-Property that submitting the same `client_order_id` twice has the same effect as submitting once — no duplicate orders sent to the broker.
+Property that submitting the same `client_order_id` twice has the same effect as submitting once — no duplicate orders sent to the broker. Each tracked order carries a canonical fingerprint of all execution-relevant fields; reusing an ID with changed risk parameters is rejected rather than replaying the original execution.
 
 **Init**  
 First handshake between client and EA (`CMD_INIT`), exchanging login, pipe secret, server, and protocol version.

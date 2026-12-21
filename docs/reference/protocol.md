@@ -543,6 +543,25 @@ To achieve idempotent order submissions without exceeding MT5's 31-byte order-co
 - **Comment Capacity:** The `cid:` prefix and 13-character token use 17 bytes. If free text is appended, a colon uses one more byte, leaving at most 13 bytes for that text.
 - **Attribution:** The EA embeds the wire token into the order comment. On fills, partial executions, and closes, the token propagates to MT5 deal history and `OnTradeTransaction()`, allowing attribution of broker events to the client order manager.
 
+### Canonical Request Fingerprint
+
+A `client_order_id` is an idempotency *lookup key*, not part of the execution identity. To prevent a caller from reusing the same ID with different risk parameters and silently receiving the original execution, every tracked order carries a canonical request fingerprint:
+
+```
+v1|symbol=<SYMBOL>|type=<TYPE>|volume=<VOL>|price=<PRICE>|sl=<SL>|tp=<TP>|
+stop_limit=<STOP_LIMIT>|comment=<COMMENT>|deviation=<DEV>|expiration=<EXP>|
+magic=<MAGIC>|filling=<FILLING>|time=<TYPE_TIME>|position=<POSITION>|
+position_by=<POSITION_BY>|trade_action=<TRADE_ACTION>
+```
+
+- Decimal fields are fixed at 8 digits (`{:.8}`) so Rust and MQL5 reproduce identical strings.
+- Symbol is uppercased before formatting.
+- `deviation` defaults to `10` when unset; `expiration`, `magic`, `position`, `position_by` default to `0`.
+- Optional fields (`type_filling`, `type_time`, `trade_action`) use their wire code when set, `0` when absent.
+- `comment` is the raw free-text comment — the `client_order_id` wire token is **not** included, since the ID is already the lookup key.
+
+The fingerprint is persisted in `TrackedOrder` and compared in `OrderManager::check_idempotency_and_magic()`. On the EA side, `BuildOrderFingerprint()` in `Orders_Cache.mqh` produces the identical string and is stored with each cached execution; `FindHistoricalExecution()` additionally validates stop loss and take profit against broker history before accepting a replay. When a cached fingerprint differs from the incoming request, the bridge returns `ClientOrderIdConflict` and refuses to replay — matching MT5 semantics where each order is independently accepted or rejected.
+
 ---
 
 ## 8. Buffer Limits & Constraints

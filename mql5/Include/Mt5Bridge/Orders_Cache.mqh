@@ -18,6 +18,7 @@ struct OrderExecutionRecord {
     string symbol;            // request fingerprint: a replay is only valid for the SAME request
     int    otype;
     double req_volume;
+    string fingerprint;       // canonical request fingerprint covering all execution-relevant fields
     uint   retcode;
     ulong  deal;
     ulong  order;
@@ -32,13 +33,54 @@ OrderExecutionRecord g_order_cache[ORDER_CACHE_CAPACITY];
 int g_order_cache_count = 0;
 int g_order_cache_head  = 0;
 
+string BuildOrderFingerprint(
+    const string sym,
+    int otype,
+    double volume,
+    double price,
+    double sl,
+    double tp,
+    double stop_limit,
+    const string comment,
+    uint deviation,
+    long expiration,
+    ulong magic,
+    uchar filling_wire,
+    uchar type_time_wire,
+    ulong position,
+    ulong position_by,
+    uchar trade_action_wire
+) {
+    string sym_upper = sym;
+    StringToUpper(sym_upper);
+    uint eff_dev = (deviation == 0) ? 10 : deviation;
+    return "v1|symbol=" + sym_upper +
+           "|type=" + IntegerToString(otype) +
+           "|volume=" + DoubleToString(volume, 8) +
+           "|price=" + DoubleToString(price, 8) +
+           "|sl=" + DoubleToString(sl, 8) +
+           "|tp=" + DoubleToString(tp, 8) +
+           "|stop_limit=" + DoubleToString(stop_limit, 8) +
+           "|comment=" + comment +
+           "|deviation=" + IntegerToString((long)eff_dev) +
+           "|expiration=" + IntegerToString(expiration) +
+           "|magic=" + IntegerToString((long)magic) +
+           "|filling=" + IntegerToString((long)filling_wire) +
+           "|time=" + IntegerToString((long)type_time_wire) +
+           "|position=" + IntegerToString((long)position) +
+           "|position_by=" + IntegerToString((long)position_by) +
+           "|trade_action=" + IntegerToString((long)trade_action_wire);
+}
+
 void CacheOrderExecution(const string cid, const string req_symbol, int req_otype, double req_volume,
+                         const string fingerprint,
                          uint retcode, ulong deal, ulong order, ulong pos, double vol, double price) {
     if (StringLen(cid) == 0) return;
     g_order_cache[g_order_cache_head].client_order_id = cid;
     g_order_cache[g_order_cache_head].symbol          = req_symbol;
     g_order_cache[g_order_cache_head].otype           = req_otype;
     g_order_cache[g_order_cache_head].req_volume      = req_volume;
+    g_order_cache[g_order_cache_head].fingerprint     = fingerprint;
     g_order_cache[g_order_cache_head].retcode         = retcode;
     g_order_cache[g_order_cache_head].deal            = deal;
     g_order_cache[g_order_cache_head].order           = order;
@@ -67,7 +109,8 @@ int FindCachedOrderIndex(const string cid) {
 // The cid token is part of the order comment, which persists in account history,
 // so it still identifies the original execution after a restart.
 bool FindHistoricalExecution(const string cid, const string req_symbol, int req_otype,
-                             double req_volume, uint &retcode, ulong &deal, ulong &order,
+                             double req_volume, double req_sl, double req_tp,
+                             uint &retcode, ulong &deal, ulong &order,
                              ulong &position, double &vol, double &price) {
     if (StringLen(cid) == 0 || StringLen(req_symbol) == 0) return false;
 
@@ -87,6 +130,10 @@ bool FindHistoricalExecution(const string cid, const string req_symbol, int req_
 
         double requested = HistoryOrderGetDouble(ticket, ORDER_VOLUME_INITIAL);
         if (MathAbs(requested - req_volume) > 1e-9) continue;
+        double hist_sl = HistoryOrderGetDouble(ticket, ORDER_SL);
+        if (MathAbs(hist_sl - req_sl) > 1e-8) continue;
+        double hist_tp = HistoryOrderGetDouble(ticket, ORDER_TP);
+        if (MathAbs(hist_tp - req_tp) > 1e-8) continue;
 
         int state = (int)HistoryOrderGetInteger(ticket, ORDER_STATE);
         if (state == ORDER_STATE_PLACED) {

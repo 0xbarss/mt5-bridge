@@ -342,6 +342,17 @@ impl From<&OrderEvent> for AuditEvent {
                 status: "mismatched".to_string(),
                 mismatches: mismatches.iter().map(|m| format!("{m:?}")).collect(),
             },
+            OrderEvent::PartiallyClosed {
+                client_order_id,
+                closed_volume: _,
+                remaining_volume: _,
+            } => AuditEvent::SendOutcome {
+                client_order_id: client_order_id.clone(),
+                outcome: "partially_closed".to_string(),
+                order_ticket: None,
+                deal_ticket: None,
+                price: None,
+            },
             OrderEvent::Closed {
                 client_order_id,
                 reason: _,

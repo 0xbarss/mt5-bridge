@@ -101,6 +101,54 @@ client.shutdown()
 
 ---
 
+## Close-By (Hedging Close)
+
+Close a position by an opposite one — this is MT5's hedging close-by operation where a new order closes an existing position by opening an opposite position at the same volume, netting both out.
+
+### Rust
+
+```rust,no_run
+use mt5_bridge::{OrderRequest, OrderType, TradeAction, EA_DEFAULT_MAGIC};
+
+// position_ticket is the ticket of the existing position to close
+// opposite_position_ticket is the ticket of the opposite position to close against
+let close_req = OrderRequest::buy("EURUSD", 0.1)
+    .position(position_ticket)
+    .position_by(opposite_position_ticket)
+    .trade_action(TradeAction::CloseBy)
+    .magic(EA_DEFAULT_MAGIC)
+    .comment("close_by_hedge");
+
+let result = client.order_send(&close_req)?;
+println!("Close-By result: retcode={} deal={} order={}", result.retcode, result.deal, result.order);
+```
+
+### Python
+
+```python
+# position_ticket: ticket of the existing position to close
+# opposite_position_ticket: ticket of the opposite position
+result = client.order_send(
+    symbol="EURUSD",
+    order_type="buy",           # buy closes a sell position; sell closes a buy position
+    volume=0.1,
+    position=position_ticket,
+    position_by=opposite_position_ticket,
+    trade_action="close_by",    # or mb.TradeAction.CLOSE_BY / mb.TRADE_ACTION_CLOSE_BY
+    magic=mb.EA_DEFAULT_MAGIC,
+    comment="close_by_hedge",
+)
+print(result.retcode, result.order, result.deal, result.position)
+```
+
+Notes:
+- `trade_action="close_by"` requires both `position` and `position_by` to be set (>0).
+- `order_type` must be `buy` (closing a sell position) or `sell` (closing a buy position).
+- `price` is derived from the current market (ask for buy, bid for sell) — do not supply it explicitly.
+- `stop_loss`/`take_profit` and stops-level checks are not applied to Close-By operations.
+
+---
+
 ## Pending Orders with Expiration & Cancellation
 
 ### Rust

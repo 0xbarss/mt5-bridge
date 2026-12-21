@@ -243,6 +243,7 @@ fn fuzz_order_request_validation_extreme_values() {
                         type_time: None,
                         position: None,
                         position_by: None,
+                        trade_action: None,
                     };
 
                     // Must return Ok or Err, never panic

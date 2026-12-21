@@ -161,6 +161,35 @@ pub enum OrderTypeTime {
     SpecifiedDay = 3,
 }
 
+/// Trade request action matching MT5 `ENUM_TRADE_REQUEST_ACTIONS`.
+///
+/// On the wire `0` means `Deal` (default), `1` = `CloseBy`. The MQL5 EA maps
+/// wire code `1` to `TRADE_ACTION_CLOSE_BY` (10).
+#[repr(i32)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum TradeAction {
+    Deal = 0,
+    CloseBy = 1,
+}
+
+impl TradeAction {
+    /// Explicit wire code used in optional trailing request fields (0 = Deal).
+    pub fn wire_code(self) -> u8 {
+        match self {
+            TradeAction::Deal => 0,
+            TradeAction::CloseBy => 1,
+        }
+    }
+
+    pub fn from_wire_code(code: u8) -> Option<Self> {
+        match code {
+            0 => Some(TradeAction::Deal),
+            1 => Some(TradeAction::CloseBy),
+            _ => None,
+        }
+    }
+}
+
 impl OrderTypeTime {
     pub fn to_mt5(self) -> i32 {
         match self {

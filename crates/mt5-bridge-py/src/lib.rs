@@ -25,7 +25,8 @@ mod streaming;
 mod wal;
 use constants::{
     order_type_name, parse_copy_ticks_flags, parse_filling_mode, parse_order_type, parse_timeframe,
-    parse_type_time, PyFillingModeArg, PyOrderTypeArg, PyOrderTypeTimeArg, PyTimeframeArg,
+    parse_trade_action, parse_type_time, PyFillingModeArg, PyOrderTypeArg, PyOrderTypeTimeArg,
+    PyTimeframeArg, PyTradeActionArg,
 };
 use errors::to_py_err;
 use numpy_out::{
@@ -2756,7 +2757,7 @@ impl Client {
     /// Bypasses `OrderManager` idempotency/unknown-state gating and `RiskEngine`
     /// portfolio limits. Prefer `OrderManager.submit_order` for managed trading.
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (symbol, order_type, volume, price, sl=0.0, tp=0.0, comment="", deviation=None, expiration=None, magic=None, client_order_id=None, type_filling=None, stop_limit=0.0, type_time=None, position=None, position_by=None))]
+    #[pyo3(signature = (symbol, order_type, volume, price, sl=0.0, tp=0.0, comment="", deviation=None, expiration=None, magic=None, client_order_id=None, type_filling=None, stop_limit=0.0, type_time=None, position=None, position_by=None, trade_action=None))]
     fn order_send<'py>(
         &self,
         py: Python<'py>,
@@ -2776,10 +2777,12 @@ impl Client {
         type_time: Option<PyOrderTypeTimeArg>,
         position: Option<u64>,
         position_by: Option<u64>,
+        trade_action: Option<PyTradeActionArg>,
     ) -> PyResult<Py<PyTradeResult>> {
         let ot = parse_order_type(order_type)?;
         let filling = type_filling.map(parse_filling_mode).transpose()?;
         let time_policy = type_time.map(parse_type_time).transpose()?;
+        let action_policy = trade_action.map(parse_trade_action).transpose()?;
         let req = OrderRequest {
             symbol: symbol.to_string(),
             order_type: ot,
@@ -2797,6 +2800,7 @@ impl Client {
             type_time: time_policy,
             position,
             position_by,
+            trade_action: action_policy,
         };
         let result = py
             .detach(|| self.inner.order_send(&req))
@@ -3844,7 +3848,7 @@ impl AsyncClient {
     /// Bypasses `OrderManager` idempotency/unknown-state gating and `RiskEngine`
     /// portfolio limits. Prefer `OrderManager.submit_order` for managed trading.
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (symbol, order_type, volume, price, sl=0.0, tp=0.0, comment="", deviation=None, expiration=None, magic=None, client_order_id=None, type_filling=None, stop_limit=0.0, type_time=None, position=None, position_by=None))]
+    #[pyo3(signature = (symbol, order_type, volume, price, sl=0.0, tp=0.0, comment="", deviation=None, expiration=None, magic=None, client_order_id=None, type_filling=None, stop_limit=0.0, type_time=None, position=None, position_by=None, trade_action=None))]
     async fn order_send(
         &self,
         symbol: &str,
@@ -3863,11 +3867,13 @@ impl AsyncClient {
         type_time: Option<PyOrderTypeTimeArg>,
         position: Option<u64>,
         position_by: Option<u64>,
+        trade_action: Option<PyTradeActionArg>,
     ) -> PyResult<PyTradeResult> {
         let inner = Arc::clone(&self.inner);
         let ot = parse_order_type(order_type)?;
         let filling = type_filling.map(parse_filling_mode).transpose()?;
         let time_policy = type_time.map(parse_type_time).transpose()?;
+        let action_policy = trade_action.map(parse_trade_action).transpose()?;
         let symbol = symbol.to_string();
         let comment = comment.to_string();
         let result = self
@@ -3889,6 +3895,7 @@ impl AsyncClient {
                     type_time: time_policy,
                     position,
                     position_by,
+                    trade_action: action_policy,
                 };
                 inner.order_send(&req)
             })

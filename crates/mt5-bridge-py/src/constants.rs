@@ -3,7 +3,7 @@
 use std::str::FromStr;
 
 use mt5_bridge::{
-    CopyTicksFlags, FillingMode, OrderType, OrderTypeTime, Timeframe, EA_DEFAULT_MAGIC,
+    CopyTicksFlags, FillingMode, OrderType, OrderTypeTime, Timeframe, TradeAction, EA_DEFAULT_MAGIC,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -52,6 +52,8 @@ const ORDER_TYPE_TIME_VARIANTS: &[(&str, i32)] = &[
     ("SPECIFIED", 2),
     ("SPECIFIED_DAY", 3),
 ];
+
+const TRADE_ACTION_VARIANTS: &[(&str, i32)] = &[("DEAL", 1), ("CLOSE_BY", 7)];
 
 const DEAL_ENTRY_VARIANTS: &[(&str, i32)] = &[("IN", 0), ("OUT", 1), ("INOUT", 2), ("OUT_BY", 3)];
 
@@ -257,6 +259,33 @@ pub(crate) fn parse_type_time(arg: PyOrderTypeTimeArg) -> PyResult<OrderTypeTime
     }
 }
 
+/// Input argument accepting either a trade-action string (e.g. `"close_by"`) or MT5
+/// `ENUM_TRADE_REQUEST_ACTIONS` integer constant (`1`=DEAL, `10`=CLOSE_BY).
+#[derive(Clone, Debug, FromPyObject)]
+pub(crate) enum PyTradeActionArg {
+    Str(String),
+    Int(i32),
+}
+
+/// Parse a trade request action from a string name or MT5 `ENUM_TRADE_REQUEST_ACTIONS`
+/// integer constant.
+pub(crate) fn parse_trade_action(arg: PyTradeActionArg) -> PyResult<TradeAction> {
+    match arg {
+        PyTradeActionArg::Str(s) => match s.to_ascii_lowercase().as_str() {
+            "deal" => Ok(TradeAction::Deal),
+            "close_by" => Ok(TradeAction::CloseBy),
+            _ => Err(PyValueError::new_err(format!("unknown trade action: {s}"))),
+        },
+        PyTradeActionArg::Int(v) => match v {
+            1 => Ok(TradeAction::Deal),
+            7 => Ok(TradeAction::CloseBy),
+            _ => Err(PyValueError::new_err(format!(
+                "unknown trade action constant: {v}"
+            ))),
+        },
+    }
+}
+
 fn build_int_enum<'py>(
     py: Python<'py>,
     int_enum_cls: &Bound<'py, PyAny>,
@@ -342,6 +371,15 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
         "OrderTypeTime",
         "ORDER_TIME_",
         ORDER_TYPE_TIME_VARIANTS,
+    )?;
+    register_enum_and_constants(
+        py,
+        m,
+        &constants_mod,
+        &int_enum_cls,
+        "TradeAction",
+        "TRADE_ACTION_",
+        TRADE_ACTION_VARIANTS,
     )?;
     register_enum_and_constants(
         py,

@@ -99,6 +99,9 @@ from .constants import (
     OrderTypeTime as OrderTypeTime,
     TickFlag as TickFlag,
     Timeframe as Timeframe,
+    TradeAction as TradeAction,
+    TRADE_ACTION_CLOSE_BY as TRADE_ACTION_CLOSE_BY,
+    TRADE_ACTION_DEAL as TRADE_ACTION_DEAL,
     TradeRetcode as TradeRetcode,
 )
 
@@ -108,6 +111,7 @@ TimeframeArg: TypeAlias = str | int | Timeframe
 OrderTypeArg: TypeAlias = str | int | OrderType
 FillingModeArg: TypeAlias = str | int | FillingMode
 OrderTypeTimeArg: TypeAlias = str | int | OrderTypeTime
+TradeActionArg: TypeAlias = str | int | TradeAction
 
 # ---------------------------------------------------------------------------
 # Exceptions & retcode helpers
@@ -1245,6 +1249,7 @@ class ReconnectingClient:
         type_time: OrderTypeTimeArg | None = None,
         position: int | None = None,
         position_by: int | None = None,
+        trade_action: TradeActionArg | None = None,
     ) -> TrackedOrder: ...
     async def close_position(
         self, ticket: int, magic: int = 0
@@ -1399,6 +1404,7 @@ class _SyncClientApi:
         type_time: OrderTypeTimeArg | None = None,
         position: int | None = None,
         position_by: int | None = None,
+        trade_action: TradeActionArg | None = None,
     ) -> PyTradeResult: ...
     def order_close(
         self,
@@ -1657,6 +1663,7 @@ class _AsyncClientApi:
         type_time: OrderTypeTimeArg | None = None,
         position: int | None = None,
         position_by: int | None = None,
+        trade_action: TradeActionArg | None = None,
     ) -> PyTradeResult: ...
     async def order_close(
         self,
@@ -2056,6 +2063,7 @@ class OrderManager:
         type_time: OrderTypeTimeArg | None = None,
         position: int | None = None,
         position_by: int | None = None,
+        trade_action: TradeActionArg | None = None,
     ) -> TrackedOrder: ...
     def retry_order(
         self,
@@ -2076,6 +2084,7 @@ class OrderManager:
         type_time: OrderTypeTimeArg | None = None,
         position: int | None = None,
         position_by: int | None = None,
+        trade_action: TradeActionArg | None = None,
     ) -> TrackedOrder: ...
     def reconcile(self, client: Client) -> ReconciliationReport: ...
     def reconcile_until_settled(
@@ -2201,6 +2210,7 @@ class DryRunBackend:
         type_time: OrderTypeTimeArg | None = None,
         position: int | None = None,
         position_by: int | None = None,
+        trade_action: TradeActionArg | None = None,
     ) -> PyTradeResult: ...
     def order_close_with_magic(self, ticket: int, magic: int) -> PyTradeResult: ...
     def order_modify_with_magic(
@@ -2281,6 +2291,7 @@ class ReplayBackend:
         type_time: OrderTypeTimeArg | None = None,
         position: int | None = None,
         position_by: int | None = None,
+        trade_action: TradeActionArg | None = None,
     ) -> PyTradeResult: ...
     def order_close_with_magic(self, ticket: int, magic: int) -> PyTradeResult: ...
     def order_modify_with_magic(

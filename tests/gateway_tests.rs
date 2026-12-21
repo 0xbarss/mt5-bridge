@@ -658,6 +658,7 @@ async fn test_gateway_position_book_tracking_and_queries() {
         type_time: None,
         position: None,
         position_by: None,
+        trade_action: None,
     };
     let tracked = gateway.submit_order(req).await.unwrap();
     let ticket = tracked.position_ticket;

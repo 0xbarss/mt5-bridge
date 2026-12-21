@@ -109,6 +109,26 @@ void HandleOrderSend(long h, const uchar &payload[], uint len) {
         SafeUnpackU64(payload, off, len, position_by);
     }
 
+    // Optional trailing trade action: 0 = DEAL (default), 1 = CLOSE_BY.
+    // Absent on older clients -> DEAL.
+    uchar trade_action_wire = 0;
+    if ((uint)off + 1 <= len) {
+        SafeUnpackU8(payload, off, len, trade_action_wire);
+    }
+    if (trade_action_wire > 1) {
+        Print("MT5Bridge: invalid trade_action wire code ", (int)trade_action_wire, " for sym=", sym);
+        SendError(h);
+        return;
+    }
+    bool is_close_by = (trade_action_wire == 1);
+
+    // Close-By requires both position and position_by to be set.
+    if (is_close_by && (position == 0 || position_by == 0)) {
+        Print("MT5Bridge: Close-By requires both position and position_by for sym=", sym);
+        SendError(h);
+        return;
+    }
+
     // If magic enforcement is enabled, reject any order whose custom magic does not match InpMagicNumber
     if (InpEnforceMagicNumber && InpMagicNumber > 0 && magic > 0 && (long)magic != InpMagicNumber) {
         Print("MT5Bridge: rejected order — order magic (", magic,
@@ -211,9 +231,8 @@ void HandleOrderSend(long h, const uchar &payload[], uint len) {
     // sl == 0.0 is the "no stop" sentinel that MT5 understands. When
     // InpRequireStopLoss is enabled, orders without SL are rejected so a
     // malformed request from any client cannot slip through unprotected.
-    // Strategies that manage their own protection externally can set
-    // InpRequireStopLoss = false to allow unprotected orders.
-    if (InpRequireStopLoss && sl <= 0.0) {
+    // Close-By operations do not use a stop loss, so they are exempt.
+    if (!is_close_by && InpRequireStopLoss && sl <= 0.0) {
         Print("MT5Bridge: refusing an order without a stop loss — sym=", sym, " (sl=", DoubleToString(sl, 8), ")");
         SendError(h);
         return;
@@ -223,45 +242,64 @@ void HandleOrderSend(long h, const uchar &payload[], uint len) {
     ENUM_ORDER_TYPE order_type = ORDER_TYPE_BUY;
     double req_price = price;
 
-    switch (otype) {
-        case 0: // Market Buy
-            action     = TRADE_ACTION_DEAL;
-            order_type = ORDER_TYPE_BUY;
-            req_price  = SymbolInfoDouble(sym, SYMBOL_ASK);
-            break;
-        case 1: // Market Sell
-            action     = TRADE_ACTION_DEAL;
-            order_type = ORDER_TYPE_SELL;
-            req_price  = SymbolInfoDouble(sym, SYMBOL_BID);
-            break;
-        case 2: // Buy Limit
-            action     = TRADE_ACTION_PENDING;
-            order_type = ORDER_TYPE_BUY_LIMIT;
-            break;
-        case 3: // Sell Limit
-            action     = TRADE_ACTION_PENDING;
-            order_type = ORDER_TYPE_SELL_LIMIT;
-            break;
-        case 4: // Buy Stop
-            action     = TRADE_ACTION_PENDING;
-            order_type = ORDER_TYPE_BUY_STOP;
-            break;
-        case 5: // Sell Stop
-            action     = TRADE_ACTION_PENDING;
-            order_type = ORDER_TYPE_SELL_STOP;
-            break;
-        case 6: // Buy Stop Limit
-            action     = TRADE_ACTION_PENDING;
-            order_type = ORDER_TYPE_BUY_STOP_LIMIT;
-            break;
-        case 7: // Sell Stop Limit
-            action     = TRADE_ACTION_PENDING;
-            order_type = ORDER_TYPE_SELL_STOP_LIMIT;
-            break;
-        default:
-            Print("MT5Bridge: unsupported order type: ", otype, " for sym=", sym);
-            SendError(h);
-            return;
+    if (is_close_by) {
+        // Close-By: close a position by an opposite one (hedging).
+        action = TRADE_ACTION_CLOSE_BY;
+        switch (otype) {
+            case 0: // Market Buy closing against a Sell position
+                order_type = ORDER_TYPE_BUY;
+                req_price  = SymbolInfoDouble(sym, SYMBOL_ASK);
+                break;
+            case 1: // Market Sell closing against a Buy position
+                order_type = ORDER_TYPE_SELL;
+                req_price  = SymbolInfoDouble(sym, SYMBOL_BID);
+                break;
+            default:
+                Print("MT5Bridge: unsupported order type for Close-By: ", otype, " for sym=", sym);
+                SendError(h);
+                return;
+        }
+    } else {
+        switch (otype) {
+            case 0: // Market Buy
+                action     = TRADE_ACTION_DEAL;
+                order_type = ORDER_TYPE_BUY;
+                req_price  = SymbolInfoDouble(sym, SYMBOL_ASK);
+                break;
+            case 1: // Market Sell
+                action     = TRADE_ACTION_DEAL;
+                order_type = ORDER_TYPE_SELL;
+                req_price  = SymbolInfoDouble(sym, SYMBOL_BID);
+                break;
+            case 2: // Buy Limit
+                action     = TRADE_ACTION_PENDING;
+                order_type = ORDER_TYPE_BUY_LIMIT;
+                break;
+            case 3: // Sell Limit
+                action     = TRADE_ACTION_PENDING;
+                order_type = ORDER_TYPE_SELL_LIMIT;
+                break;
+            case 4: // Buy Stop
+                action     = TRADE_ACTION_PENDING;
+                order_type = ORDER_TYPE_BUY_STOP;
+                break;
+            case 5: // Sell Stop
+                action     = TRADE_ACTION_PENDING;
+                order_type = ORDER_TYPE_SELL_STOP;
+                break;
+            case 6: // Buy Stop Limit
+                action     = TRADE_ACTION_PENDING;
+                order_type = ORDER_TYPE_BUY_STOP_LIMIT;
+                break;
+            case 7: // Sell Stop Limit
+                action     = TRADE_ACTION_PENDING;
+                order_type = ORDER_TYPE_SELL_STOP_LIMIT;
+                break;
+            default:
+                Print("MT5Bridge: unsupported order type: ", otype, " for sym=", sym);
+                SendError(h);
+                return;
+        }
     }
 
     // Broker constraint validation: tick size & stops level distance
@@ -352,7 +390,8 @@ void HandleOrderSend(long h, const uchar &payload[], uint len) {
         }
     }
 
-    // Directional and stops level validation
+    // Directional and stops level validation (not applicable to Close-By).
+    if (!is_close_by) {
     if (action == TRADE_ACTION_DEAL) {
         if (order_type == ORDER_TYPE_BUY) {
             if (sl > 0.0 && (bid - sl) < min_stop_dist - 1e-8) {
@@ -446,6 +485,7 @@ void HandleOrderSend(long h, const uchar &payload[], uint len) {
                 return;
             }
         }
+    }
     }
 
     double norm_price = NormalizeDouble(req_price, sym_digits);

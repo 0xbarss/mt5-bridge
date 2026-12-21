@@ -975,6 +975,12 @@ fn test_canonical_fingerprint_covers_material_fields() {
         base.canonical_fingerprint(),
         base.clone().position_by(20).canonical_fingerprint()
     );
+    assert_ne!(
+        base.canonical_fingerprint(),
+        base.clone()
+            .trade_action(TradeAction::CloseBy)
+            .canonical_fingerprint()
+    );
 }
 
 #[test]

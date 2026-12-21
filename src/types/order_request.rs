@@ -1,5 +1,5 @@
 use crate::error::{Mt5Error, Result};
-use crate::types::order_enums::{FillingMode, OrderType, OrderTypeTime};
+use crate::types::order_enums::{FillingMode, OrderType, OrderTypeTime, TradeAction};
 use crate::types::symbol::SymbolInfo;
 use crate::types::wire_id::{
     truncate_utf8, wire_id, MAX_CLIENT_ORDER_ID_BYTES, MT5_COMMENT_MAX_BYTES, WIRE_COMMENT_PREFIX,
@@ -36,6 +36,10 @@ pub struct OrderRequest {
     /// Opposite position ticket for close-by operations.
     #[serde(default)]
     pub position_by: Option<u64>,
+    /// Trade request action; `None` defaults to `Deal`. `CloseBy` requires
+    /// both `position` and `position_by` to be set.
+    #[serde(default)]
+    pub trade_action: Option<TradeAction>,
 }
 
 impl OrderRequest {
@@ -58,6 +62,7 @@ impl OrderRequest {
             type_time: None,
             position: None,
             position_by: None,
+            trade_action: None,
         }
     }
 
@@ -80,6 +85,7 @@ impl OrderRequest {
             type_time: None,
             position: None,
             position_by: None,
+            trade_action: None,
         }
     }
 
@@ -107,6 +113,7 @@ impl OrderRequest {
             type_time: None,
             position: None,
             position_by: None,
+            trade_action: None,
         }
     }
 
@@ -175,6 +182,11 @@ impl OrderRequest {
         self
     }
 
+    pub fn trade_action(mut self, action: TradeAction) -> Self {
+        self.trade_action = Some(action);
+        self
+    }
+
     // ---- Typed constructors (alongside the primitive API) ----
 
     /// Create a new market Buy order request with typed units.
@@ -196,6 +208,7 @@ impl OrderRequest {
             type_time: None,
             position: None,
             position_by: None,
+            trade_action: None,
         }
     }
 
@@ -218,6 +231,7 @@ impl OrderRequest {
             type_time: None,
             position: None,
             position_by: None,
+            trade_action: None,
         }
     }
 
@@ -245,6 +259,7 @@ impl OrderRequest {
             type_time: None,
             position: None,
             position_by: None,
+            trade_action: None,
         }
     }
 
@@ -330,6 +345,7 @@ impl OrderRequest {
             type_time: None,
             position: None,
             position_by: None,
+            trade_action: None,
         }
     }
 
@@ -355,6 +371,7 @@ impl OrderRequest {
             type_time: None,
             position: None,
             position_by: None,
+            trade_action: None,
         }
     }
 }
@@ -402,6 +419,7 @@ pub struct OrderRequestBuilder {
     type_time: Option<OrderTypeTime>,
     position: Option<u64>,
     position_by: Option<u64>,
+    trade_action: Option<TradeAction>,
 }
 
 impl OrderRequestBuilder {
@@ -429,6 +447,7 @@ impl OrderRequestBuilder {
             type_time: None,
             position: None,
             position_by: None,
+            trade_action: None,
         }
     }
 
@@ -505,6 +524,11 @@ impl OrderRequestBuilder {
         self
     }
 
+    pub fn trade_action(mut self, action: TradeAction) -> Self {
+        self.trade_action = Some(action);
+        self
+    }
+
     /// Build the [`OrderRequest`], running validation first.
     ///
     /// Returns an error if the request fails [`OrderRequest::validate`]
@@ -527,6 +551,7 @@ impl OrderRequestBuilder {
             type_time: self.type_time,
             position: self.position,
             position_by: self.position_by,
+            trade_action: self.trade_action,
         };
         req.validate()?;
         Ok(req)
@@ -645,6 +670,17 @@ impl OrderRequest {
                 }
             }
         }
+        if matches!(self.trade_action, Some(TradeAction::CloseBy)) {
+            match (self.position, self.position_by) {
+                (Some(p), Some(pb)) if p > 0 && pb > 0 => {}
+                _ => {
+                    return Err(Mt5Error::Other(
+                        "Close-By order requires both position and position_by to be set"
+                            .to_string(),
+                    ))
+                }
+            }
+        }
         Ok(())
     }
 
@@ -681,7 +717,7 @@ impl OrderRequest {
     /// same string can be reproduced by the EA-side cache validation.
     pub fn canonical_fingerprint(&self) -> String {
         format!(
-            "v1|symbol={}|type={}|volume={:.8}|price={:.8}|sl={:.8}|tp={:.8}|stop_limit={:.8}|comment={}|deviation={}|expiration={}|magic={}|filling={}|time={}|position={}|position_by={}",
+            "v1|symbol={}|type={}|volume={:.8}|price={:.8}|sl={:.8}|tp={:.8}|stop_limit={:.8}|comment={}|deviation={}|expiration={}|magic={}|filling={}|time={}|position={}|position_by={}|trade_action={}",
             self.symbol.to_ascii_uppercase(),
             self.order_type as i32,
             self.volume,
@@ -697,6 +733,7 @@ impl OrderRequest {
             self.type_time.map_or(0, |m| m.wire_code()),
             self.position.unwrap_or(0),
             self.position_by.unwrap_or(0),
+            self.trade_action.map_or(0, |a| a.wire_code()),
         )
     }
 

@@ -492,7 +492,8 @@ let req = OrderRequest::pending("EURUSD", OrderType::BuyLimit, 0.1, 1.0820)
     .type_filling(FillingMode::Ioc)
     .type_time(OrderTypeTime::Specified)
     .position(101)
-    .position_by(202);
+    .position_by(202)
+    .trade_action(TradeAction::CloseBy);
 ```
 
 ### `OrderType`
@@ -514,6 +515,11 @@ MT5 `ENUM_ORDER_TYPE_FILLING`: `Fok`, `Ioc`, `Return`.
 MT5 `ENUM_ORDER_TYPE_TIME`: `Gtc`, `Day`, `Specified`, `SpecifiedDay`.
 - `to_mt5(self) -> i32` / `from_mt5(value: i32) -> Option<Self>`: MT5 enum conversion (`0`=GTC, `1`=DAY, `2`=SPECIFIED, `3`=SPECIFIED_DAY).
 - `wire_code(self) -> u8` / `from_wire_code(code: u8) -> Option<Self>`: Optional trailing wire code (`1`=GTC, `2`=DAY, `3`=SPECIFIED, `4`=SPECIFIED_DAY; `0` means auto).
+
+### `TradeAction`
+
+MT5 `ENUM_TRADE_REQUEST_ACTIONS`: `Deal`, `CloseBy`.
+- `wire_code(self) -> u8` / `from_wire_code(code: u8) -> Option<Self>`: Optional trailing wire code (`0`=DEAL, `1`=CLOSE_BY; `0` means DEAL).
 
 ### `TradeStatus`
 

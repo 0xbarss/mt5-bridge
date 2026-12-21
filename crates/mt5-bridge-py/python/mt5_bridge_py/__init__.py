@@ -17,3 +17,4 @@ TimeframeArg = str | int | Timeframe
 OrderTypeArg = str | int | OrderType
 FillingModeArg = str | int | FillingMode
 OrderTypeTimeArg = str | int | OrderTypeTime
+TradeActionArg = str | int | TradeAction

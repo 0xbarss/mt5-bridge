@@ -15,8 +15,8 @@ use mt5_bridge::types::{
 };
 
 use crate::constants::{
-    order_type_name, parse_filling_mode, parse_order_type, parse_type_time, PyFillingModeArg,
-    PyOrderTypeArg, PyOrderTypeTimeArg,
+    order_type_name, parse_filling_mode, parse_order_type, parse_trade_action, parse_type_time,
+    PyFillingModeArg, PyOrderTypeArg, PyOrderTypeTimeArg, PyTradeActionArg,
 };
 use crate::errors::{
     classify_retcode, to_py_err, ExecutionUnknown, PreflightRejected, PyRetcodeClass, Rejected,
@@ -627,7 +627,7 @@ impl PyOrderManager {
     }
 
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (client, symbol, order_type, volume, price=0.0, sl=0.0, tp=0.0, comment="", deviation=None, expiration=None, client_order_id=None, type_filling=None, stop_limit=0.0, type_time=None, position=None, position_by=None))]
+    #[pyo3(signature = (client, symbol, order_type, volume, price=0.0, sl=0.0, tp=0.0, comment="", deviation=None, expiration=None, client_order_id=None, type_filling=None, stop_limit=0.0, type_time=None, position=None, position_by=None, trade_action=None))]
     fn submit_order(
         &self,
         py: Python<'_>,
@@ -647,10 +647,12 @@ impl PyOrderManager {
         type_time: Option<PyOrderTypeTimeArg>,
         position: Option<u64>,
         position_by: Option<u64>,
+        trade_action: Option<PyTradeActionArg>,
     ) -> PyResult<PyTrackedOrder> {
         let ot = parse_order_type(order_type)?;
         let filling = type_filling.map(parse_filling_mode).transpose()?;
         let time_policy = type_time.map(parse_type_time).transpose()?;
+        let action_policy = trade_action.map(parse_trade_action).transpose()?;
         let req = OrderRequest {
             symbol: symbol.to_string(),
             order_type: ot,
@@ -668,6 +670,7 @@ impl PyOrderManager {
             type_time: time_policy,
             position,
             position_by,
+            trade_action: action_policy,
         };
         let backend = &*client.inner;
         let tracked = py
@@ -677,7 +680,7 @@ impl PyOrderManager {
     }
 
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (client, previous_client_order_id, symbol, order_type, volume, price=0.0, sl=0.0, tp=0.0, comment="", deviation=None, expiration=None, client_order_id=None, type_filling=None, stop_limit=0.0, type_time=None, position=None, position_by=None))]
+    #[pyo3(signature = (client, previous_client_order_id, symbol, order_type, volume, price=0.0, sl=0.0, tp=0.0, comment="", deviation=None, expiration=None, client_order_id=None, type_filling=None, stop_limit=0.0, type_time=None, position=None, position_by=None, trade_action=None))]
     fn retry_order(
         &self,
         py: Python<'_>,
@@ -698,10 +701,12 @@ impl PyOrderManager {
         type_time: Option<PyOrderTypeTimeArg>,
         position: Option<u64>,
         position_by: Option<u64>,
+        trade_action: Option<PyTradeActionArg>,
     ) -> PyResult<PyTrackedOrder> {
         let ot = parse_order_type(order_type)?;
         let filling = type_filling.map(parse_filling_mode).transpose()?;
         let time_policy = type_time.map(parse_type_time).transpose()?;
+        let action_policy = trade_action.map(parse_trade_action).transpose()?;
         let req = OrderRequest {
             symbol: symbol.to_string(),
             order_type: ot,
@@ -719,6 +724,7 @@ impl PyOrderManager {
             type_time: time_policy,
             position,
             position_by,
+            trade_action: action_policy,
         };
         let backend = &*client.inner;
         let tracked = py

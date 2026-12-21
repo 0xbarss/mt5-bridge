@@ -263,7 +263,7 @@ client.shutdown()
 
 | Method | Returns | Description |
 | :--- | :--- | :--- |
-| `client.order_send(symbol, order_type, volume, price, sl=0.0, tp=0.0, comment="", deviation=None, expiration=None, magic=None, client_order_id=None, type_filling=None, stop_limit=0.0, type_time=None, position=None, position_by=None)` | `PyTradeResult` | Market or pending order. `type_filling` in {FOK, IOC, RETURN} / FillingMode / int 0-2; `None` lets the EA auto-select via `GetSymbolFillingMode`. `type_time` in {gtc, day, specified, specified_day} / OrderTypeTime / int 0-3; `None` defaults to GTC, or SPECIFIED when `expiration` is set. `stop_limit` is the trigger price for stop-limit orders; `position` and `position_by` are position tickets forwarded to `MqlTradeRequest`. order_type in {buy, sell, buy_limit, sell_limit, buy_stop, sell_stop} |
+| `client.order_send(symbol, order_type, volume, price, sl=0.0, tp=0.0, comment="", deviation=None, expiration=None, magic=None, client_order_id=None, type_filling=None, stop_limit=0.0, type_time=None, position=None, position_by=None, trade_action=None)` | `PyTradeResult` | Market or pending order. `type_filling` in {FOK, IOC, RETURN} / FillingMode / int 0-2; `None` lets the EA auto-select via `GetSymbolFillingMode`. `type_time` in {gtc, day, specified, specified_day} / OrderTypeTime / int 0-3; `None` defaults to GTC, or SPECIFIED when `expiration` is set. `stop_limit` is the trigger price for stop-limit orders; `position` and `position_by` are position tickets forwarded to `MqlTradeRequest`. `trade_action` in {"deal", "close_by"} / TradeAction / int 1 or 7; `None` defaults to DEAL. CLOSE_BY closes a position by an opposite one (hedging) and requires both `position` and `position_by`. order_type in {buy, sell, buy_limit, sell_limit, buy_stop, sell_stop, buy_stop_limit, sell_stop_limit} |
 | `client.order_close(ticket)` | `PyTradeResult` | Close position / cancel pending order |
 | `client.order_close_with_magic(ticket, magic)` | `PyTradeResult` | Close with magic-number ownership check |
 | `client.order_modify(ticket, sl_mode, sl, tp_mode, tp)` | `PyTradeResult` | Modify SL/TP (modes: keep, clear, set) |
@@ -283,6 +283,7 @@ Order enums and constants are exposed at both the package root and `mt5_bridge_p
 - `OrderType` / `ORDER_TYPE_*` — order type (`buy`, `sell`, `buy_limit`, ... or `OrderType.*` / int `0`-`5`).
 - `FillingMode` / `FILLING_MODE_*` — `FOK` (`0`), `IOC` (`1`), `RETURN` (`2`).
 - `OrderTypeTime` / `ORDER_TIME_*` — `GTC` (`0`), `DAY` (`1`), `SPECIFIED` (`2`), `SPECIFIED_DAY` (`3`). `order_send`/`submit_order` accept the enum, its int code, or a case-insensitive string (`"gtc"`, `"day"`, `"specified"`, `"specified_day"`).
+- `TradeAction` / `TRADE_ACTION_*` — `DEAL` (`1`), `CLOSE_BY` (`7`). `order_send`/`submit_order` accept the enum, its int code, or a case-insensitive string (`"deal"`, `"close_by"`). `None` defaults to `DEAL`.
 
 ---
 
@@ -568,7 +569,7 @@ Invalid values raise `ValueError`. A `SessionConfig` instance can be passed as `
 | `await rc.reconcile()` | `PyReconciliationReport` | Reconcile broker state |
 | `await rc.position_book()` | `PositionBook` | Position book snapshot |
 | `await rc.copy_rates(symbol, timeframe, from_, to)` | `list[PyRate]` | OHLCV rates |
-| `await rc.submit_order(symbol, order_type, volume, price=0.0, sl=0.0, tp=0.0, comment="", deviation=None, expiration=None, client_order_id=None, type_filling=None, stop_limit=0.0, type_time=None, position=None, position_by=None)` | `PyTrackedOrder` | Submit order (strategy magic applied automatically) |
+| `await rc.submit_order(symbol, order_type, volume, price=0.0, sl=0.0, tp=0.0, comment="", deviation=None, expiration=None, client_order_id=None, type_filling=None, stop_limit=0.0, type_time=None, position=None, position_by=None, trade_action=None)` | `PyTrackedOrder` | Submit order (strategy magic applied automatically) |
 | `await rc.close_position(ticket, magic=0)` | `PyTradeResult` | Close position |
 | `await rc.modify_order(ticket, magic, sl_mode, sl_price, tp_mode, tp_price)` | `PyTradeResult` | Modify SL/TP |
 | `await rc.order_modify(ticket, sl_mode, sl_price, tp_mode, tp_price)` | `PyTradeResult` | Modify SL/TP with `rc.strategy_magic` |

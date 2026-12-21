@@ -872,6 +872,7 @@ mod tests {
             type_time: None,
             position: None,
             position_by: None,
+            trade_action: None,
         };
         TrackedOrder::new(&req, client_order_id)
     }

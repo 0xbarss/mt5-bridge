@@ -588,11 +588,13 @@ impl DirectClient {
         // 1 = FOK, 2 = IOC, 3 = RETURN. Old terminals ignore the trailing byte.
         writer.push_u8(req.type_filling.map_or(0, |m| m.wire_code()));
         // Optional trailing order fields: stop_limit (f64), type_time (u8; 0 = auto),
-        // position (u64), position_by (u64). Older EAs ignore bytes past the filling byte.
+        // position (u64), position_by (u64), trade_action (u8; 0 = Deal, 1 = CloseBy).
+        // Older EAs ignore bytes past the filling byte.
         writer.push_f64(req.stop_limit);
         writer.push_u8(req.type_time.map_or(0, |m| m.wire_code()));
         writer.push_u64(req.position.unwrap_or(0));
         writer.push_u64(req.position_by.unwrap_or(0));
+        writer.push_u8(req.trade_action.map_or(0, |m| m.wire_code()));
 
         let timeout = self.conn.config().order_timeout;
         let outcome = self.request(ProtocolCmd::OrderSend, writer.into_bytes(), timeout);
@@ -3096,10 +3098,10 @@ mod tests {
 
     #[test]
     fn order_send_wire_encodes_optional_request_fields() {
-        use crate::types::OrderTypeTime;
+        use crate::types::{OrderTypeTime, TradeAction};
         use std::sync::mpsc;
 
-        let (tx, rx) = mpsc::channel::<(u8, f64, u8, u64, u64)>();
+        let (tx, rx) = mpsc::channel::<(u8, f64, u8, u64, u64, u8)>();
         let (client_stream, mut server_stream) = tokio::io::duplex(16 * 1024);
         let server_thread = std::thread::spawn(move || {
             let rt = tokio::runtime::Builder::new_current_thread()
@@ -3139,9 +3141,17 @@ mod tests {
                         let type_time = reader.read_u8().unwrap();
                         let position = reader.read_u64().unwrap();
                         let position_by = reader.read_u64().unwrap();
+                        let trade_action = reader.read_u8().unwrap();
                         assert_eq!(reader.remaining(), 0);
-                        tx.send((filling, stop_limit, type_time, position, position_by))
-                            .unwrap();
+                        tx.send((
+                            filling,
+                            stop_limit,
+                            type_time,
+                            position,
+                            position_by,
+                            trade_action,
+                        ))
+                        .unwrap();
 
                         let res = Mt5TradeResult {
                             retcode: 10009,
@@ -3178,16 +3188,19 @@ mod tests {
             .type_time(OrderTypeTime::SpecifiedDay)
             .expiration(1_800_000_000)
             .position(555)
-            .position_by(666);
+            .position_by(666)
+            .trade_action(TradeAction::CloseBy);
         let res = client.order_send(&req).unwrap();
         assert_eq!(res.retcode, 10009);
 
-        let (filling, stop_limit, type_time, position, position_by) = rx.recv().unwrap();
+        let (filling, stop_limit, type_time, position, position_by, trade_action) =
+            rx.recv().unwrap();
         assert_eq!(filling, FillingMode::Ioc.wire_code());
         assert!((stop_limit - 1.0790).abs() < 1e-9);
         assert_eq!(type_time, OrderTypeTime::SpecifiedDay.wire_code());
         assert_eq!(position, 555);
         assert_eq!(position_by, 666);
+        assert_eq!(trade_action, TradeAction::CloseBy.wire_code());
 
         client.shutdown().unwrap();
         server_thread.join().unwrap();
@@ -3237,6 +3250,7 @@ mod tests {
                         let _type_time = reader.read_u8().unwrap();
                         let _position = reader.read_u64().unwrap();
                         let _position_by = reader.read_u64().unwrap();
+                        let _trade_action = reader.read_u8().unwrap();
                         assert_eq!(reader.remaining(), 0);
                         tx.send((otype, stop_limit)).unwrap();
 

@@ -21,8 +21,9 @@ use mt5_bridge::types::{OrderRequest, Tick};
 use mt5_bridge::{Mt5Client, Mt5Error};
 
 use crate::constants::{
-    order_type_name, parse_filling_mode, parse_order_type, parse_timeframe, parse_type_time,
-    PyFillingModeArg, PyOrderTypeArg, PyOrderTypeTimeArg, PyTimeframeArg,
+    order_type_name, parse_filling_mode, parse_order_type, parse_timeframe, parse_trade_action,
+    parse_type_time, PyFillingModeArg, PyOrderTypeArg, PyOrderTypeTimeArg, PyTimeframeArg,
+    PyTradeActionArg,
 };
 use crate::errors::to_py_err;
 use crate::order_manager::{PyLifecycleState, PyReconciliationReport, PyTrackedOrder};
@@ -1436,6 +1437,7 @@ impl PyReconnectingClient {
         type_time=None,
         position=None,
         position_by=None,
+        trade_action=None,
     ))]
     #[allow(clippy::too_many_arguments)]
     async fn submit_order(
@@ -1455,10 +1457,12 @@ impl PyReconnectingClient {
         type_time: Option<PyOrderTypeTimeArg>,
         position: Option<u64>,
         position_by: Option<u64>,
+        trade_action: Option<PyTradeActionArg>,
     ) -> PyResult<PyTrackedOrder> {
         let order_type = parse_order_type(order_type)?;
         let filling = type_filling.map(parse_filling_mode).transpose()?;
         let time_policy = type_time.map(parse_type_time).transpose()?;
+        let action_policy = trade_action.map(parse_trade_action).transpose()?;
         let req = OrderRequest {
             symbol: symbol.to_string(),
             order_type,
@@ -1476,6 +1480,7 @@ impl PyReconnectingClient {
             type_time: time_policy,
             position,
             position_by,
+            trade_action: action_policy,
         };
         let handle = self.handle.clone();
         let tracked = self

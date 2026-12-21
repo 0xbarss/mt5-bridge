@@ -142,9 +142,9 @@ pub use types::{
     HistoryOrder, HistoryResult, HistoryState, Level, Magic, MismatchKind, OrderCheckResult,
     OrderRequest, OrderState, OrderType, OrderTypeTime, PingResult, Points, Position, Price, Rate,
     RejectionEvidence, StreamMode, Symbol, SymbolInfo, TerminalInfo, Tick, Ticket, Timeframe,
-    TrackedOrder, TradeEvent, TradeResult, TradeRule, TradeSide, TradeStatus, VersionInfo, Volume,
-    WorkingOrder, MAX_CLIENT_ORDER_ID_BYTES, MT5_COMMENT_MAX_BYTES, WIRE_COMMENT_PREFIX,
-    WIRE_ID_LEN,
+    TrackedOrder, TradeAction, TradeEvent, TradeResult, TradeRule, TradeSide, TradeStatus,
+    VersionInfo, Volume, WorkingOrder, MAX_CLIENT_ORDER_ID_BYTES, MT5_COMMENT_MAX_BYTES,
+    WIRE_COMMENT_PREFIX, WIRE_ID_LEN,
 };
 #[cfg(all(feature = "wal", feature = "json-journal"))]
 pub use wal::{migrate_json_to_wal, wal_to_json};

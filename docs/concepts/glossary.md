@@ -32,6 +32,9 @@ A caller-supplied identifier (`client_order_id`) used by `OrderManager` for idem
 **Close By**  
 MT5 trade operation that closes a position by opening an opposite position of the same volume (`TRADE_ACTION_CLOSE_BY`, `position_by`).
 
+**Close Outcome**  
+Classification of a close operation's executed volume: `requested_volume`, `closed_volume`, `remaining_volume`. `is_complete()` is true when remaining volume is zero (fully closed); `is_partial()` is true when some but not all requested volume was closed.
+
 **Conflation**  
 Delivery policy where slow consumers receive only the newest message instead of a backlog. Used for tick streaming.
 
@@ -120,7 +123,10 @@ A request to buy/sell a symbol. Can be market (Buy/Sell) or pending (BuyLimit, S
 `OrderManager` wraps `Mt5Client` with idempotency, write-ahead journaling, uncertain-execution protection, and broker reconciliation.
 
 **Order State**  
-Lifecycle state of a tracked order: Submitting, Filled, Placed, Rejected, Cancelled, Unknown, Mismatched.
+Lifecycle state of a tracked order: Submitting, Filled, Placed, PartiallyFilled, PartiallyClosed, Rejected, Cancelled, Unknown, Mismatched, Reconciled. `Cancelled` is reserved for pending-order cancellation; position closes transition to `Closed` (full) or `PartiallyClosed` (remaining volume).
+
+**Operation Record**  
+Durable record of a lifecycle operation intent (`OperationKind`: Send, Close, PartialClose, ModifySl, ModifyTp, CancelPending, CloseBy) and its resolution (`OperationStatus`: Pending, Succeeded, Failed, Unknown). Includes `request_fingerprint`, `before_state`, `intended_after_state`, and `reconciled` so a crash mid-operation can be reconciled against broker state on restart via `recover_operations()`.
 
 ## P
 

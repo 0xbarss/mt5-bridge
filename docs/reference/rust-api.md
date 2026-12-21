@@ -675,7 +675,8 @@ pub struct Deal {
 `OrderManager` wraps `Mt5Client` with production-grade execution and recovery guarantees:
 
 - **Order Idempotency**: Maps `client_order_id` to deterministic wire tokens; short-circuits duplicates. A canonical request fingerprint covering every execution-relevant field is compared on replay — reusing an ID with changed risk parameters (stop loss, take profit, deviation, etc.) is rejected with `ClientOrderIdConflict`.
-- **Durable Write-Ahead Journaling**: `OrderStore` trait (e.g. `JsonFileStore`) persists intents to disk before wire transmission.
+- **Durable Write-Ahead Journaling**: `OrderStore` trait (e.g. `JsonFileStore`) persists intents to disk before wire transmission. Close and modify operations (`close_position`, `close_position_volume`, `modify_order`) journal an `OperationRecord` before transmission; `recover_operations()` reconciles journaled operations against broker state on restart.
+- **Close Lifecycle**: Close results are classified via `CloseOutcome` — full close → `Closed`, partial close → `PartiallyClosed` with tracked `remaining_volume`, pending-order cancellation → `Cancelled`. `Cancelled` is never used for position closes.
 - **Uncertain Execution Handling**: Disconnects after submission map to `OrderState::Unknown`, not blind retries.
 - **Broker Reconciliation**: Syncs in-memory orders with live MT5 positions, working orders, deal history.
 - **Multi-Pass Grace Period**: `SafetyPolicy` requires multiple absent passes over time (default: 3 passes / 30s) before `Unknown` → `Rejected`.

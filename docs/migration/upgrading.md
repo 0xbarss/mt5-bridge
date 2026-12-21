@@ -71,7 +71,9 @@ This document details protocol evolution across versions and provides migration 
 ### Runtime Kill Switch (`CMD_KILL_SWITCH`, 41)
 - EA `KillSwitch.mqh` initializes state from `InpEnableKillSwitch`, tracks an `orders_blocked` counter, and blocks order sends when active (`Enabled` or `Tripped`).
 - Wire actions: `0`=Query, `1`=Disable, `2`=Enable, `3`=Trip. Response: `[u8 state][u64 orders_blocked][str reason]`.
+- **Auto-trip on risk breach:** EA inputs `InpKillSwitchAutoTrip` (default `false`), `InpKillSwitchMaxDailyLoss` (default `0.0` = disabled), `InpKillSwitchMaxDrawdownPct` (default `0.0` = disabled). On each order send, `KillSwitchAutoTripCheck()` compares current equity against the day-start baseline and transitions `Enabled` → `Tripped` if max daily loss or max drawdown % is exceeded. The day-start baseline is initialized on first check and persists until the EA restarts.
 - Rust `Mt5Client::kill_switch_status`/`kill_switch_set`, `AsyncMt5Client` wrappers, `TradingBackend` trait methods, `KillSwitchState`/`KillSwitchStatus` types, `Mt5Error::KillSwitchRejected`.
+- Rust `KillSwitchAutoTripConfig` + `kill_switch_auto_trip_check()` helper for client-side auto-trip decision logic (pure function, no wire protocol change).
 - Python `Client.kill_switch_status`/`kill_switch_set`/`AsyncClient` wrappers, `KillSwitchState` IntEnum plus `KILL_SWITCH_STATE_DISABLED/ENABLED/TRIPPED` constants, `PyKillSwitchStatus` type.
 
 ### Trading Parity Fields

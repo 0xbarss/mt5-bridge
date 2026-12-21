@@ -39,7 +39,9 @@ pub use close_outcome::CloseOutcome;
 pub use deal::{Deal, DealEntry};
 pub use history::{HistoryResult, HistoryState};
 pub use history_order::HistoryOrder;
-pub use kill_switch::{KillSwitchState, KillSwitchStatus};
+pub use kill_switch::{
+    kill_switch_auto_trip_check, KillSwitchAutoTripConfig, KillSwitchState, KillSwitchStatus,
+};
 pub use level::Level;
 pub use mismatch::{approx_price_eq, approx_volume_eq, AttributeMismatch, MismatchKind};
 pub use operation::{OperationKind, OperationRecord, OperationStatus};

@@ -58,6 +58,9 @@ input long   InpConfigGeneration     = 0;           // Monotonic config version;
 input int    InpTakeoverTimeoutMs    = 5000;        // Max wait for the existing instance to release the pipe (ms)
 input bool   InpCloseStaleCharts     = false;       // Close every other chart after taking over (headless: one chart only)
 input bool   InpEnableKillSwitch     = false;       // Emergency kill switch: immediately block all outgoing orders
+input bool   InpKillSwitchAutoTrip   = false;       // Auto-trip kill switch on risk breach (daily loss / drawdown)
+input double InpKillSwitchMaxDailyLoss = 0.0;       // Max daily loss (deposit currency) before auto-trip (0 = disabled)
+input double InpKillSwitchMaxDrawdownPct = 0.0;     // Max drawdown %% from day-start equity before auto-trip (0 = disabled)
 input bool   InpRequireStopLoss      = true;        // Reject orders without a stop loss (set false to opt out)
 input bool   InpRequireLiveAck       = true;        // Require explicit acknowledgement when running on a live (real) account
 input bool   InpLiveAckAcknowledged  = false;       // Set true to acknowledge live account trading

@@ -173,6 +173,58 @@ pub struct AccountInfo {
 - `AccountInfo` implements `Default`, `Serialize`, and `Deserialize`.
 - The previous `free_margin` field was renamed to `margin_free` for official MT5 parity.
 
+### `KillSwitchState`
+
+```rust
+#[repr(u8)]
+pub enum KillSwitchState {
+    Disabled = 0,
+    Enabled  = 1,
+    Tripped  = 2,
+}
+```
+
+- `Disabled` — kill switch off, orders flow normally.
+- `Enabled` — kill switch on, all outgoing orders are blocked.
+- `Tripped` — kill switch auto-tripped on risk breach; all outgoing orders are blocked until manually reset.
+- `KillSwitchState::is_blocking()` returns `true` for both `Enabled` and `Tripped`.
+
+### `KillSwitchStatus`
+
+```rust
+pub struct KillSwitchStatus {
+    pub state: KillSwitchState,      // Current kill switch state
+    pub orders_blocked: u64,         // Orders rejected since EA start
+    pub reason: String,              // Reason for latest trip/state change
+}
+```
+
+### `KillSwitchAutoTripConfig`
+
+```rust
+pub struct KillSwitchAutoTripConfig {
+    pub enabled: bool,               // Auto-trip on/off (default false)
+    pub max_daily_loss: f64,         // Max daily loss in deposit currency (0.0 = disabled)
+    pub max_drawdown_pct: f64,       // Max drawdown as fraction of day-start equity (0.0 = disabled)
+}
+```
+
+- All fields default to disabled. When `enabled` is `true`, the EA checks `max_daily_loss` and `max_drawdown_pct` against the current account equity on every order send. A breach transitions the kill switch from `Enabled` to `Tripped`.
+
+### `kill_switch_auto_trip_check()`
+
+```rust
+pub fn kill_switch_auto_trip_check(
+    config: &KillSwitchAutoTripConfig,
+    account: &AccountInfo,
+    day_start_equity: f64,
+) -> Option<String>
+```
+
+- Pure helper that evaluates auto-trip conditions against the current account state.
+- Returns `Some(reason)` when a risk breach is detected (daily loss or drawdown threshold exceeded), or `None` when no breach is found or auto-trip is disabled.
+- `day_start_equity` is the baseline from which daily loss and drawdown are measured; callers track and update it (for example, resetting at the start of each trading day).
+
 ### `SymbolRegistry`
 
 In-memory, thread-safe symbol cache constructed with a refresh callback:

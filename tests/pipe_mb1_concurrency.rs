@@ -4,7 +4,9 @@
 
 use mt5_bridge::client::pipe::validate_pipe_name;
 use mt5_bridge::types::{OrderRequest, OrderState, Position, TradeResult, WorkingOrder};
-use mt5_bridge::{Mt5Client, Mt5Error, OrderManager, Result, SharedOrderManager, TradingBackend};
+use mt5_bridge::{
+    Mt5Client, Mt5Error, OrderManager, Result, SafetyPolicy, SharedOrderManager, TradingBackend,
+};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier};
 use std::thread;
@@ -169,7 +171,16 @@ fn test_shared_order_manager_high_concurrency_stress() {
     let num_threads = 8;
     let ops_per_thread = 200;
     let backend = Arc::new(ConcurrentMockBackend::default());
-    let manager = SharedOrderManager::new(OrderManager::try_new(424242).expect("valid magic"));
+    let manager = SharedOrderManager::new(
+        OrderManager::try_with_policy(
+            424242,
+            SafetyPolicy {
+                max_tracked_orders: 10_000,
+                ..SafetyPolicy::default()
+            },
+        )
+        .expect("valid manager"),
+    );
     let barrier = Arc::new(Barrier::new(num_threads + 1));
     let mut handles = Vec::new();
 

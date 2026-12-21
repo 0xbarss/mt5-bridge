@@ -149,6 +149,10 @@ pub struct PySafetyPolicy {
     pub unknown_block_scope: PyUnknownBlockScope,
     #[pyo3(get, set)]
     pub require_stop_loss: bool,
+    #[pyo3(get, set)]
+    pub idempotency_retention_seconds: i64,
+    #[pyo3(get, set)]
+    pub max_tracked_orders: usize,
 }
 
 impl From<PySafetyPolicy> for SafetyPolicy {
@@ -159,6 +163,8 @@ impl From<PySafetyPolicy> for SafetyPolicy {
             require_deal_history: p.require_deal_history,
             unknown_block_scope: p.unknown_block_scope.into(),
             require_stop_loss: p.require_stop_loss,
+            idempotency_retention_seconds: p.idempotency_retention_seconds,
+            max_tracked_orders: p.max_tracked_orders,
         }
     }
 }
@@ -171,6 +177,8 @@ impl From<SafetyPolicy> for PySafetyPolicy {
             require_deal_history: p.require_deal_history,
             unknown_block_scope: p.unknown_block_scope.into(),
             require_stop_loss: p.require_stop_loss,
+            idempotency_retention_seconds: p.idempotency_retention_seconds,
+            max_tracked_orders: p.max_tracked_orders,
         }
     }
 }
@@ -184,6 +192,8 @@ impl PySafetyPolicy {
         require_deal_history=true,
         unknown_block_scope=PyUnknownBlockScope::Strategy,
         require_stop_loss=true,
+        idempotency_retention_seconds=86400,
+        max_tracked_orders=512,
     ))]
     fn new(
         min_absent_observations: u32,
@@ -191,6 +201,8 @@ impl PySafetyPolicy {
         require_deal_history: bool,
         unknown_block_scope: PyUnknownBlockScope,
         require_stop_loss: bool,
+        idempotency_retention_seconds: i64,
+        max_tracked_orders: usize,
     ) -> Self {
         Self {
             min_absent_observations,
@@ -198,17 +210,21 @@ impl PySafetyPolicy {
             require_deal_history,
             unknown_block_scope,
             require_stop_loss,
+            idempotency_retention_seconds,
+            max_tracked_orders,
         }
     }
 
     fn __repr__(&self) -> String {
         format!(
-            "SafetyPolicy(min_absent_observations={}, min_absent_secs={}, require_deal_history={}, unknown_block_scope={:?}, require_stop_loss={})",
+            "SafetyPolicy(min_absent_observations={}, min_absent_secs={}, require_deal_history={}, unknown_block_scope={:?}, require_stop_loss={}, idempotency_retention_seconds={}, max_tracked_orders={})",
             self.min_absent_observations,
             self.min_absent_secs,
             self.require_deal_history,
             self.unknown_block_scope,
             self.require_stop_loss,
+            self.idempotency_retention_seconds,
+            self.max_tracked_orders,
         )
     }
 }

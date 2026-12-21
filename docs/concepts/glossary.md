@@ -75,6 +75,9 @@ Past bars, ticks, deals, or orders queried from MT5. Range queries use UTC times
 **Idempotency**  
 Property that submitting the same `client_order_id` twice has the same effect as submitting once — no duplicate orders sent to the broker. Each tracked order carries a canonical fingerprint of all execution-relevant fields; reusing an ID with changed risk parameters is rejected rather than replaying the original execution.
 
+**Idempotency retention**  
+Bounded window during which a `client_order_id` is remembered for replay detection. Terminal orders older than `idempotency_retention_seconds` (default 86400s / 24 h) are pruned, and when tracked orders exceed `max_tracked_orders` (default 512), the oldest terminal orders are pruned first. After pruning, a retry with the same ID is treated as a new request. Non-terminal orders are never pruned by retention.
+
 **Init**  
 First handshake between client and EA (`CMD_INIT`), exchanging login, pipe secret, server, and protocol version.
 

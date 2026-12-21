@@ -532,6 +532,92 @@ impl OrderManager {
         pruned_cids.len()
     }
 
+    /// Enforce the configured idempotency retention policy.
+    ///
+    /// Prunes terminal (settled) orders older than
+    /// [`SafetyPolicy::idempotency_retention_seconds`] from memory and durable storage.
+    /// If the number of tracked orders still exceeds [`SafetyPolicy::max_tracked_orders`]
+    /// after age-based pruning, the oldest terminal orders are pruned next until within the
+    /// limit. Non-terminal orders (`Unknown`, `Submitting`, `Accepted`,
+    /// `PartiallyFilled`, `PartiallyClosed`, `Mismatched`, `Reconciled`) are never pruned by
+    /// retention — they are only resolved through reconciliation.
+    ///
+    /// This keeps the idempotency key space bounded: after `idempotency_retention_seconds`
+    /// elapses without a prune cycle, a retry with the same `client_order_id` is no longer
+    /// recognized as a replay and is treated as a new request. The retention window and
+    /// capacity are configurable via [`SafetyPolicy`] and default to 86400 seconds (24 hours)
+    /// and 512 entries respectively, matching the EA-side order cache.
+    ///
+    /// Returns the number of orders pruned.
+    pub fn enforce_retention(&mut self) -> usize {
+        let now = Utc::now().timestamp();
+        let mut pruned_cids: Vec<String> = Vec::new();
+
+        // 1. Age-based prune: terminal orders past the retention window.
+        for (cid, order) in &self.orders {
+            let is_terminal = matches!(
+                order.state,
+                OrderState::Cancelled
+                    | OrderState::Rejected
+                    | OrderState::Filled
+                    | OrderState::Closed
+            );
+            let past_retention =
+                (now - order.updated_at) >= self.policy.idempotency_retention_seconds;
+            if is_terminal && past_retention {
+                pruned_cids.push(cid.clone());
+            }
+        }
+
+        // 2. Capacity-based prune: oldest terminal orders first when over max_tracked_orders.
+        let retained_after_age = self.orders.len() - pruned_cids.len();
+        if retained_after_age > self.policy.max_tracked_orders {
+            let mut terminal_by_age: Vec<(String, i64)> = self
+                .orders
+                .iter()
+                .filter(|(_, o)| {
+                    matches!(
+                        o.state,
+                        OrderState::Cancelled
+                            | OrderState::Rejected
+                            | OrderState::Filled
+                            | OrderState::Closed
+                    )
+                })
+                .map(|(cid, o)| (cid.clone(), o.updated_at))
+                .collect();
+            terminal_by_age.sort_by_key(|(_, updated_at)| *updated_at);
+
+            let over_by = retained_after_age - self.policy.max_tracked_orders;
+            for (cid, _) in terminal_by_age.iter().take(over_by) {
+                if !pruned_cids.contains(cid) {
+                    pruned_cids.push(cid.clone());
+                }
+            }
+        }
+
+        if pruned_cids.is_empty() {
+            return 0;
+        }
+
+        for cid in &pruned_cids {
+            if let Some(order) = self.orders.remove(cid) {
+                self.wire_index.remove(&order.wire_id);
+            }
+        }
+
+        let retained_cids: Vec<String> = self.orders.keys().cloned().collect();
+        if let Some(store) = &self.store {
+            if store.is_incremental() {
+                let _ = store.prune(&retained_cids);
+            } else {
+                let _ = store.save(&self.export_orders());
+            }
+        }
+
+        pruned_cids.len()
+    }
+
     /// Validates strategy magic ownership and checks the idempotency guard for an order request.
     ///
     /// Returns:
@@ -676,6 +762,11 @@ impl OrderManager {
                 client_order_ids: blockers,
             });
         }
+
+        // Enforce idempotency retention before adding a new tracked order: prune terminal
+        // orders past the retention window, then oldest terminal orders if still over
+        // max_tracked_orders. This keeps the idempotency key space bounded.
+        let _ = self.enforce_retention();
 
         // Write-ahead record.
         let mut tracked = TrackedOrder::new(&req, &cid);
@@ -2259,5 +2350,131 @@ mod tests {
         let tracked = manager.get_order("cid-unknown-1").expect("tracked order");
         assert_eq!(tracked.state, OrderState::Unknown);
         assert_eq!(manager.lifecycle(), LifecycleState::Degraded);
+    }
+
+    #[test]
+    fn enforce_retention_prunes_terminal_orders_past_retention_window() {
+        let mut manager = OrderManager::try_with_policy(
+            EA_DEFAULT_MAGIC,
+            SafetyPolicy {
+                idempotency_retention_seconds: 100,
+                ..SafetyPolicy::default()
+            },
+        )
+        .expect("valid manager");
+
+        // Terminal order past the retention window.
+        let old_req = OrderRequest::buy("EURUSD", 0.1).client_order_id("old-terminal");
+        let mut old = TrackedOrder::new(&old_req, "old-terminal");
+        old.state = OrderState::Filled;
+        old.updated_at = Utc::now().timestamp() - 200;
+        manager.track_order(old);
+
+        // Terminal order within the retention window.
+        let new_req = OrderRequest::buy("EURUSD", 0.2).client_order_id("new-terminal");
+        let mut new_t = TrackedOrder::new(&new_req, "new-terminal");
+        new_t.state = OrderState::Filled;
+        new_t.updated_at = Utc::now().timestamp();
+        manager.track_order(new_t);
+
+        // Non-terminal order (must never be pruned by retention).
+        let live_req = OrderRequest::buy("EURUSD", 0.3).client_order_id("live-unknown");
+        let mut live = TrackedOrder::new(&live_req, "live-unknown");
+        live.state = OrderState::Unknown;
+        live.updated_at = Utc::now().timestamp() - 200;
+        manager.track_order(live);
+
+        let pruned = manager.enforce_retention();
+        assert_eq!(pruned, 1);
+        assert!(manager.get_order("old-terminal").is_none());
+        assert!(manager.get_order("new-terminal").is_some());
+        assert!(manager.get_order("live-unknown").is_some());
+    }
+
+    #[test]
+    fn enforce_retention_never_prunes_non_terminal_orders() {
+        let mut manager = OrderManager::try_with_policy(
+            EA_DEFAULT_MAGIC,
+            SafetyPolicy {
+                idempotency_retention_seconds: 1,
+                max_tracked_orders: 10,
+                ..SafetyPolicy::default()
+            },
+        )
+        .expect("valid manager");
+
+        let mut unresolved = TrackedOrder::new(
+            &OrderRequest::buy("EURUSD", 0.1).client_order_id("unresolved"),
+            "unresolved",
+        );
+        unresolved.state = OrderState::Submitting;
+        unresolved.updated_at = 0;
+        manager.track_order(unresolved);
+
+        let pruned = manager.enforce_retention();
+        assert_eq!(pruned, 0);
+        assert!(manager.get_order("unresolved").is_some());
+    }
+
+    #[test]
+    fn enforce_retention_prunes_oldest_terminal_when_over_capacity() {
+        let mut manager = OrderManager::try_with_policy(
+            EA_DEFAULT_MAGIC,
+            SafetyPolicy {
+                idempotency_retention_seconds: 86400,
+                max_tracked_orders: 3,
+                ..SafetyPolicy::default()
+            },
+        )
+        .expect("valid manager");
+
+        for i in 1..=5 {
+            let req =
+                OrderRequest::buy("EURUSD", 0.1 * i as f64).client_order_id(format!("term-{i}"));
+            let mut t = TrackedOrder::new(&req, format!("term-{i}"));
+            t.state = OrderState::Filled;
+            t.updated_at = Utc::now().timestamp() - (6 - i) as i64; // term-1 oldest, term-5 newest
+            manager.track_order(t);
+        }
+
+        let pruned = manager.enforce_retention();
+        assert_eq!(pruned, 2);
+        assert!(manager.get_order("term-1").is_none());
+        assert!(manager.get_order("term-2").is_none());
+        assert!(manager.get_order("term-3").is_some());
+        assert!(manager.get_order("term-4").is_some());
+        assert!(manager.get_order("term-5").is_some());
+    }
+
+    #[test]
+    fn submit_order_after_retention_prune_treats_same_id_as_new_request() {
+        let mut manager = OrderManager::try_with_policy(
+            EA_DEFAULT_MAGIC,
+            SafetyPolicy {
+                idempotency_retention_seconds: 1,
+                ..SafetyPolicy::default()
+            },
+        )
+        .expect("valid manager");
+
+        let old_req = OrderRequest::buy("EURUSD", 0.1).client_order_id("cid-reuse");
+        let mut old = TrackedOrder::new(&old_req, "cid-reuse");
+        old.state = OrderState::Filled;
+        old.updated_at = 0;
+        manager.track_order(old);
+
+        let pruned = manager.enforce_retention();
+        assert_eq!(pruned, 1);
+        assert!(manager.get_order("cid-reuse").is_none());
+
+        let backend = CloseModifyBackend::default();
+        let req = OrderRequest::buy("EURUSD", 0.5)
+            .stop_loss(1.0700)
+            .client_order_id("cid-reuse");
+        let tracked = manager
+            .submit_order(&backend, req)
+            .expect("submit after prune");
+        assert_eq!(tracked.client_order_id, "cid-reuse");
+        assert_eq!(tracked.state, OrderState::Filled);
     }
 }

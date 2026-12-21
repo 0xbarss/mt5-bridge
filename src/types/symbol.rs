@@ -454,6 +454,49 @@ impl SymbolInfo {
         (clamped * factor).round() / factor
     }
 
+    /// Calculate the lot size for a given risk percentage and stop distance.
+    ///
+    /// `risk_percent` is the percentage of `balance` to risk (e.g. `1.0` = 1%).
+    /// `stop_distance` is the price distance from entry to stop loss (in price units).
+    /// `balance` is the account balance in the account currency.
+    ///
+    /// Returns the lot size rounded down to the nearest valid lot step
+    /// ([`Self::floor_lot`]) and clamped to `[volume_min, volume_max]`, or `0.0`
+    /// if the inputs are invalid or the result is below `volume_min`. Flooring
+    /// (never rounding up) ensures the calculated lot never exceeds the intended
+    /// dollar risk.
+    ///
+    /// Uses [`Self::point_value`] (which accounts for `trade_tick_size` vs `point`)
+    /// to compute the monetary value of a 1-point move per 1.0 lot.
+    pub fn calculate_lot_size(&self, risk_percent: f64, stop_distance: f64, balance: f64) -> f64 {
+        if !risk_percent.is_finite() || risk_percent <= 0.0 {
+            return 0.0;
+        }
+        if !stop_distance.is_finite() || stop_distance <= 0.0 {
+            return 0.0;
+        }
+        if !balance.is_finite() || balance <= 0.0 {
+            return 0.0;
+        }
+        if self.point <= 0.0 {
+            return 0.0;
+        }
+        let risk_amount = balance * risk_percent / 100.0;
+        let point_value_per_lot = self.point_value(1.0);
+        if !point_value_per_lot.is_finite() || point_value_per_lot <= 0.0 {
+            return 0.0;
+        }
+        let stop_distance_points = stop_distance / self.point;
+        if !stop_distance_points.is_finite() || stop_distance_points <= 0.0 {
+            return 0.0;
+        }
+        let lot_raw = risk_amount / (stop_distance_points * point_value_per_lot);
+        if !lot_raw.is_finite() || lot_raw <= 0.0 {
+            return 0.0;
+        }
+        self.floor_lot(lot_raw)
+    }
+
     /// Ceils a lot size up to the nearest valid step according to `volume_step`, `volume_min`, and `volume_max`.
     pub fn ceil_lot(&self, lot: f64) -> f64 {
         if !lot.is_finite() || lot <= 0.0 || self.volume_step <= 0.0 {

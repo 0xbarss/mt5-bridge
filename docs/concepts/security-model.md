@@ -14,7 +14,7 @@
 |---|-------|-----------|---------|
 | 1 | **Local IPC Boundary** | Windows Named Pipes (`\\.\pipe\mt5bridge`) | All communication is local to the host; no network exposure. |
 | 2 | **Persistent Authentication** | `CMD_INIT` handshake required | All commands rejected unless preceded by a valid authenticated handshake. |
-| 3 | **Wire Protocol Versioning** | `PROTOCOL_VERSION = 9` negotiated in `CMD_INIT` | Version mismatches between client and EA are rejected immediately, guaranteeing ABI compatibility for packed structs. |
+| 3 | **Wire Protocol Versioning** | `PROTOCOL_VERSION = 10` negotiated in `CMD_INIT` | Version mismatches between client and EA are rejected immediately, guaranteeing ABI compatibility for packed structs. |
 | 4 | **Shared Secret Token** | `InpPipeSecret` + `InpRequireSecret = true` | Application-level authentication. EA refuses to start without a secret. Provided via `Mt5Client::connect_with_secret` or `MT5_PIPE_SECRET` env var. |
 | 5 | **Pipe Security Descriptor (ACL)** | Win32 SDDL `D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;OW)` | Restricts pipe access to owner user, Local System, and Administrators only. |
 | 6 | **Terminal Account Verification** | `ACCOUNT_LOGIN` / `ACCOUNT_SERVER` cross-check | Verifies requested account/login match the active MT5 terminal connection, preventing execution against the wrong account. |

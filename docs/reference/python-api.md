@@ -270,6 +270,7 @@ client.shutdown()
 | `client.order_modify_with_magic(ticket, magic, sl_level, tp_level)` | `PyTradeResult` | Modify with magic check (keep, clear, set:<price>) |
 | `client.order_calc_margin(action, symbol, volume, price)` | `float` | Margin required for a hypothetical market order (`action` in {"buy", "sell"} / ORDER_TYPE_BUY / ORDER_TYPE_SELL / int 0 or 1). Rejects non-market types. |
 | `client.order_check(action, symbol, volume, price)` | `PyOrderCheckResult` | Dry-run pre-trade check: retcode, balance, equity, profit, margin, margin_free, margin_level, comment (`action` in {"buy", "sell"} / ORDER_TYPE_BUY / ORDER_TYPE_SELL / int 0 or 1). Rejects non-market types. |
+| `client.calculate_lot_size(symbol, risk_percent, stop_distance, balance)` | `float` | Position size for a given risk percentage and stop distance. Risks `risk_percent` of `balance` against a stop `stop_distance` price units away; result is rounded down to the nearest valid lot step (never exceeding intended risk) and clamped to `[min_lot, max_lot]`. Returns `0.0` for invalid inputs. |
 | `client.kill_switch_status()` | `KillSwitchStatus` | Query the runtime kill switch state, orders blocked count, and reason. |
 | `client.kill_switch_set(state, reason="")` | `None` | Set the runtime kill switch state (`"disabled"`/`"enabled"`/`"tripped"` or `KillSwitchState.*`). Optional reason string. |
 
@@ -325,6 +326,7 @@ Order enums and constants are exposed at both the package root and `mt5_bridge_p
 | `compat.order_check(request)` | `PyOrderCheckResult` | Dry-run pre-trade check from a request dict. |
 | `compat.order_calc_margin(action, symbol, volume, price)` | `float` | Margin required for a hypothetical market order. |
 | `compat.order_calc_profit(action, symbol, volume, open_price, close)` | `float` | Profit for a hypothetical market order. |
+| `compat.calculate_lot_size(symbol, risk_percent, stop_distance, balance)` | `float` | Position size for a given risk percentage and stop distance. Risks `risk_percent` of `balance` against a stop `stop_distance` price units away; result is rounded down to the nearest valid lot step (never exceeding intended risk) and clamped to `[min_lot, max_lot]`. Returns `0.0` for invalid inputs. |
 
 ### Account & terminal
 
@@ -435,6 +437,7 @@ compat.shutdown()
 | `await client.order_modify(ticket, sl_mode, sl, tp_mode, tp)` | `PyTradeResult` | Modify SL/TP |
 | `await client.order_calc_margin(action, symbol, volume, price)` | `float` | Margin required for a hypothetical market order (`action` in {"buy", "sell"} / ORDER_TYPE_BUY / ORDER_TYPE_SELL / int 0 or 1). Rejects non-market types. |
 | `await client.order_check(action, symbol, volume, price)` | `PyOrderCheckResult` | Dry-run pre-trade check: retcode, balance, equity, profit, margin, margin_free, margin_level, comment (`action` in {"buy", "sell"} / ORDER_TYPE_BUY / ORDER_TYPE_SELL / int 0 or 1). Rejects non-market types. |
+| `await client.calculate_lot_size(symbol, risk_percent, stop_distance, balance)` | `float` | Position size for a given risk percentage and stop distance. Risks `risk_percent` of `balance` against a stop `stop_distance` price units away; result is rounded down to the nearest valid lot step (never exceeding intended risk) and clamped to `[min_lot, max_lot]`. Returns `0.0` for invalid inputs. |
 | `await client.kill_switch_status()` | `KillSwitchStatus` | Query the runtime kill switch state, orders blocked count, and reason. |
 | `await client.kill_switch_set(state, reason="")` | `None` | Set the runtime kill switch state (`"disabled"`/`"enabled"`/`"tripped"` or `KillSwitchState.*`). Optional reason string. |
 

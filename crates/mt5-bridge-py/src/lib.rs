@@ -832,6 +832,19 @@ impl PySymbolInfo {
         self.to_rust().point_value(volume)
     }
 
+    /// Calculate the lot size for a given risk percentage and stop distance.
+    ///
+    /// `risk_percent` is the percentage of `balance` to risk (e.g. `1.0` = 1%).
+    /// `stop_distance` is the price distance from entry to stop loss (price units).
+    /// `balance` is the account balance in the account currency.
+    ///
+    /// Returns the lot size rounded down to the nearest valid lot step
+    /// (never exceeding the intended risk) and clamped to `[min_lot, max_lot]`.
+    fn calculate_lot_size(&self, risk_percent: f64, stop_distance: f64, balance: f64) -> f64 {
+        self.to_rust()
+            .calculate_lot_size(risk_percent, stop_distance, balance)
+    }
+
     /// Normalizes `price` according to `trade_tick_size` and `digits`.
     fn round_price(&self, price: f64) -> f64 {
         self.to_rust().round_price(price)
@@ -2975,6 +2988,29 @@ impl Client {
         Ok(PyOrderCheckResult::from(result))
     }
 
+    /// Calculate the lot size for a given risk percentage and stop distance.
+    ///
+    /// Pure client-side position sizing: risks `risk_percent` of `balance`
+    /// against a stop `stop_distance` price units away on `symbol`. Returns
+    /// the lot size rounded down to the nearest valid lot step (never
+    /// exceeding the intended risk) and clamped to `[min_lot, max_lot]`.
+    fn calculate_lot_size(
+        &self,
+        py: Python<'_>,
+        symbol: &str,
+        risk_percent: f64,
+        stop_distance: f64,
+        balance: f64,
+    ) -> PyResult<f64> {
+        let lot = py
+            .detach(|| {
+                self.inner
+                    .calculate_lot_size(symbol, risk_percent, stop_distance, balance)
+            })
+            .map_err(to_py_err)?;
+        Ok(lot)
+    }
+
     /// Query the runtime kill switch status from the EA.
     ///
     /// Returns a `KillSwitchStatus` with the current state, the number of
@@ -4019,6 +4055,29 @@ impl AsyncClient {
             .run_blocking(move || inner.order_check(side, &symbol, volume, price))
             .await?;
         Ok(PyOrderCheckResult::from(result))
+    }
+
+    /// Calculate the lot size for a given risk percentage and stop distance.
+    ///
+    /// Pure client-side position sizing: risks `risk_percent` of `balance`
+    /// against a stop `stop_distance` price units away on `symbol`. Returns
+    /// the lot size rounded down to the nearest valid lot step (never
+    /// exceeding the intended risk) and clamped to `[min_lot, max_lot]`.
+    async fn calculate_lot_size(
+        &self,
+        symbol: &str,
+        risk_percent: f64,
+        stop_distance: f64,
+        balance: f64,
+    ) -> PyResult<f64> {
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        let lot = self
+            .run_blocking(move || {
+                inner.calculate_lot_size(&symbol, risk_percent, stop_distance, balance)
+            })
+            .await?;
+        Ok(lot)
     }
 
     /// Query the runtime kill switch status from the EA.

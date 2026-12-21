@@ -348,6 +348,25 @@ impl AsyncMt5Client {
             .await
     }
 
+    /// Calculate the lot size for a given risk percentage and stop distance.
+    ///
+    /// Wraps [`Mt5Client::calculate_lot_size`] in a blocking task.
+    pub async fn calculate_lot_size(
+        &self,
+        symbol: &str,
+        risk_percent: f64,
+        stop_distance: f64,
+        balance: f64,
+    ) -> Result<f64> {
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        self.pool
+            .run(Duration::from_secs(10), "calculate_lot_size", move || {
+                inner.calculate_lot_size(&symbol, risk_percent, stop_distance, balance)
+            })
+            .await
+    }
+
     /// Query the runtime kill switch status from the EA.
     ///
     /// Wraps [`Mt5Client::kill_switch_status`] in a blocking task.

@@ -54,6 +54,7 @@ __all__ = [
     "order_check",
     "order_calc_margin",
     "order_calc_profit",
+    "calculate_lot_size",
     "account_info",
     "terminal_info",
     "version",
@@ -103,7 +104,7 @@ def _get_async_client() -> AsyncClient:
 # Namedtuple result types (mirror official MetaTrader5 namedtuples)
 # ---------------------------------------------------------------------------
 
-_TradeResult = namedtuple(
+_TradeResult = namedtuple(  # type: ignore[name-match]
     "TradeResult",
     [
         "retcode",
@@ -119,7 +120,7 @@ _TradeResult = namedtuple(
     ],
 )
 
-_Position = namedtuple(
+_Position = namedtuple(  # type: ignore[name-match]
     "Position",
     [
         "ticket",
@@ -144,7 +145,7 @@ _Position = namedtuple(
     ],
 )
 
-_SymbolInfo = namedtuple(
+_SymbolInfo = namedtuple(  # type: ignore[name-match]
     "SymbolInfo",
     [
         "name",
@@ -251,7 +252,7 @@ _SymbolInfo = namedtuple(
     ],
 )
 
-_AccountInfo = namedtuple(
+_AccountInfo = namedtuple(  # type: ignore[name-match]
     "AccountInfo",
     [
         "login",
@@ -286,7 +287,7 @@ _AccountInfo = namedtuple(
     ],
 )
 
-_TerminalInfo = namedtuple(
+_TerminalInfo = namedtuple(  # type: ignore[name-match]
     "TerminalInfo",
     [
         "community_account",
@@ -317,11 +318,11 @@ _TerminalInfo = namedtuple(
     ],
 )
 
-_VersionInfo = namedtuple("VersionInfo", ["build", "mql_build", "release_date"])
+_VersionInfo = namedtuple("VersionInfo", ["build", "mql_build", "release_date"])  # type: ignore[name-match]
 
-_Rate = namedtuple("Rate", ["time", "open", "high", "low", "close", "tick_volume", "spread", "real_volume"])
+_Rate = namedtuple("Rate", ["time", "open", "high", "low", "close", "tick_volume", "spread", "real_volume"])  # type: ignore[name-match]
 
-_Tick = namedtuple(
+_Tick = namedtuple(  # type: ignore[name-match]
     "Tick",
     ["symbol", "time_msc", "time", "bid", "ask", "last", "volume", "flags", "volume_real"],
 )
@@ -391,11 +392,11 @@ def initialize_async(
 
     try:
         if secret is not None:
-            _async_client = AsyncClient.connect_with_secret(secret)
+            _async_client = AsyncClient.connect_with_secret(secret)  # type: ignore[assignment]
         elif login != 0 or password or server:
-            _async_client = AsyncClient.connect(login, password, server)
+            _async_client = AsyncClient.connect(login, password, server)  # type: ignore[assignment]
         else:
-            _async_client = AsyncClient.connect_with_secret("")
+            _async_client = AsyncClient.connect_with_secret("")  # type: ignore[assignment]
         _async_mode = True
     except Mt5Error:
         _async_client = None
@@ -834,6 +835,7 @@ def _parse_order_request(request: dict[str, Any]) -> dict[str, Any]:
         6: "buy_stop_limit",
         7: "sell_stop_limit",
     }
+    ot: str | None
     if isinstance(order_type, str):
         ot = order_type.lower()
     elif isinstance(order_type, int):
@@ -843,6 +845,7 @@ def _parse_order_request(request: dict[str, Any]) -> dict[str, Any]:
     else:
         # constants.OrderType IntEnum → str via name
         ot = order_type.name.lower()
+    assert ot is not None
 
     return {
         "symbol": request["symbol"],
@@ -903,6 +906,30 @@ def order_calc_profit(
 ) -> float:
     """Return profit for a hypothetical market order."""
     return _get_client().order_calc_profit(action, symbol, volume, open_price, close)
+
+
+def calculate_lot_size(
+    symbol: str,
+    risk_percent: float,
+    stop_distance: float,
+    balance: float,
+) -> float:
+    """Calculate lot size for a given risk percentage and stop distance.
+
+    `risk_percent` is the percentage of `balance` to risk (e.g. ``1.0`` = 1%).
+    `stop_distance` is the price distance from entry to stop loss (price units).
+    `balance` is the account balance in the account currency.
+
+    Returns the lot size rounded down to the nearest valid lot step
+    (never exceeding the intended risk) and clamped to ``[min_lot, max_lot]``.
+
+    Example::
+
+        lot = compat.calculate_lot_size("EURUSD", 1.0, 0.0050, 10_000.0)
+    """
+    client = _get_client()
+    info = client.symbol_info(symbol)
+    return info.calculate_lot_size(risk_percent, stop_distance, balance)
 
 
 # ---------------------------------------------------------------------------
@@ -1025,7 +1052,7 @@ def copy_rates_from_pos_np(
     return _rates_list_to_numpy(rates)
 
 
-def _rates_list_to_numpy(rates: list[_Rate]) -> Any:
+def _rates_list_to_numpy(rates: list[Any]) -> Any:
     """Convert a list of :class:`_Rate` namedtuples to a NumPy structured array,
     or fall back to plain column arrays when NumPy is unavailable."""
     try:

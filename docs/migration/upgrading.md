@@ -14,7 +14,8 @@ This document details protocol evolution across versions and provides migration 
 | **v6** | `6` | Expanded `PacketHdr` from 12 bytes to 16 bytes with `request_id`. Added `event_seq` to `Mt5TickEvent` (88 B), `Mt5TradeEvent` (176 B), `Mt5BookEvent` (72 B). |
 | **v7** | `7` | Expanded `Mt5SymInfo` from 60 bytes to 76 bytes (added `bid` and `ask`). Added closed bar streaming (`CMD_SUBSCRIBE_BARS`, `CMD_UNSUBSCRIBE_BARS`, `Mt5BarEvent` 96 bytes). |
 | **v8** | `8` | Python event streaming exports (`RegisterEventCallback`, `PollEvent`, `EventsDroppedTotal`, `GetOrphanCount`). |
-| **v9** | `9` *(Current)* | Widened `CMD_ACCOUNT` to all 28 official account fields (151-byte prefix + 4 strings), widened `CMD_SYM_INFO` and `CMD_SYMBOLS_GET` to all 96 official symbol fields (569-byte `Mt5SymInfo` numeric prefix + 12 strings; minimum payload 617 bytes), and widened `Mt5Order`/`CMD_ORDERS_GET` entries to all 24 official order fields (244 bytes). |
+| **v9** | `9` | Widened `CMD_ACCOUNT` to all 28 official account fields (151-byte prefix + 4 strings), widened `CMD_SYM_INFO` and `CMD_SYMBOLS_GET` to all 96 official symbol fields (569-byte `Mt5SymInfo` numeric prefix + 12 strings; minimum payload 617 bytes), and widened `Mt5Order`/`CMD_ORDERS_GET` entries to all 24 official order fields (244 bytes). |
+| **v10** | `10` *(Current)* | Pre-trade checks and trade parity for v0.9.0: `CMD_ORDER_CHECK` (36), `CMD_ORDER_CALC_MARGIN` (37), `CMD_ORDER_CALC_PROFIT` (38), `CMD_KILL_SWITCH` (41); `CMD_ORDER_SEND` extended with `type_filling`, `stop_limit`, `type_time`, `position`, `position_by`; `order_modify` price/expiration/stoplimit levels; optional stop-loss policy (`InpRequireStopLoss`); `calculate_lot_size` position sizing; Python `mt5_bridge_py.compat` compatibility module. Backward-compatible parsing maintained. |
 
 ---
 
@@ -52,8 +53,40 @@ This document details protocol evolution across versions and provides migration 
 - **Python `PyAccountInfo`:** exposes all account fields as attributes. `profit()` and `margin_level()` methods are replaced by broker-reported `profit` and `margin_level` float fields. `free_margin` remains available as a property alias for `margin_free`. The first six constructor arguments keep their positional order; the remaining fields are keyword-only optional arguments.
 
 ---
+## 3. Migrating to Protocol v10
 
-## 3. Migrating to Protocol v8 (Crate 0.5.0+)
+### Wire Protocol Updates
+- **`PROTOCOL_VERSION` bumped:** Rust and MQL5 report protocol version `10`; clients and EAs that enforce handshake version equality must be updated together.
+- **New wire commands added:** `CMD_ORDER_CHECK` (36), `CMD_ORDER_CALC_MARGIN` (37), `CMD_ORDER_CALC_PROFIT` (38), `CMD_KILL_SWITCH` (41). These wrap MT5 `OrderCheck`, `OrderCalcMargin`, `OrderCalcProfit`, and runtime kill switch control respectively.
+- **`CMD_ORDER_SEND` extended:** optional trailing fields `type_filling` (u8), `stop_limit` (f64), `type_time` (u8), `position` (u64), `position_by` (u64) appended after `magic`. Older clients may omit any trailing suffix; absent fields keep their defaults.
+- **`CMD_INIT` capability handshake:** the EA advertises a capability bitmask in the success payload; `CAP_KILL_SWITCH` (`1 << 4`) is verified by the Rust client during handshake.
+- Backward-compatible parsing is maintained.
+
+### Pre-Trade Checks
+- **`order_calc_margin`** (`CMD_ORDER_CALC_MARGIN`, 37): margin required for a hypothetical market order. Rust `Mt5Client::order_calc_margin`/`AsyncMt5Client::order_calc_margin`, Python `Client.order_calc_margin`/`AsyncClient.order_calc_margin`.
+- **`order_calc_profit`** (`CMD_ORDER_CALC_PROFIT`, 38): profit of a hypothetical market order. Rust `Mt5Client::order_calc_profit`/`AsyncMt5Client::order_calc_profit`, Python `Client.order_calc_profit`/`AsyncClient.order_calc_profit` (param `open_price`, not `open`).
+- **`order_check`** (`CMD_ORDER_CHECK`, 36): dry-run pre-trade check returning retcode, balance, equity, profit, margin, margin_free, margin_level, comment. Rust `Mt5Client::order_check`/`AsyncMt5Client::order_check`, Python `Client.order_check`/`AsyncClient.order_check`.
+- **`calculate_lot_size`**: client-side position sizing that risks `risk_percent` of `balance` against a stop `stop_distance` price units away, using the symbol's `point_value`, `tick_value`, `lot_step`, `volume_min`, `volume_max`. Result is `floor_lot`-rounded (never exceeds intended risk). Rust `Mt5Client::calculate_lot_size`/`AsyncMt5Client::calculate_lot_size`/`TradingBackend::calculate_lot_size`, Python `Client.calculate_lot_size`/`AsyncClient.calculate_lot_size`/`PySymbolInfo.calculate_lot_size`/`compat.calculate_lot_size`.
+
+### Runtime Kill Switch (`CMD_KILL_SWITCH`, 41)
+- EA `KillSwitch.mqh` initializes state from `InpEnableKillSwitch`, tracks an `orders_blocked` counter, and blocks order sends when active (`Enabled` or `Tripped`).
+- Wire actions: `0`=Query, `1`=Disable, `2`=Enable, `3`=Trip. Response: `[u8 state][u64 orders_blocked][str reason]`.
+- Rust `Mt5Client::kill_switch_status`/`kill_switch_set`, `AsyncMt5Client` wrappers, `TradingBackend` trait methods, `KillSwitchState`/`KillSwitchStatus` types, `Mt5Error::KillSwitchRejected`.
+- Python `Client.kill_switch_status`/`kill_switch_set`/`AsyncClient` wrappers, `KillSwitchState` IntEnum plus `KILL_SWITCH_STATE_DISABLED/ENABLED/TRIPPED` constants, `PyKillSwitchStatus` type.
+
+### Trading Parity Fields
+- **`type_filling` caller-selectable:** `FOK`, `IOC`, `RETURN` override the EA's symbol-default `GetSymbolFillingMode`.
+- **Remaining `order_send` request fields:** `stop_limit`, `type_time` (`GTC`/`DAY`/`SPECIFIED`/`SPECIFIED_DAY`), `position`, `position_by`.
+- **Pending order modify:** `price`, `expiration`, `stoplimit` levels via `order_modify`/`order_modify_with_magic` with `Level` modes (`Keep`/`Clear`/`Set`).
+- **Optional stop-loss policy:** EA input `InpRequireStopLoss` (default `true`) permits orders without SL when disabled.
+
+### Python Bindings & Compatibility
+- **Python `mt5_bridge_py.compat` module:** pure-Python compatibility layer mirroring the official MetaQuotes `MetaTrader5` package API (namedtuple returns, dict-based `order_send`/`order_check`, NumPy variants, `TRADE_ACTION_*` constants). Exposes `initialize`/`shutdown`, `symbol_info`/`symbols_get`/`symbol_select`, `copy_rates_from_pos/from/range`, `copy_ticks_from/range`, `positions_get`/`positions_total`, `orders_get`/`orders_total`, `history_deals_get`/`history_orders_get`, `order_send(dict)`/`order_check(dict)`, `order_calc_margin`, `order_calc_profit` (param `open_price`), `calculate_lot_size`, `account_info`, `terminal_info`, `version`, `last_error`, `copy_rates_chunked`, `copy_rates_np`/`copy_rates_from_pos_np`. Accepts an optional pre-connected `client` for offline/fake-pipe testing. Stubs (`compat.pyi`) and `__init__.py`/`__init__.pyi` exports added; 14 fake-pipe tests; stubtest clean (5 modules).
+- Stubs updated for all new methods; `mypy.stubtest` clean (5 modules).
+
+---
+
+## 4. Migrating to Protocol v8 (Crate 0.5.0+)
 
 ### Wire Protocol Updates
 1. **`PacketHdr` is 16 bytes:**

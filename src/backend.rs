@@ -112,6 +112,25 @@ pub trait TradingBackend {
         Err(Mt5Error::UnsupportedFeature("OrderCheck"))
     }
 
+    /// Calculate the lot size for a given risk percentage and stop distance.
+    ///
+    /// Pure client-side position sizing: `risk_percent` of `balance` is risked
+    /// against a stop `stop_distance` price units away, using the symbol's
+    /// `point_value`, `tick_value`, `lot_step`, `volume_min`, and `volume_max`.
+    /// No wire command is sent; the result is `floor_lot`-rounded so the lot
+    /// never exceeds the intended dollar risk.
+    /// Default backend implementations return [`Mt5Error::UnsupportedFeature`];
+    /// backends that wrap a real terminal should override this.
+    fn calculate_lot_size(
+        &self,
+        _symbol: &str,
+        _risk_percent: f64,
+        _stop_distance: f64,
+        _balance: f64,
+    ) -> Result<f64> {
+        Err(Mt5Error::UnsupportedFeature("CalculateLotSize"))
+    }
+
     /// Query the runtime kill switch status from the backend.
     ///
     /// Returns the current kill switch state, the number of orders blocked
@@ -393,6 +412,16 @@ impl TradingBackend for Mt5Client {
         Mt5Client::order_check(self, side, symbol, volume, price)
     }
 
+    fn calculate_lot_size(
+        &self,
+        symbol: &str,
+        risk_percent: f64,
+        stop_distance: f64,
+        balance: f64,
+    ) -> Result<f64> {
+        Mt5Client::calculate_lot_size(self, symbol, risk_percent, stop_distance, balance)
+    }
+
     fn kill_switch_status(&self) -> Result<KillSwitchStatus> {
         Mt5Client::kill_switch_status(self)
     }
@@ -659,6 +688,15 @@ impl<T: TradingBackend + ?Sized> TradingBackend for Arc<T> {
     ) -> Result<OrderCheckResult> {
         (**self).order_check(side, symbol, volume, price)
     }
+    fn calculate_lot_size(
+        &self,
+        symbol: &str,
+        risk_percent: f64,
+        stop_distance: f64,
+        balance: f64,
+    ) -> Result<f64> {
+        (**self).calculate_lot_size(symbol, risk_percent, stop_distance, balance)
+    }
     fn positions_filtered(
         &self,
         magic: Option<u64>,
@@ -858,6 +896,15 @@ impl<T: TradingBackend + ?Sized> TradingBackend for &T {
         price: f64,
     ) -> Result<OrderCheckResult> {
         (**self).order_check(side, symbol, volume, price)
+    }
+    fn calculate_lot_size(
+        &self,
+        symbol: &str,
+        risk_percent: f64,
+        stop_distance: f64,
+        balance: f64,
+    ) -> Result<f64> {
+        (**self).calculate_lot_size(symbol, risk_percent, stop_distance, balance)
     }
     fn positions_filtered(
         &self,
@@ -1557,6 +1604,16 @@ impl TradingBackend for DryRunBackend {
         })
     }
 
+    fn calculate_lot_size(
+        &self,
+        _symbol: &str,
+        _risk_percent: f64,
+        _stop_distance: f64,
+        _balance: f64,
+    ) -> Result<f64> {
+        Err(Mt5Error::UnsupportedFeature("CalculateLotSize"))
+    }
+
     fn positions_filtered(
         &self,
         _magic: Option<u64>,
@@ -2013,6 +2070,16 @@ impl TradingBackend for ReplayBackend {
             margin_level: 0.0,
             comment: "OK".to_string(),
         })
+    }
+
+    fn calculate_lot_size(
+        &self,
+        _symbol: &str,
+        _risk_percent: f64,
+        _stop_distance: f64,
+        _balance: f64,
+    ) -> Result<f64> {
+        Err(Mt5Error::UnsupportedFeature("CalculateLotSize"))
     }
 
     fn positions_filtered(

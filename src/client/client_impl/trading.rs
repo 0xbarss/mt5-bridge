@@ -172,6 +172,23 @@ impl Mt5Client {
         self.direct.order_check(side, symbol, volume, price)
     }
 
+    /// Calculate the lot size for a given risk percentage and stop distance.
+    ///
+    /// Pure client-side position sizing: fetches [`SymbolInfo`] for `symbol`,
+    /// then computes the lot size that risks `risk_percent` of `balance`
+    /// against a stop `stop_distance` price units away. No trade wire command
+    /// is sent (only the symbol info query).
+    pub fn calculate_lot_size(
+        &self,
+        symbol: &str,
+        risk_percent: f64,
+        stop_distance: f64,
+        balance: f64,
+    ) -> Result<f64> {
+        let info = self.direct.symbol_info(symbol)?;
+        Ok(info.calculate_lot_size(risk_percent, stop_distance, balance))
+    }
+
     /// Query the runtime kill switch status from the EA.
     ///
     /// Returns the current kill switch state, the number of orders blocked

@@ -109,6 +109,7 @@ result = compat.order_send({
     "sl": 1.0800,
     "tp": 1.0900,
 })
+lot = compat.calculate_lot_size("EURUSD", 1.0, 0.0050, 10_000.0)
 compat.shutdown()
 ```
 
@@ -116,7 +117,7 @@ Key differences from the official package:
 
 - There is **no terminal launch/shutdown**: the MT5 terminal must already be running with `mt5_bridge.mq5` attached; `compat.initialize()` only attaches to the EA's named pipe.
 - For offline/fake-pipe testing, pass a pre-connected client: `compat.initialize(client=testing.connect_fake())`.
-- `order_send`/`order_check` take an official-MT5-style **request dict** (`action`, `type`, `symbol`, `volume`, `price`, `sl`, `tp`, ...); `order_calc_profit` uses `open_price` (not `open`).
+- `order_send`/`order_check` take an official-MT5-style **request dict** (`action`, `type`, `symbol`, `volume`, `price`, `sl`, `tp`, ...); `order_calc_profit` uses `open_price` (not `open`); `calculate_lot_size(symbol, risk_percent, stop_distance, balance)` returns the risk-based lot size floored to the nearest valid lot step.
 - Returns namedtuples (`SymbolInfo`, `Position`, `TradeResult`, `AccountInfo`, `TerminalInfo`, ...) matching official field names (`price_open`, `tick_volume`, `real_volume`, ...).
 - NumPy variants `copy_rates_np`/`copy_rates_from_pos_np` return a structured array when `numpy` is installed, falling back to a dict of typed columns otherwise.
 

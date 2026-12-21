@@ -1,6 +1,6 @@
 # MetaTrader 5 Binary IPC Protocol Specification
 
-**Current Protocol Version:** `9` (`PROTOCOL_VERSION`)
+**Current Protocol Version:** `10` (`PROTOCOL_VERSION`)
 
 This document defines the authoritative binary wire protocol, packet framing, command table, and packed struct memory layouts for `mt5-bridge`.
 
@@ -78,7 +78,7 @@ Error codes (`status < 0`):
 
 | ID | Constant | Direction | Payload Description |
 | :---: | :--- | :---: | :--- |
-| `1` | `CMD_INIT` | Req → Resp | Handshake: login (`int64`), secret (`string`), server (`string`), protocol version (`int32 = 9`). |
+| `1` | `CMD_INIT` | Req → Resp | Handshake: login (`int64`), secret (`string`), server (`string`), protocol version (`int32 = 10`). |
 | `2` | `CMD_SHUTDOWN` | Req → Resp | Clean disconnect and pipe teardown. |
 | `3` | `CMD_RATES` | Req → Resp | Historical OHLCV query: symbol, timeframe, from UTC, to UTC, max bars. |
 | `4` | `CMD_ACCOUNT` | Req → Resp | Query full account info: settings, balances, margin, and broker details (151-byte fixed prefix + 4 length-prefixed strings). |
@@ -175,7 +175,7 @@ typedef struct {
 } PacketHdr;
 ```
 
-### `CMD_ACCOUNT` response payload (protocol v9+, minimum 167 bytes)
+### `CMD_ACCOUNT` response payload (protocol v10+, minimum 167 bytes)
 
 The account response starts with a packed 151-byte numeric prefix, followed by
 four length-prefixed UTF-8 strings (`[u32 len][bytes]`, no NUL terminator):
@@ -220,7 +220,7 @@ lengths); clients must reject truncated payloads and payloads with trailing
 bytes. `profit` and `margin_level` are the direct broker/terminal values and
 may be zero when the broker does not report a value.
 
-### `CMD_SYM_INFO` response payload (protocol v9+, minimum 617 bytes)
+### `CMD_SYM_INFO` response payload (protocol v10+, minimum 617 bytes)
 
 The symbol response starts with the packed 569-byte `Mt5SymInfo` numeric prefix
 (84 official MT5 symbol fields in declaration order), followed by twelve
@@ -232,7 +232,7 @@ unaligned. The minimum payload size is 617 bytes (569-byte prefix + twelve
 4-byte string lengths). Clients must reject truncated payloads and payloads
 with trailing bytes.
 
-### `CMD_SYMBOLS_GET` response payload (protocol v9+)
+### `CMD_SYMBOLS_GET` response payload (protocol v10+)
 
 The request payload is `u32 page`, `u32 page_size`; the response `status` is
 the total symbol count. The response payload is a sequence of entries:
@@ -246,7 +246,7 @@ repeat until payload exhausted:
 Each entry payload must itself be a complete wide symbol payload; truncated
 frames and trailing bytes are rejected.
 
-### `Mt5SymInfo` (569-byte numeric prefix, protocol v9+)
+### `Mt5SymInfo` (569-byte numeric prefix, protocol v10+)
 
 The numeric prefix is followed by the twelve length-prefixed strings described
 above. It replaces the 76-byte v7 layout; all 84 official symbol numeric

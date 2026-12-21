@@ -28,6 +28,7 @@ __all__ = [
     "order_check",
     "order_calc_margin",
     "order_calc_profit",
+    "calculate_lot_size",
     "account_info",
     "terminal_info",
     "version",
@@ -141,6 +142,13 @@ def order_calc_margin(action: Any, symbol: str, volume: float, price: float) -> 
 
 def order_calc_profit(
     action: Any, symbol: str, volume: float, open_price: float, close: float
+) -> float: ...
+
+def calculate_lot_size(
+    symbol: str,
+    risk_percent: float,
+    stop_distance: float,
+    balance: float,
 ) -> float: ...
 
 def account_info() -> Any: ...

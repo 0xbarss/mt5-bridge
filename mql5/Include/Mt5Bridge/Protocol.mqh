@@ -72,7 +72,7 @@ uint  WaitForSingleObject(long hHandle, uint dwMilliseconds);
 #define TIMER_INTERVAL_MS       50
 #define MAX_PAYLOAD_SIZE        16777216 // 16 MB payload upper bound
 // Wire protocol handshake version.
-#define PROTOCOL_VERSION        9
+#define PROTOCOL_VERSION        10
 #define WIRE_ID_LEN             13       // length of the hashed client-order-id token in comments
 
 //---- Packet kinds (protocol v5+)

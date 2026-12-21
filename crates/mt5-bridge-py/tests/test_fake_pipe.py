@@ -1694,6 +1694,36 @@ def test_fake_pipe_compat_order_calc_margin_profit():
     compat.shutdown()
 
 
+def test_fake_pipe_compat_calculate_lot_size():
+    from mt5_bridge_py import compat
+    from mt5_bridge_py import testing
+
+    client = testing.connect_fake()
+    compat.initialize(client=client)
+
+    # EURUSD fake symbol: point=0.00001, tick_value=1.0, tick_size=0.00001,
+    # lot_step=0.01, min=0.01, max=100.0
+    # risk_amount = 10000 * 1% = 100; stop_distance_points = 0.0050 / 0.00001 = 500;
+    # point_value_per_lot = 1.0; lot_raw = 100 / (500 * 1.0) = 0.2
+    lot = compat.calculate_lot_size("EURUSD", 1.0, 0.0050, 10_000.0)
+    assert abs(lot - 0.2) < 1e-9
+
+    # Double the risk -> double the lot
+    lot2 = compat.calculate_lot_size("EURUSD", 2.0, 0.0050, 10_000.0)
+    assert abs(lot2 - 0.4) < 1e-9
+
+    # Double the stop distance -> half the lot
+    lot3 = compat.calculate_lot_size("EURUSD", 1.0, 0.0100, 10_000.0)
+    assert abs(lot3 - 0.1) < 1e-9
+
+    # Invalid inputs return 0.0
+    assert compat.calculate_lot_size("EURUSD", 0.0, 0.0050, 10_000.0) == 0.0
+    assert compat.calculate_lot_size("EURUSD", 1.0, 0.0, 10_000.0) == 0.0
+    assert compat.calculate_lot_size("EURUSD", 1.0, 0.0050, 0.0) == 0.0
+
+    compat.shutdown()
+
+
 def test_fake_pipe_compat_copy_rates_np():
     from mt5_bridge_py import compat
     from mt5_bridge_py import testing

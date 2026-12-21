@@ -250,6 +250,14 @@ void HandleOrderSend(long h, const uchar &payload[], uint len) {
             action     = TRADE_ACTION_PENDING;
             order_type = ORDER_TYPE_SELL_STOP;
             break;
+        case 6: // Buy Stop Limit
+            action     = TRADE_ACTION_PENDING;
+            order_type = ORDER_TYPE_BUY_STOP_LIMIT;
+            break;
+        case 7: // Sell Stop Limit
+            action     = TRADE_ACTION_PENDING;
+            order_type = ORDER_TYPE_SELL_STOP_LIMIT;
+            break;
         default:
             Print("MT5Bridge: unsupported order type: ", otype, " for sym=", sym);
             SendError(h);

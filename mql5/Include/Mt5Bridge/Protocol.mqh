@@ -228,7 +228,7 @@ double SnapToTick(const double value, const double tick_size, const int digits,
 
 // True for the order types whose stop-loss sits below the market.
 bool IsBuySideOrder(const ENUM_ORDER_TYPE type) {
-    return type == ORDER_TYPE_BUY || type == ORDER_TYPE_BUY_LIMIT || type == ORDER_TYPE_BUY_STOP;
+    return type == ORDER_TYPE_BUY || type == ORDER_TYPE_BUY_LIMIT || type == ORDER_TYPE_BUY_STOP || type == ORDER_TYPE_BUY_STOP_LIMIT;
 }
 // ── I/O helpers ─────────────────────────────────────────────────────────────
 

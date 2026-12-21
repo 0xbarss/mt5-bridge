@@ -3194,6 +3194,108 @@ mod tests {
     }
 
     #[test]
+    fn order_send_wire_encodes_stop_limit_order_types() {
+        use crate::types::OrderType;
+
+        let (tx, rx) = std::sync::mpsc::channel::<(i32, f64)>();
+        let (client_stream, mut server_stream) = tokio::io::duplex(16 * 1024);
+        let server_thread = std::thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            rt.block_on(async move {
+                while let Ok(frame) = read_frame(&mut server_stream).await {
+                    let cmd_id = frame.header.id;
+                    let req_id = frame.header.request_id;
+                    if cmd_id == ProtocolCmd::Init as u16 {
+                        let _ = write_frame(
+                            &mut server_stream,
+                            PacketKind::Response,
+                            cmd_id,
+                            1,
+                            req_id,
+                            &[],
+                        )
+                        .await;
+                    } else if cmd_id == ProtocolCmd::Shutdown as u16 {
+                        break;
+                    } else if cmd_id == ProtocolCmd::OrderSend as u16 {
+                        let mut reader = PayloadReader::new(&frame.payload);
+                        let _sym = read_wire_str(&mut reader);
+                        let otype = reader.read_i32().unwrap();
+                        let _vol = reader.read_f64().unwrap();
+                        let _price = reader.read_f64().unwrap();
+                        let _sl = reader.read_f64().unwrap();
+                        let _tp = reader.read_f64().unwrap();
+                        let _comment = read_wire_str(&mut reader);
+                        let _dev = reader.read_u32().unwrap();
+                        let _exp = reader.read_i64().unwrap();
+                        let _magic = reader.read_u64().unwrap();
+                        let _filling = reader.read_u8().unwrap();
+                        let stop_limit = reader.read_f64().unwrap();
+                        let _type_time = reader.read_u8().unwrap();
+                        let _position = reader.read_u64().unwrap();
+                        let _position_by = reader.read_u64().unwrap();
+                        assert_eq!(reader.remaining(), 0);
+                        tx.send((otype, stop_limit)).unwrap();
+
+                        let res = Mt5TradeResult {
+                            retcode: 10008,
+                            order: 777,
+                            ..Default::default()
+                        };
+                        let _ = write_frame(
+                            &mut server_stream,
+                            PacketKind::Response,
+                            cmd_id,
+                            1,
+                            req_id,
+                            as_bytes(&res),
+                        )
+                        .await;
+                    }
+                }
+            });
+        });
+
+        let client = Mt5Client::from_stream(
+            client_stream,
+            ConnectionConfig::default(),
+            12345,
+            "secret",
+            "Demo-Server",
+            true,
+        )
+        .unwrap();
+
+        // Buy Stop Limit: pending order with a stop limit (trigger) price below the entry price.
+        let buy_req = OrderRequest::pending("EURUSD", OrderType::BuyStopLimit, 0.1, 1.0850)
+            .stop_limit(1.0840);
+        let buy_res = client.order_send(&buy_req).unwrap();
+        assert_eq!(buy_res.retcode, 10008);
+        assert_eq!(buy_res.order, 777);
+
+        let (otype, sl) = rx.recv().unwrap();
+        assert_eq!(otype, OrderType::BuyStopLimit as i32);
+        assert!((sl - 1.0840).abs() < 1e-9);
+
+        // Sell Stop Limit: pending order with a stop limit (trigger) price above the entry price.
+        let sell_req = OrderRequest::pending("EURUSD", OrderType::SellStopLimit, 0.1, 1.0820)
+            .stop_limit(1.0830);
+        let sell_res = client.order_send(&sell_req).unwrap();
+        assert_eq!(sell_res.retcode, 10008);
+        assert_eq!(sell_res.order, 777);
+
+        let (otype, sl) = rx.recv().unwrap();
+        assert_eq!(otype, OrderType::SellStopLimit as i32);
+        assert!((sl - 1.0830).abs() < 1e-9);
+
+        client.shutdown().unwrap();
+        server_thread.join().unwrap();
+    }
+
+    #[test]
     fn kill_switch_status_fake_ea_parity() {
         // Fresh FakeEaServer starts with kill switch Disabled and zero blocked orders.
         let client = crate::testing::FakeEaServer::connect(Default::default()).unwrap();

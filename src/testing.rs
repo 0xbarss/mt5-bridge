@@ -731,14 +731,31 @@ impl FakeEaServer {
                             let _dev = reader.read_u32().unwrap_or(10);
                             let exp = reader.read_i64().unwrap_or(0);
                             let magic = reader.read_u64().unwrap_or(0);
-                            let _filling = reader.read_u8().unwrap_or(0);
+                            let filling = reader.read_u8().unwrap_or(0);
+                            let stop_limit = reader.read_f64().unwrap_or(0.0);
+                            let type_time = reader.read_u8().unwrap_or(0);
+                            let position = reader.read_u64().unwrap_or(0);
+                            let position_by = reader.read_u64().unwrap_or(0);
 
                             if config.disconnect_on_order_send && !state.disconnected_once {
                                 state.disconnected_once = true;
                                 if config.execute_before_disconnect {
                                     record_order(
-                                        &mut state, &sym, otype, vol, price, sl, tp, &comment,
-                                        magic, exp,
+                                        &mut state,
+                                        &sym,
+                                        otype,
+                                        vol,
+                                        price,
+                                        sl,
+                                        tp,
+                                        &comment,
+                                        magic,
+                                        exp,
+                                        filling,
+                                        stop_limit,
+                                        type_time,
+                                        position,
+                                        position_by,
                                     );
                                 }
                                 break;
@@ -767,8 +784,21 @@ impl FakeEaServer {
                                     *cached
                                 } else {
                                     let executed = record_order(
-                                        &mut state, &sym, otype, vol, price, sl, tp, &comment,
-                                        magic, exp,
+                                        &mut state,
+                                        &sym,
+                                        otype,
+                                        vol,
+                                        price,
+                                        sl,
+                                        tp,
+                                        &comment,
+                                        magic,
+                                        exp,
+                                        filling,
+                                        stop_limit,
+                                        type_time,
+                                        position,
+                                        position_by,
                                     );
                                     if let Some(k) = wire_key {
                                         state.ea_cache.insert(k, executed);
@@ -1465,13 +1495,58 @@ fn record_order(
     comment: &str,
     magic: u64,
     expiration: i64,
+    filling_wire: u8,
+    stop_limit: f64,
+    type_time_wire: u8,
+    position: u64,
+    position_by: u64,
 ) -> Mt5TradeResult {
+    let filling = if filling_wire > 0 {
+        filling_wire as i32 - 1
+    } else {
+        2
+    };
+    let type_time = if type_time_wire > 0 {
+        type_time_wire as i32 - 1
+    } else if expiration > 0 {
+        2
+    } else {
+        0
+    };
     if (2..=5).contains(&otype) {
         return record_pending_order(
-            state, sym, otype, vol, price, sl, tp, comment, magic, expiration,
+            state,
+            sym,
+            otype,
+            vol,
+            price,
+            sl,
+            tp,
+            comment,
+            magic,
+            expiration,
+            filling,
+            type_time,
+            stop_limit,
+            position,
+            position_by,
         );
     }
-    record_execution(state, sym, otype, vol, price, sl, tp, comment, magic)
+    record_execution(
+        state,
+        sym,
+        otype,
+        vol,
+        price,
+        sl,
+        tp,
+        comment,
+        magic,
+        filling,
+        stop_limit,
+        type_time,
+        position_by,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1486,6 +1561,11 @@ fn record_pending_order(
     comment: &str,
     magic: u64,
     expiration: i64,
+    filling: i32,
+    type_time: i32,
+    stop_limit: f64,
+    position: u64,
+    position_by: u64,
 ) -> Mt5TradeResult {
     let order_ticket = state.next_ticket;
     state.next_ticket += 1;
@@ -1496,10 +1576,12 @@ fn record_pending_order(
         time_setup_msc: time_setup * 1000,
         time_expiration: expiration,
         order_type: otype,
-        type_time: if expiration > 0 { 2 } else { 0 },
-        type_filling: 2,
+        type_time,
+        type_filling: filling,
         state: 1,
         magic,
+        position_id: position,
+        position_by_id: position_by,
         reason: 3,
         volume_initial: vol,
         volume_current: vol,
@@ -1507,6 +1589,7 @@ fn record_pending_order(
         sl,
         tp,
         price_current: 1.0852,
+        price_stoplimit: stop_limit,
         ..Default::default()
     };
     write_fixed_cstr(&mut ord.symbol, sym);
@@ -1532,6 +1615,10 @@ fn record_execution(
     tp: f64,
     comment: &str,
     magic: u64,
+    filling: i32,
+    stop_limit: f64,
+    type_time: i32,
+    position_by: u64,
 ) -> Mt5TradeResult {
     let order_ticket = state.next_ticket;
     let deal_ticket = state.next_ticket + 1;
@@ -1579,10 +1666,12 @@ fn record_execution(
         time_done: 1_700_000_200,
         time_done_msc: 1_700_000_200_000,
         order_type: otype,
-        type_filling: 2,
+        type_time,
+        type_filling: filling,
         state: 3,
         magic,
         position_id: order_ticket,
+        position_by_id: position_by,
         reason: 3,
         volume_initial: vol,
         volume_current: 0.0,
@@ -1590,6 +1679,7 @@ fn record_execution(
         sl,
         tp,
         price_current: exec_price,
+        price_stoplimit: stop_limit,
         ..Default::default()
     };
     write_fixed_cstr(&mut history_order.symbol, sym);
@@ -2078,5 +2168,52 @@ mod tests {
         assert_eq!(auto.retcode, 10009);
 
         assert_eq!(client.positions().unwrap().len(), 4);
+    }
+
+    #[test]
+    fn fake_ea_server_order_send_optional_request_fields() {
+        use crate::types::{FillingMode, OrderType, OrderTypeTime};
+
+        let client = FakeEaServer::connect(FakeEaConfig::default()).unwrap();
+
+        let res = client
+            .order_send(
+                &OrderRequest::pending("EURUSD", OrderType::BuyLimit, 0.1, 1.0800)
+                    .stop_loss(1.0700)
+                    .magic(42)
+                    .stop_limit(1.0790)
+                    .type_filling(FillingMode::Ioc)
+                    .type_time(OrderTypeTime::Day)
+                    .position(555)
+                    .position_by(666),
+            )
+            .unwrap();
+        assert_eq!(res.retcode, 10008);
+
+        let orders = client.pending_orders().unwrap();
+        let order = orders.iter().find(|o| o.ticket == res.order).unwrap();
+        assert_eq!(order.type_filling, 1);
+        assert_eq!(order.type_time, 1);
+        assert!((order.price_stoplimit - 1.0790).abs() < 1e-9);
+        assert_eq!(order.position_id, 555);
+        assert_eq!(order.position_by_id, 666);
+
+        // Omitted optional fields fall back to the previous defaults.
+        let res2 = client
+            .order_send(
+                &OrderRequest::pending("EURUSD", OrderType::BuyLimit, 0.1, 1.0800)
+                    .stop_loss(1.0700)
+                    .magic(42),
+            )
+            .unwrap();
+        let orders = client.pending_orders().unwrap();
+        let order2 = orders.iter().find(|o| o.ticket == res2.order).unwrap();
+        assert_eq!(order2.type_time, 0);
+        assert_eq!(order2.type_filling, 2);
+        assert_eq!(order2.price_stoplimit, 0.0);
+        assert_eq!(order2.position_id, 0);
+        assert_eq!(order2.position_by_id, 0);
+
+        client.shutdown().unwrap();
     }
 }

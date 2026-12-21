@@ -848,6 +848,38 @@ fn test_canonical_fingerprint_covers_material_fields() {
             .type_filling(FillingMode::Ioc)
             .canonical_fingerprint()
     );
+    assert_ne!(
+        base.canonical_fingerprint(),
+        base.clone().stop_limit(1.0790).canonical_fingerprint()
+    );
+    assert_ne!(
+        base.canonical_fingerprint(),
+        base.clone()
+            .type_time(OrderTypeTime::Day)
+            .canonical_fingerprint()
+    );
+    assert_ne!(
+        base.canonical_fingerprint(),
+        base.clone().position(10).canonical_fingerprint()
+    );
+    assert_ne!(
+        base.canonical_fingerprint(),
+        base.clone().position_by(20).canonical_fingerprint()
+    );
+}
+
+#[test]
+fn test_validate_with_symbol_checks_stop_limit_tick_alignment() {
+    let info = make_symbol("EURUSD");
+
+    let aligned =
+        OrderRequest::pending("EURUSD", OrderType::BuyStopLimit, 0.1, 1.08500).stop_limit(1.08400);
+    assert!(aligned.validate_with_symbol(&info).is_ok());
+
+    let unaligned =
+        OrderRequest::pending("EURUSD", OrderType::BuyStopLimit, 0.1, 1.08500).stop_limit(1.084003);
+    let err = unaligned.validate_with_symbol(&info).unwrap_err();
+    assert!(err.to_string().contains("Stop limit"));
 }
 
 #[test]

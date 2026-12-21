@@ -74,6 +74,8 @@ All standard MT5 constants are exposed at both the package root (`mt5_bridge_py`
 
 - **Timeframes:** `TIMEFRAME_M1` .. `TIMEFRAME_MN1` and `Timeframe.M1` .. `Timeframe.MN1` (numeric values match MT5 `ENUM_TIMEFRAMES`, e.g. `TIMEFRAME_H1 == 16385`). Methods accepting a timeframe take either the `Timeframe`/`int` constant or a string like `"H1"`.
 - **Order types:** `ORDER_TYPE_BUY`, `ORDER_TYPE_SELL`, `ORDER_TYPE_BUY_LIMIT`, `ORDER_TYPE_SELL_LIMIT`, `ORDER_TYPE_BUY_STOP`, `ORDER_TYPE_SELL_STOP` and `OrderType.*`. Methods accepting `order_type` take either the `OrderType`/`int` constant or a string like `"buy"`.
+- **Filling modes:** `FILLING_MODE_FOK`, `FILLING_MODE_IOC`, `FILLING_MODE_RETURN` and `FillingMode.*`. Methods accepting `type_filling` take the enum, its int code, or a string like `"ioc"`.
+- **Order lifetime:** `ORDER_TIME_GTC`, `ORDER_TIME_DAY`, `ORDER_TIME_SPECIFIED`, `ORDER_TIME_SPECIFIED_DAY` and `OrderTypeTime.*`. Methods accepting `type_time` take the enum, its int code, or a string like `"day"`.
 - **Deal entry:** `DEAL_ENTRY_IN`, `DEAL_ENTRY_OUT`, `DEAL_ENTRY_INOUT`, `DEAL_ENTRY_OUT_BY` and `DealEntry.*`.
 - **Trade retcodes:** `TRADE_RETCODE_DONE` (`10009`), `TRADE_RETCODE_PLACED` (`10008`), `TRADE_RETCODE_NO_MONEY` (`10019`), etc., plus `TradeRetcode.*`, `classify_retcode(retcode)`, and `mt5_retcode_description(retcode)`.
 - **Default magic:** `EA_DEFAULT_MAGIC` (`20240101`), matching `InpMagicNumber` in `mt5_bridge.mq5`.

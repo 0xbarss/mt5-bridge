@@ -22,6 +22,10 @@ from .constants import (
     ORDER_TYPE_SELL_LIMIT as ORDER_TYPE_SELL_LIMIT,
     ORDER_TYPE_SELL_STOP as ORDER_TYPE_SELL_STOP,
     ORDER_TYPE_SELL_STOP_LIMIT as ORDER_TYPE_SELL_STOP_LIMIT,
+    ORDER_TIME_DAY as ORDER_TIME_DAY,
+    ORDER_TIME_GTC as ORDER_TIME_GTC,
+    ORDER_TIME_SPECIFIED as ORDER_TIME_SPECIFIED,
+    ORDER_TIME_SPECIFIED_DAY as ORDER_TIME_SPECIFIED_DAY,
     TIMEFRAME_D1 as TIMEFRAME_D1,
     TIMEFRAME_H1 as TIMEFRAME_H1,
     TIMEFRAME_H2 as TIMEFRAME_H2,
@@ -91,6 +95,7 @@ from .constants import (
     FILLING_MODE_RETURN as FILLING_MODE_RETURN,
     FillingMode as FillingMode,
     OrderType as OrderType,
+    OrderTypeTime as OrderTypeTime,
     TickFlag as TickFlag,
     Timeframe as Timeframe,
     TradeRetcode as TradeRetcode,
@@ -101,6 +106,7 @@ __version__: str
 TimeframeArg: TypeAlias = str | int | Timeframe
 OrderTypeArg: TypeAlias = str | int | OrderType
 FillingModeArg: TypeAlias = str | int | FillingMode
+OrderTypeTimeArg: TypeAlias = str | int | OrderTypeTime
 
 # ---------------------------------------------------------------------------
 # Exceptions & retcode helpers
@@ -1147,6 +1153,10 @@ class ReconnectingClient:
         expiration: int | None = None,
         client_order_id: str | None = None,
         type_filling: FillingModeArg | None = None,
+        stop_limit: float = 0.0,
+        type_time: OrderTypeTimeArg | None = None,
+        position: int | None = None,
+        position_by: int | None = None,
     ) -> TrackedOrder: ...
     async def close_position(
         self, ticket: int, magic: int = 0
@@ -1291,6 +1301,10 @@ class _SyncClientApi:
         magic: int | None = None,
         client_order_id: str | None = None,
         type_filling: FillingModeArg | None = None,
+        stop_limit: float = 0.0,
+        type_time: OrderTypeTimeArg | None = None,
+        position: int | None = None,
+        position_by: int | None = None,
     ) -> PyTradeResult: ...
     def order_close(
         self,
@@ -1538,6 +1552,10 @@ class _AsyncClientApi:
         magic: int | None = None,
         client_order_id: str | None = None,
         type_filling: FillingModeArg | None = None,
+        stop_limit: float = 0.0,
+        type_time: OrderTypeTimeArg | None = None,
+        position: int | None = None,
+        position_by: int | None = None,
     ) -> PyTradeResult: ...
     async def order_close(
         self,
@@ -1915,6 +1933,10 @@ class OrderManager:
         expiration: int | None = None,
         client_order_id: str | None = None,
         type_filling: FillingModeArg | None = None,
+        stop_limit: float = 0.0,
+        type_time: OrderTypeTimeArg | None = None,
+        position: int | None = None,
+        position_by: int | None = None,
     ) -> TrackedOrder: ...
     def retry_order(
         self,
@@ -1931,6 +1953,10 @@ class OrderManager:
         expiration: int | None = None,
         client_order_id: str | None = None,
         type_filling: FillingModeArg | None = None,
+        stop_limit: float = 0.0,
+        type_time: OrderTypeTimeArg | None = None,
+        position: int | None = None,
+        position_by: int | None = None,
     ) -> TrackedOrder: ...
     def reconcile(self, client: Client) -> ReconciliationReport: ...
     def reconcile_until_settled(
@@ -2040,6 +2066,10 @@ class DryRunBackend:
         magic: int | None = None,
         client_order_id: str | None = None,
         type_filling: FillingModeArg | None = None,
+        stop_limit: float = 0.0,
+        type_time: OrderTypeTimeArg | None = None,
+        position: int | None = None,
+        position_by: int | None = None,
     ) -> PyTradeResult: ...
     def order_close_with_magic(self, ticket: int, magic: int) -> PyTradeResult: ...
     def order_modify_with_magic(
@@ -2113,6 +2143,10 @@ class ReplayBackend:
         magic: int | None = None,
         client_order_id: str | None = None,
         type_filling: FillingModeArg | None = None,
+        stop_limit: float = 0.0,
+        type_time: OrderTypeTimeArg | None = None,
+        position: int | None = None,
+        position_by: int | None = None,
     ) -> PyTradeResult: ...
     def order_close_with_magic(self, ticket: int, magic: int) -> PyTradeResult: ...
     def order_modify_with_magic(

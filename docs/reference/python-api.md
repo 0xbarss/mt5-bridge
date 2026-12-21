@@ -263,7 +263,7 @@ client.shutdown()
 
 | Method | Returns | Description |
 | :--- | :--- | :--- |
-| `client.order_send(symbol, order_type, volume, price, sl=0.0, tp=0.0, comment="", deviation=None, expiration=None, magic=None, type_filling=None)` | `PyTradeResult` | Market or pending order. `type_filling` in {FOK, IOC, RETURN} / ORDER_FILLING_* / int 0-2; `None` lets the EA auto-select via `GetSymbolFillingMode`. order_type in {buy, sell, buy_limit, sell_limit, buy_stop, sell_stop} |
+| `client.order_send(symbol, order_type, volume, price, sl=0.0, tp=0.0, comment="", deviation=None, expiration=None, magic=None, client_order_id=None, type_filling=None, stop_limit=0.0, type_time=None, position=None, position_by=None)` | `PyTradeResult` | Market or pending order. `type_filling` in {FOK, IOC, RETURN} / FillingMode / int 0-2; `None` lets the EA auto-select via `GetSymbolFillingMode`. `type_time` in {gtc, day, specified, specified_day} / OrderTypeTime / int 0-3; `None` defaults to GTC, or SPECIFIED when `expiration` is set. `stop_limit` is the trigger price for stop-limit orders; `position` and `position_by` are position tickets forwarded to `MqlTradeRequest`. order_type in {buy, sell, buy_limit, sell_limit, buy_stop, sell_stop} |
 | `client.order_close(ticket)` | `PyTradeResult` | Close position / cancel pending order |
 | `client.order_close_with_magic(ticket, magic)` | `PyTradeResult` | Close with magic-number ownership check |
 | `client.order_modify(ticket, sl_mode, sl, tp_mode, tp)` | `PyTradeResult` | Modify SL/TP (modes: keep, clear, set) |
@@ -274,6 +274,12 @@ client.shutdown()
 MT5 order comments are limited to 31 bytes. Comments longer than the limit are truncated at a UTF-8 character boundary.
 
 > Stop-loss policy: `order_send` defers stop-loss enforcement to the EA's `InpRequireStopLoss` input (default `true`), which rejects orders without a stop loss. Strategies that manage their own protection externally can set `InpRequireStopLoss = false` on the EA.
+
+Order enums and constants are exposed at both the package root and `mt5_bridge_py.constants`:
+
+- `OrderType` / `ORDER_TYPE_*` — order type (`buy`, `sell`, `buy_limit`, ... or `OrderType.*` / int `0`-`5`).
+- `FillingMode` / `FILLING_MODE_*` — `FOK` (`0`), `IOC` (`1`), `RETURN` (`2`).
+- `OrderTypeTime` / `ORDER_TIME_*` — `GTC` (`0`), `DAY` (`1`), `SPECIFIED` (`2`), `SPECIFIED_DAY` (`3`). `order_send`/`submit_order` accept the enum, its int code, or a case-insensitive string (`"gtc"`, `"day"`, `"specified"`, `"specified_day"`).
 
 ---
 
@@ -459,7 +465,7 @@ Invalid values raise `ValueError`. A `SessionConfig` instance can be passed as `
 | `await rc.reconcile()` | `PyReconciliationReport` | Reconcile broker state |
 | `await rc.position_book()` | `PositionBook` | Position book snapshot |
 | `await rc.copy_rates(symbol, timeframe, from_, to)` | `list[PyRate]` | OHLCV rates |
-| `await rc.submit_order(symbol, order_type, volume, price=0.0, sl=0.0, tp=0.0, comment="", deviation=None, expiration=None, client_order_id=None)` | `PyTrackedOrder` | Submit order (strategy magic applied automatically) |
+| `await rc.submit_order(symbol, order_type, volume, price=0.0, sl=0.0, tp=0.0, comment="", deviation=None, expiration=None, client_order_id=None, type_filling=None, stop_limit=0.0, type_time=None, position=None, position_by=None)` | `PyTrackedOrder` | Submit order (strategy magic applied automatically) |
 | `await rc.close_position(ticket, magic=0)` | `PyTradeResult` | Close position |
 | `await rc.modify_order(ticket, magic, sl_mode, sl_price, tp_mode, tp_price)` | `PyTradeResult` | Modify SL/TP |
 | `await rc.order_modify(ticket, sl_mode, sl_price, tp_mode, tp_price)` | `PyTradeResult` | Modify SL/TP with `rc.strategy_magic` |

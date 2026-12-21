@@ -1,7 +1,8 @@
 #![allow(clippy::disallowed_methods)]
 use chrono::Utc;
 use mt5_bridge::{
-    Mt5Client, Mt5Error, OrderCheckResult, OrderRequest, OrderType, Timeframe, TradeSide,
+    FillingMode, Mt5Client, Mt5Error, OrderCheckResult, OrderRequest, OrderType, OrderTypeTime,
+    Timeframe, TradeSide,
 };
 use std::env;
 
@@ -405,7 +406,9 @@ fn test_live_working_order_official_fields() {
         .take_profit(tp)
         .comment("live_order_fields")
         .expiration(expiration)
-        .deviation(10);
+        .deviation(10)
+        .type_filling(FillingMode::Ioc)
+        .type_time(OrderTypeTime::Specified);
 
     let trade_res = match client.order_send(&req) {
         Ok(r) => r,
@@ -456,7 +459,7 @@ fn test_live_working_order_official_fields() {
     assert!(order.time_expiration > now);
     assert!(order.time_expiration <= expiration + 86_400);
     assert_eq!(order.type_time, 2);
-    assert!(order.type_filling >= 0);
+    assert_eq!(order.type_filling, 2);
     assert_eq!(order.state, 1);
     assert_eq!(order.reason, 3);
     assert_eq!(order.position_id, 0);

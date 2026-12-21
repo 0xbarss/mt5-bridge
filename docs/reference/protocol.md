@@ -82,7 +82,7 @@ Error codes (`status < 0`):
 | `2` | `CMD_SHUTDOWN` | Req → Resp | Clean disconnect and pipe teardown. |
 | `3` | `CMD_RATES` | Req → Resp | Historical OHLCV query: symbol, timeframe, from UTC, to UTC, max bars. |
 | `4` | `CMD_ACCOUNT` | Req → Resp | Query full account info: settings, balances, margin, and broker details (151-byte fixed prefix + 4 length-prefixed strings). |
-| `5` | `CMD_ORDER_SEND` | Req → Resp | Send market or pending trade order with idempotency cache. Optional trailing `u8 type_filling` (`0`=auto/EA default, `1`=FOK, `2`=IOC, `3`=RETURN); absent clients keep EA-selected filling. |
+| `5` | `CMD_ORDER_SEND` | Req → Resp | Send market or pending trade order with idempotency cache. Payload: `[str symbol][i32 type][f64 volume][f64 price][f64 sl][f64 tp][str comment][u32 deviation][i64 expiration][u64 magic]` followed by optional trailing fields `[u8 type_filling][f64 stop_limit][u8 type_time][u64 position][u64 position_by]`. `type_filling` is `0`=auto/EA default, `1`=FOK, `2`=IOC, `3`=RETURN. `type_time` is `0`=auto (GTC, or SPECIFIED when `expiration > 0`), `1`=GTC, `2`=DAY, `3`=SPECIFIED, `4`=SPECIFIED_DAY. Older clients may omit any trailing suffix; absent fields keep their defaults. |
 | `6` | `CMD_ORDER_CLOSE` | Req → Resp | Close position or delete pending order by ticket ID. |
 | `7` | `CMD_ORDER_MODIFY` | Req → Resp | Modify SL and TP levels on an open ticket. |
 | `8` | `CMD_SYM_TICK` | Req → Resp | Query current bid/ask quote tick for a symbol. |

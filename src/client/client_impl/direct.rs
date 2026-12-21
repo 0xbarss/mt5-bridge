@@ -576,6 +576,12 @@ impl DirectClient {
         // Optional trailing filling policy: 0 = auto (EA picks via GetSymbolFillingMode),
         // 1 = FOK, 2 = IOC, 3 = RETURN. Old terminals ignore the trailing byte.
         writer.push_u8(req.type_filling.map_or(0, |m| m.wire_code()));
+        // Optional trailing order fields: stop_limit (f64), type_time (u8; 0 = auto),
+        // position (u64), position_by (u64). Older EAs ignore bytes past the filling byte.
+        writer.push_f64(req.stop_limit);
+        writer.push_u8(req.type_time.map_or(0, |m| m.wire_code()));
+        writer.push_u64(req.position.unwrap_or(0));
+        writer.push_u64(req.position_by.unwrap_or(0));
 
         let timeout = self.conn.config().order_timeout;
         let outcome = self.request(ProtocolCmd::OrderSend, writer.into_bytes(), timeout);
@@ -2807,5 +2813,104 @@ mod tests {
         let trade_res = client.order_send(&protected).unwrap();
         assert_eq!(trade_res.order, 1000);
         client.shutdown().unwrap();
+    }
+
+    #[test]
+    fn order_send_wire_encodes_optional_request_fields() {
+        use crate::types::OrderTypeTime;
+        use std::sync::mpsc;
+
+        let (tx, rx) = mpsc::channel::<(u8, f64, u8, u64, u64)>();
+        let (client_stream, mut server_stream) = tokio::io::duplex(16 * 1024);
+        let server_thread = std::thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            rt.block_on(async move {
+                while let Ok(frame) = read_frame(&mut server_stream).await {
+                    let cmd_id = frame.header.id;
+                    let req_id = frame.header.request_id;
+                    if cmd_id == ProtocolCmd::Init as u16 {
+                        let _ = write_frame(
+                            &mut server_stream,
+                            PacketKind::Response,
+                            cmd_id,
+                            1,
+                            req_id,
+                            &[],
+                        )
+                        .await;
+                    } else if cmd_id == ProtocolCmd::Shutdown as u16 {
+                        break;
+                    } else if cmd_id == ProtocolCmd::OrderSend as u16 {
+                        let mut reader = PayloadReader::new(&frame.payload);
+                        let _sym = read_wire_str(&mut reader);
+                        let _otype = reader.read_i32().unwrap();
+                        let _vol = reader.read_f64().unwrap();
+                        let _price = reader.read_f64().unwrap();
+                        let _sl = reader.read_f64().unwrap();
+                        let _tp = reader.read_f64().unwrap();
+                        let _comment = read_wire_str(&mut reader);
+                        let _dev = reader.read_u32().unwrap();
+                        let _exp = reader.read_i64().unwrap();
+                        let _magic = reader.read_u64().unwrap();
+                        let filling = reader.read_u8().unwrap();
+                        let stop_limit = reader.read_f64().unwrap();
+                        let type_time = reader.read_u8().unwrap();
+                        let position = reader.read_u64().unwrap();
+                        let position_by = reader.read_u64().unwrap();
+                        assert_eq!(reader.remaining(), 0);
+                        tx.send((filling, stop_limit, type_time, position, position_by))
+                            .unwrap();
+
+                        let res = Mt5TradeResult {
+                            retcode: 10009,
+                            ..Default::default()
+                        };
+                        let _ = write_frame(
+                            &mut server_stream,
+                            PacketKind::Response,
+                            cmd_id,
+                            1,
+                            req_id,
+                            as_bytes(&res),
+                        )
+                        .await;
+                    }
+                }
+            });
+        });
+
+        let client = Mt5Client::from_stream(
+            client_stream,
+            ConnectionConfig::default(),
+            12345,
+            "secret",
+            "Demo-Server",
+            true,
+        )
+        .unwrap();
+
+        let req = OrderRequest::buy("EURUSD", 0.1)
+            .stop_loss(1.0800)
+            .stop_limit(1.0790)
+            .type_filling(FillingMode::Ioc)
+            .type_time(OrderTypeTime::SpecifiedDay)
+            .expiration(1_800_000_000)
+            .position(555)
+            .position_by(666);
+        let res = client.order_send(&req).unwrap();
+        assert_eq!(res.retcode, 10009);
+
+        let (filling, stop_limit, type_time, position, position_by) = rx.recv().unwrap();
+        assert_eq!(filling, FillingMode::Ioc.wire_code());
+        assert!((stop_limit - 1.0790).abs() < 1e-9);
+        assert_eq!(type_time, OrderTypeTime::SpecifiedDay.wire_code());
+        assert_eq!(position, 555);
+        assert_eq!(position_by, 666);
+
+        client.shutdown().unwrap();
+        server_thread.join().unwrap();
     }
 }

@@ -40,6 +40,12 @@ class FillingMode(IntEnum):
     IOC = 1
     RETURN = 2
 
+class OrderTypeTime(IntEnum):
+    GTC = 0
+    DAY = 1
+    SPECIFIED = 2
+    SPECIFIED_DAY = 3
+
 class DealEntry(IntEnum):
     IN = 0
     OUT = 1
@@ -132,6 +138,11 @@ ORDER_TYPE_SELL_STOP_LIMIT: OrderType
 FILLING_MODE_FOK: FillingMode
 FILLING_MODE_IOC: FillingMode
 FILLING_MODE_RETURN: FillingMode
+
+ORDER_TIME_GTC: OrderTypeTime
+ORDER_TIME_DAY: OrderTypeTime
+ORDER_TIME_SPECIFIED: OrderTypeTime
+ORDER_TIME_SPECIFIED_DAY: OrderTypeTime
 
 DEAL_ENTRY_IN: DealEntry
 DEAL_ENTRY_OUT: DealEntry

@@ -738,6 +738,15 @@ impl OrderRequest {
                     )));
                 }
             }
+            if self.stop_limit > 0.0 {
+                let steps = self.stop_limit / info.trade_tick_size;
+                if (steps - steps.round()).abs() > 1e-4 {
+                    return Err(Mt5Error::Other(format!(
+                        "Stop limit {} is not aligned to tick size {}",
+                        self.stop_limit, info.trade_tick_size
+                    )));
+                }
+            }
         }
         Ok(())
     }

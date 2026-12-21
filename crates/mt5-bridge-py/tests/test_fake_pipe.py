@@ -264,6 +264,180 @@ def test_fake_pipe_order_send_type_filling():
         client.shutdown()
 
 
+def test_fake_pipe_order_send_optional_request_fields():
+    assert mb.ORDER_TIME_GTC == mb.OrderTypeTime.GTC == 0
+    assert mb.ORDER_TIME_DAY == mb.OrderTypeTime.DAY == 1
+    assert mb.ORDER_TIME_SPECIFIED == mb.OrderTypeTime.SPECIFIED == 2
+    assert mb.ORDER_TIME_SPECIFIED_DAY == mb.OrderTypeTime.SPECIFIED_DAY == 3
+    assert mb.constants.OrderTypeTime is mb.OrderTypeTime
+
+    client = testing.connect_fake()
+    try:
+        res = client.order_send(
+            "EURUSD",
+            "buy_limit",
+            0.25,
+            1.0800,
+            sl=1.0700,
+            tp=1.1000,
+            expiration=2_000_000_000,
+            magic=99,
+            client_order_id="fields-1",
+            stop_limit=1.0790,
+            type_filling=mb.FILLING_MODE_IOC,
+            type_time=mb.ORDER_TIME_DAY,
+            position=555,
+            position_by=666,
+        )
+        assert res.retcode == 10008
+        order = client.pending_orders(magic=99, symbol="EURUSD")[0]
+        assert abs(order.price_stoplimit - 1.0790) < 1e-9
+        assert order.type_filling == 1
+        assert order.type_time == 1
+        assert order.position_id == 555
+        assert order.position_by_id == 666
+
+        # String and enum arguments are accepted for the optional enums.
+        res2 = client.order_send(
+            "EURUSD",
+            mb.OrderType.BUY_LIMIT,
+            0.25,
+            1.0800,
+            sl=1.0700,
+            magic=99,
+            stop_limit=1.0795,
+            type_filling="return",
+            type_time="specified_day",
+            expiration=2_000_000_000,
+            position=1,
+            position_by=2,
+        )
+        assert res2.retcode == 10008
+        orders = client.pending_orders(magic=99, symbol="EURUSD")
+        order2 = next(o for o in orders if o.ticket == res2.order)
+        assert abs(order2.price_stoplimit - 1.0795) < 1e-9
+        assert order2.type_filling == 2
+        assert order2.type_time == 3
+        assert order2.position_id == 1
+        assert order2.position_by_id == 2
+
+        try:
+            client.order_send(
+                "EURUSD", "buy_limit", 0.25, 1.0800, sl=1.0700,
+                expiration=2_000_000_000, type_time="bogus",
+            )
+            raise AssertionError("expected ValueError for invalid type_time")
+        except ValueError:
+            pass
+        try:
+            client.order_send(
+                "EURUSD", "buy_limit", 0.25, 1.0800, sl=1.0700,
+                type_time="specified",
+            )
+            raise AssertionError("expected error for specified time without expiration")
+        except mb.Mt5Error:
+            pass
+    finally:
+        client.shutdown()
+
+
+def test_fake_pipe_async_order_send_optional_request_fields():
+    async def run():
+        client = testing.connect_fake_async()
+        try:
+            res = await client.order_send(
+                "EURUSD",
+                "buy_limit",
+                0.2,
+                1.0800,
+                sl=1.0700,
+                expiration=2_000_000_000,
+                magic=55,
+                client_order_id="async-fields",
+                stop_limit=1.0790,
+                type_filling="ioc",
+                type_time="day",
+                position=11,
+                position_by=22,
+            )
+            assert res.retcode == 10008
+            orders = await client.pending_orders(magic=55)
+            assert len(orders) == 1
+            order = orders[0]
+            assert abs(order.price_stoplimit - 1.0790) < 1e-9
+            assert order.type_filling == 1
+            assert order.type_time == 1
+            assert order.position_id == 11
+            assert order.position_by_id == 22
+        finally:
+            await client.shutdown()
+
+    asyncio.run(run())
+
+
+def test_fake_pipe_order_manager_and_reconnecting_forward_request_fields():
+    client = testing.connect_fake()
+    try:
+        om = mb.OrderManager(42)
+        om.set_lifecycle(mb.LifecycleState.Ready)
+        tracked = om.submit_order(
+            client,
+            "EURUSD",
+            "buy_limit",
+            0.1,
+            1.0800,
+            sl=1.0700,
+            expiration=2_000_000_000,
+            client_order_id="om-fields",
+            stop_limit=1.0790,
+            type_filling="ioc",
+            type_time="day",
+            position=111,
+            position_by=222,
+        )
+        assert tracked.state == mb.OrderState.Accepted
+        order = client.pending_orders(magic=42, symbol="EURUSD")[0]
+        assert abs(order.price_stoplimit - 1.0790) < 1e-9
+        assert order.type_filling == 1
+        assert order.type_time == 1
+        assert order.position_id == 111
+        assert order.position_by_id == 222
+    finally:
+        client.shutdown()
+
+    async def run():
+        rc = mb.ReconnectingClient.connect_fake(strategy_magic=77)
+        try:
+            await rc.wait_ready(timeout_ms=2000)
+            tracked = await rc.submit_order(
+                "EURUSD",
+                "buy_limit",
+                0.1,
+                1.0800,
+                sl=1.0700,
+                expiration=2_000_000_000,
+                client_order_id="rc-fields",
+                stop_limit=1.0795,
+                type_filling=mb.FillingMode.IOC,
+                type_time=mb.OrderTypeTime.DAY,
+                position=333,
+                position_by=444,
+            )
+            assert tracked.state == mb.OrderState.Accepted
+            orders = await rc.pending_orders()
+            assert len(orders) == 1
+            order = orders[0]
+            assert abs(order.price_stoplimit - 1.0795) < 1e-9
+            assert order.type_filling == 1
+            assert order.type_time == 1
+            assert order.position_id == 333
+            assert order.position_by_id == 444
+        finally:
+            await rc.shutdown()
+
+    asyncio.run(run())
+
+
 def test_fake_pipe_disconnect_raises_execution_unknown_and_blocks_until_reconcile():
     client = testing.connect_fake(
         disconnect_on_order_send=True,
@@ -2270,6 +2444,42 @@ def test_replay_backend_order_send():
     assert backend.is_finished()
 
 
+def test_replay_backend_order_send_optional_request_fields():
+    input = mb.ReplayInput()
+    input.add(
+        mb.ReplayOrder(
+            symbol="EURUSD",
+            order_type="buy_limit",
+            volume=0.5,
+            price=1.0800,
+            filled=False,
+        )
+    )
+    backend = mb.ReplayBackend(input)
+    result = backend.order_send(
+        "EURUSD",
+        "buy_limit",
+        0.5,
+        price=1.0800,
+        stop_limit=1.0790,
+        type_filling=mb.FillingMode.IOC,
+        type_time=mb.OrderTypeTime.DAY,
+        position=11,
+        position_by=22,
+        magic=7,
+    )
+    assert result.retcode == 10008
+    pending = backend.pending_orders()
+    assert len(pending) == 1
+    order = pending[0]
+    assert abs(order.price_stoplimit - 1.0790) < 1e-9
+    assert order.type_filling == 1
+    assert order.type_time == 1
+    assert order.position_id == 11
+    assert order.position_by_id == 22
+    assert order.magic == 7
+
+
 def test_fill_model_enum():
     assert mb.FillModel.Immediate is not None
     assert mb.FillModel.NextTick is not None
@@ -2277,6 +2487,31 @@ def test_fill_model_enum():
     assert repr(mb.FillModel.Immediate) == "FillModel.Immediate"
     assert repr(mb.FillModel.NextTick) == "FillModel.NextTick"
     assert repr(mb.FillModel.BarClose) == "FillModel.BarClose"
+
+
+def test_dry_run_backend_order_send_optional_request_fields():
+    backend = mb.DryRunBackend()
+    result = backend.order_send(
+        "EURUSD",
+        "buy_limit",
+        0.5,
+        price=1.0800,
+        sl=1.0700,
+        stop_limit=1.0790,
+        type_filling="ioc",
+        type_time="day",
+        position=111,
+        position_by=222,
+    )
+    assert result.retcode == 10008
+    pending = backend.pending_orders()
+    assert len(pending) == 1
+    order = pending[0]
+    assert abs(order.price_stoplimit - 1.0790) < 1e-9
+    assert order.type_filling == 1
+    assert order.type_time == 1
+    assert order.position_id == 111
+    assert order.position_by_id == 222
 
 
 def test_dry_run_backend_next_tick_fill_model():

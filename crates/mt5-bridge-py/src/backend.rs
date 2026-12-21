@@ -11,7 +11,8 @@ use pyo3::prelude::*;
 use pyo3::types::PyTuple;
 
 use crate::constants::{
-    order_type_name, parse_filling_mode, parse_order_type, PyFillingModeArg, PyOrderTypeArg,
+    order_type_name, parse_filling_mode, parse_order_type, parse_type_time, PyFillingModeArg,
+    PyOrderTypeArg, PyOrderTypeTimeArg,
 };
 use crate::errors::to_py_err;
 use crate::{parse_level, PyAccountInfo, PyDeal, PyPosition, PyTradeResult, PyWorkingOrder};
@@ -241,7 +242,7 @@ impl PyDryRunBackend {
     /// Market orders fill immediately at the configured price. Pending orders
     /// stay working until a tick/bar drives the price through the level.
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (symbol, order_type, volume, price=0.0, sl=0.0, tp=0.0, comment="", magic=None, client_order_id=None, type_filling=None))]
+    #[pyo3(signature = (symbol, order_type, volume, price=0.0, sl=0.0, tp=0.0, comment="", magic=None, client_order_id=None, type_filling=None, stop_limit=0.0, type_time=None, position=None, position_by=None))]
     fn order_send<'py>(
         &self,
         py: Python<'py>,
@@ -255,9 +256,14 @@ impl PyDryRunBackend {
         magic: Option<u64>,
         client_order_id: Option<String>,
         type_filling: Option<PyFillingModeArg>,
+        stop_limit: f64,
+        type_time: Option<PyOrderTypeTimeArg>,
+        position: Option<u64>,
+        position_by: Option<u64>,
     ) -> PyResult<Py<PyTradeResult>> {
         let ot = parse_order_type(order_type)?;
         let filling = type_filling.map(parse_filling_mode).transpose()?;
+        let time_policy = type_time.map(parse_type_time).transpose()?;
         let req = OrderRequest {
             symbol: symbol.to_string(),
             order_type: ot,
@@ -270,11 +276,11 @@ impl PyDryRunBackend {
             expiration: None,
             magic,
             client_order_id,
-            stop_limit: 0.0,
+            stop_limit,
             type_filling: filling,
-            type_time: None,
-            position: None,
-            position_by: None,
+            type_time: time_policy,
+            position,
+            position_by,
         };
         let result: TradeResult = py.detach(|| self.inner.order_send(&req).map_err(to_py_err))?;
         Ok(PyTradeResult::from(result).into_pyobject(py)?.unbind())
@@ -605,7 +611,7 @@ impl PyReplayBackend {
 
     /// Raw order send that replays the next recorded order.
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (symbol, order_type, volume, price=0.0, sl=0.0, tp=0.0, comment="", magic=None, client_order_id=None, type_filling=None))]
+    #[pyo3(signature = (symbol, order_type, volume, price=0.0, sl=0.0, tp=0.0, comment="", magic=None, client_order_id=None, type_filling=None, stop_limit=0.0, type_time=None, position=None, position_by=None))]
     fn order_send<'py>(
         &self,
         py: Python<'py>,
@@ -619,9 +625,14 @@ impl PyReplayBackend {
         magic: Option<u64>,
         client_order_id: Option<String>,
         type_filling: Option<PyFillingModeArg>,
+        stop_limit: f64,
+        type_time: Option<PyOrderTypeTimeArg>,
+        position: Option<u64>,
+        position_by: Option<u64>,
     ) -> PyResult<Py<PyTradeResult>> {
         let ot = parse_order_type(order_type)?;
         let filling = type_filling.map(parse_filling_mode).transpose()?;
+        let time_policy = type_time.map(parse_type_time).transpose()?;
         let req = OrderRequest {
             symbol: symbol.to_string(),
             order_type: ot,
@@ -634,11 +645,11 @@ impl PyReplayBackend {
             expiration: None,
             magic,
             client_order_id,
-            stop_limit: 0.0,
+            stop_limit,
             type_filling: filling,
-            type_time: None,
-            position: None,
-            position_by: None,
+            type_time: time_policy,
+            position,
+            position_by,
         };
         let result: TradeResult = py.detach(|| self.inner.order_send(&req).map_err(to_py_err))?;
         Ok(PyTradeResult::from(result).into_pyobject(py)?.unbind())

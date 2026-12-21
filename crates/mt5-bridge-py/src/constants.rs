@@ -2,7 +2,9 @@
 
 use std::str::FromStr;
 
-use mt5_bridge::{CopyTicksFlags, FillingMode, OrderType, Timeframe, EA_DEFAULT_MAGIC};
+use mt5_bridge::{
+    CopyTicksFlags, FillingMode, OrderType, OrderTypeTime, Timeframe, EA_DEFAULT_MAGIC,
+};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyList, PyTuple};
@@ -43,6 +45,13 @@ const ORDER_TYPE_VARIANTS: &[(&str, i32)] = &[
 ];
 
 const FILLING_MODE_VARIANTS: &[(&str, i32)] = &[("FOK", 0), ("IOC", 1), ("RETURN", 2)];
+
+const ORDER_TYPE_TIME_VARIANTS: &[(&str, i32)] = &[
+    ("GTC", 0),
+    ("DAY", 1),
+    ("SPECIFIED", 2),
+    ("SPECIFIED_DAY", 3),
+];
 
 const DEAL_ENTRY_VARIANTS: &[(&str, i32)] = &[("IN", 0), ("OUT", 1), ("INOUT", 2), ("OUT_BY", 3)];
 
@@ -214,6 +223,40 @@ pub(crate) fn parse_filling_mode(arg: PyFillingModeArg) -> PyResult<FillingMode>
     }
 }
 
+/// Input argument accepting either a lifetime-policy string (e.g. `"day"`) or MT5
+/// `ENUM_ORDER_TYPE_TIME` integer constant (`0`=GTC, `1`=DAY, `2`=SPECIFIED,
+/// `3`=SPECIFIED_DAY).
+#[derive(Clone, Debug, FromPyObject)]
+pub(crate) enum PyOrderTypeTimeArg {
+    Str(String),
+    Int(i32),
+}
+
+/// Parse an order lifetime policy from a string name or MT5 `ENUM_ORDER_TYPE_TIME`
+/// integer constant.
+pub(crate) fn parse_type_time(arg: PyOrderTypeTimeArg) -> PyResult<OrderTypeTime> {
+    match arg {
+        PyOrderTypeTimeArg::Str(s) => match s.to_ascii_lowercase().as_str() {
+            "gtc" => Ok(OrderTypeTime::Gtc),
+            "day" => Ok(OrderTypeTime::Day),
+            "specified" => Ok(OrderTypeTime::Specified),
+            "specified_day" => Ok(OrderTypeTime::SpecifiedDay),
+            _ => Err(PyValueError::new_err(format!(
+                "unknown order time policy: {s}"
+            ))),
+        },
+        PyOrderTypeTimeArg::Int(v) => match v {
+            0 => Ok(OrderTypeTime::Gtc),
+            1 => Ok(OrderTypeTime::Day),
+            2 => Ok(OrderTypeTime::Specified),
+            3 => Ok(OrderTypeTime::SpecifiedDay),
+            _ => Err(PyValueError::new_err(format!(
+                "unknown order time constant: {v}"
+            ))),
+        },
+    }
+}
+
 fn build_int_enum<'py>(
     py: Python<'py>,
     int_enum_cls: &Bound<'py, PyAny>,
@@ -290,6 +333,15 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
         "FillingMode",
         "FILLING_MODE_",
         FILLING_MODE_VARIANTS,
+    )?;
+    register_enum_and_constants(
+        py,
+        m,
+        &constants_mod,
+        &int_enum_cls,
+        "OrderTypeTime",
+        "ORDER_TIME_",
+        ORDER_TYPE_TIME_VARIANTS,
     )?;
     register_enum_and_constants(
         py,

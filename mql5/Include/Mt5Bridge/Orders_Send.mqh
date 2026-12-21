@@ -88,6 +88,27 @@ void HandleOrderSend(long h, const uchar &payload[], uint len) {
         SafeUnpackU8(payload, off, len, filling_wire);
     }
 
+    // Optional trailing order fields appended after the filling byte:
+    // stop_limit (f64), type_time (u8; 0=auto, 1=GTC, 2=DAY, 3=SPECIFIED,
+    // 4=SPECIFIED_DAY), position (u64), position_by (u64). Older clients omit
+    // them; absent fields keep their defaults.
+    double stop_limit = 0.0;
+    if ((uint)off + 8 <= len) {
+        SafeUnpackF64(payload, off, len, stop_limit);
+    }
+    uchar type_time_wire = 0;
+    if ((uint)off + 1 <= len) {
+        SafeUnpackU8(payload, off, len, type_time_wire);
+    }
+    ulong position = 0;
+    if ((uint)off + 8 <= len) {
+        SafeUnpackU64(payload, off, len, position);
+    }
+    ulong position_by = 0;
+    if ((uint)off + 8 <= len) {
+        SafeUnpackU64(payload, off, len, position_by);
+    }
+
     // If magic enforcement is enabled, reject any order whose custom magic does not match InpMagicNumber
     if (InpEnforceMagicNumber && InpMagicNumber > 0 && magic > 0 && (long)magic != InpMagicNumber) {
         Print("MT5Bridge: rejected order — order magic (", magic,
@@ -161,8 +182,28 @@ void HandleOrderSend(long h, const uchar &payload[], uint len) {
 
     if (!MathIsValidNumber(price) || price < 0.0 ||
         !MathIsValidNumber(sl) || sl < 0.0 ||
-        !MathIsValidNumber(tp) || tp < 0.0) {
-        Print("MT5Bridge: non-finite or negative price/SL/TP parameters for sym=", sym);
+        !MathIsValidNumber(tp) || tp < 0.0 ||
+        !MathIsValidNumber(stop_limit) || stop_limit < 0.0) {
+        Print("MT5Bridge: non-finite or negative price/SL/TP/stoplimit parameters for sym=", sym);
+        SendError(h);
+        return;
+    }
+
+    // Validate the optional filling policy wire code (0 = auto).
+    if (filling_wire > 3) {
+        Print("MT5Bridge: invalid type_filling wire code ", (int)filling_wire, " for sym=", sym);
+        SendError(h);
+        return;
+    }
+
+    // Validate the optional lifetime policy wire code (0 = auto).
+    if (type_time_wire > 4) {
+        Print("MT5Bridge: invalid type_time wire code ", (int)type_time_wire, " for sym=", sym);
+        SendError(h);
+        return;
+    }
+    if ((type_time_wire == 3 || type_time_wire == 4) && expiration <= 0) {
+        Print("MT5Bridge: specified type_time requires a positive expiration for sym=", sym);
         SendError(h);
         return;
     }
@@ -252,6 +293,13 @@ void HandleOrderSend(long h, const uchar &payload[], uint len) {
               " (tick size ", DoubleToString(tick_size, sym_digits), ") for sym=", sym);
         tp = snapped_tp;
     }
+    double snapped_stoplimit = SnapToTick(stop_limit, tick_size, sym_digits, SNAP_NEAREST);
+    if (stop_limit > 0.0 && MathAbs(snapped_stoplimit - stop_limit) > 1e-9) {
+        Print("MT5Bridge: stop limit ", DoubleToString(stop_limit, sym_digits),
+              " snapped to ", DoubleToString(snapped_stoplimit, sym_digits),
+              " (tick size ", DoubleToString(tick_size, sym_digits), ") for sym=", sym);
+        stop_limit = snapped_stoplimit;
+    }
 
     // Check tick size alignment
     if (tick_size > 0.0) {
@@ -279,6 +327,16 @@ void HandleOrderSend(long h, const uchar &payload[], uint len) {
             double tp_steps = tp / tick_size;
             if (MathAbs(tp_steps - MathRound(tp_steps)) > 1e-4) {
                 Print("MT5Bridge: TP ", DoubleToString(tp, 5),
+                      " not aligned to tick size ", DoubleToString(tick_size, 5),
+                      " for sym=", sym);
+                SendError(h);
+                return;
+            }
+        }
+        if (stop_limit > 0.0) {
+            double sl_limit_steps = stop_limit / tick_size;
+            if (MathAbs(sl_limit_steps - MathRound(sl_limit_steps)) > 1e-4) {
+                Print("MT5Bridge: stop limit ", DoubleToString(stop_limit, 5),
                       " not aligned to tick size ", DoubleToString(tick_size, 5),
                       " for sym=", sym);
                 SendError(h);
@@ -386,6 +444,7 @@ void HandleOrderSend(long h, const uchar &payload[], uint len) {
     double norm_price = NormalizeDouble(req_price, sym_digits);
     double norm_sl    = (sl > 0.0) ? NormalizeDouble(sl, sym_digits) : 0.0;
     double norm_tp    = (tp > 0.0) ? NormalizeDouble(tp, sym_digits) : 0.0;
+    double norm_stoplimit = (stop_limit > 0.0) ? NormalizeDouble(stop_limit, sym_digits) : 0.0;
 
     double norm_vol = volume;
     if (step_vol > 0.0) {
@@ -407,16 +466,25 @@ void HandleOrderSend(long h, const uchar &payload[], uint len) {
     req.price       = norm_price;
     req.sl          = norm_sl;
     req.tp          = norm_tp;
+    req.stoplimit   = norm_stoplimit;
     req.deviation   = deviation;
     req.magic       = (magic > 0) ? (long)magic : InpMagicNumber;
     req.comment     = comment;
+    req.position    = position;
+    req.position_by = position_by;
     // Caller-selected filling policy takes precedence; 0 means auto (EA default).
     // Wire codes are 1-based (1=FOK, 2=IOC, 3=RETURN); MT5 enum is 0-based.
     req.type_filling = (filling_wire > 0) ? (ENUM_ORDER_TYPE_FILLING)(filling_wire - 1) : GetSymbolFillingMode(sym);
 
+    // Caller-selected lifetime policy takes precedence; 0 means auto
+    // (SPECIFIED when an expiration is provided, otherwise GTC).
+    if (type_time_wire > 0) {
+        req.type_time = (ENUM_ORDER_TYPE_TIME)(type_time_wire - 1);
+    } else if (expiration > 0) {
+        req.type_time = ORDER_TIME_SPECIFIED;
+    }
     if (expiration > 0) {
-        req.type_time   = ORDER_TIME_SPECIFIED;
-        req.expiration  = (datetime)expiration;
+        req.expiration = (datetime)expiration;
     }
 
     MqlTradeResult res = {};

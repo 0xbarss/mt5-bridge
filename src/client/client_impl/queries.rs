@@ -201,4 +201,11 @@ impl Mt5Client {
     pub fn calendar_countries(&self) -> Result<Vec<String>> {
         self.direct.calendar_countries()
     }
+
+    /// Query a one-shot DOM snapshot for a symbol.
+    ///
+    /// Wraps MT5 `MarketBookGet` via [`DirectClient::book_get`] (`CMD_BOOK_GET`).
+    pub fn book_get(&self, symbol: &str) -> Result<OrderBookSnapshot> {
+        self.direct.book_get(symbol)
+    }
 }

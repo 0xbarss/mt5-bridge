@@ -1449,6 +1449,49 @@ def test_fake_pipe_order_check_async():
     asyncio.run(run())
 
 
+def test_fake_pipe_book_get():
+    client = testing.connect_fake()
+
+    levels = client.book_get("EURUSD")
+    assert isinstance(levels, list)
+    assert len(levels) == 4
+
+    # Bid levels: book_type=1, highest price first.
+    assert levels[0].book_type == 1
+    assert abs(levels[0].price - 1.08490) < 1e-6
+    assert levels[0].volume == 10.0
+    assert levels[0].volume_real == 10.0
+    assert levels[1].book_type == 1
+    assert abs(levels[1].price - 1.08480) < 1e-6
+    assert levels[1].volume == 20.0
+
+    # Ask levels: book_type=2, lowest price first.
+    assert levels[2].book_type == 2
+    assert abs(levels[2].price - 1.08510) < 1e-6
+    assert levels[2].volume == 15.0
+    assert levels[3].book_type == 2
+    assert abs(levels[3].price - 1.08520) < 1e-6
+    assert levels[3].volume == 25.0
+
+    client.shutdown()
+
+
+def test_fake_pipe_book_get_async():
+    async def run():
+        aclient = testing.connect_fake_async()
+
+        levels = await aclient.book_get("EURUSD")
+        assert isinstance(levels, list)
+        assert len(levels) == 4
+        assert levels[0].book_type == 1
+        assert abs(levels[0].price - 1.08490) < 1e-6
+        assert levels[0].volume == 10.0
+
+        await aclient.shutdown()
+
+    asyncio.run(run())
+
+
 def test_fake_pipe_kill_switch_status_disabled_by_default():
     client = testing.connect_fake()
 
@@ -1720,6 +1763,24 @@ def test_fake_pipe_compat_calculate_lot_size():
     assert compat.calculate_lot_size("EURUSD", 0.0, 0.0050, 10_000.0) == 0.0
     assert compat.calculate_lot_size("EURUSD", 1.0, 0.0, 10_000.0) == 0.0
     assert compat.calculate_lot_size("EURUSD", 1.0, 0.0050, 0.0) == 0.0
+
+    compat.shutdown()
+
+
+def test_fake_pipe_compat_book_get():
+    from mt5_bridge_py import compat
+    from mt5_bridge_py import testing
+
+    client = testing.connect_fake()
+    compat.initialize(client=client)
+
+    levels = compat.book_get("EURUSD")
+    assert isinstance(levels, list)
+    assert len(levels) == 4
+    assert levels[0]["book_type"] == 1
+    assert abs(levels[0]["price"] - 1.08490) < 1e-6
+    assert levels[0]["volume"] == 10.0
+    assert levels[0]["volume_real"] == 10.0
 
     compat.shutdown()
 

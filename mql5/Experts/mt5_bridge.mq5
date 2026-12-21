@@ -25,6 +25,7 @@
 #include "../Include/Mt5Bridge/Orders_Cache.mqh"
 #include "../Include/Mt5Bridge/Orders_Send.mqh"
 #include "../Include/Mt5Bridge/KillSwitch.mqh"
+#include "../Include/Mt5Bridge/BookGet.mqh"
 #include "../Include/Mt5Bridge/Orders_Check.mqh"
 #include "../Include/Mt5Bridge/Orders_Close.mqh"
 #include "../Include/Mt5Bridge/Orders_Modify.mqh"

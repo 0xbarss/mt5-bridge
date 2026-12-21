@@ -115,6 +115,7 @@ Error codes (`status < 0`):
 | `35` | `CMD_VERSION` | Req → Resp | Terminal and EA version: `build` (`int32`, `TERMINAL_BUILD`), `mql_build` (`int32`, `MQL_BUILD_NUMBER`), `release_date` (length-prefixed string, `__DATE__`). |
 | `36` | `CMD_ORDER_CHECK` | Req → Resp | Dry-run pre-trade check: request `[u8 side][str symbol][f64 volume][f64 price]` (side `0`=Buy, `1`=Sell); success response is an 84-byte `Mt5OrderCheckResult` (`retcode`, `balance`, `equity`, `profit`, `margin`, `margin_free`, `margin_level`, `comment`) with status `1`, or status `-1` on rejection. |
 | `37` | `CMD_ORDER_CALC_MARGIN` | Req → Resp | Margin required for a hypothetical market order: request `[u8 side][str symbol][f64 volume][f64 price]` (side `0`=Buy, `1`=Sell); success response `[f64 margin]` with status `1`, or status `-1` on rejection. |
+| `40` | `CMD_BOOK_GET` | Req → Resp | One-shot DOM snapshot: request `[str symbol]`; success response `[u32 count][level x count]` where each level is `[i32 book_type][f64 price][f64 volume][f64 volume_real]` (28 bytes), `book_type` `1` = buy/bid side, `2` = sell/ask side. Status `1` on success, `-1` on rejection. |
 | `41` | `CMD_KILL_SWITCH` | Req → Resp | Runtime kill switch control and status query. Request: `[u8 action][optional str reason]` where action `0`=Query, `1`=Disable, `2`=Enable, `3`=Trip. Success response: `[u8 state][u64 orders_blocked][str reason]` with status `1`, where state `0`=Disabled, `1`=Enabled, `2`=Tripped. Status `-1` on rejection. |
 
 ---

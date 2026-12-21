@@ -615,6 +615,20 @@ class KillSwitchStatus:
     def is_blocking(self) -> bool: ...
 
 @final
+class OrderBookLevel:
+    book_type: int
+    price: float
+    volume: float
+    volume_real: float
+    def __new__(
+        cls,
+        book_type: int,
+        price: float,
+        volume: float,
+        volume_real: float,
+    ) -> Self: ...
+
+@final
 class PyEvent:
     event_type: int
     payload: bytes
@@ -1454,6 +1468,7 @@ class _SyncClientApi:
     ) -> float: ...
     def kill_switch_status(self) -> KillSwitchStatus: ...
     def kill_switch_set(self, state: KillSwitchState, reason: str) -> None: ...
+    def book_get(self, symbol: str) -> list[OrderBookLevel]: ...
     def positions(
         self,
         magic: int | None = None,
@@ -1715,6 +1730,7 @@ class _AsyncClientApi:
     ) -> float: ...
     async def kill_switch_status(self) -> KillSwitchStatus: ...
     async def kill_switch_set(self, state: KillSwitchState, reason: str) -> None: ...
+    async def book_get(self, symbol: str) -> list[OrderBookLevel]: ...
     async def positions(
         self,
         magic: int | None = None,

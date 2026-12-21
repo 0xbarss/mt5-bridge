@@ -54,6 +54,7 @@ __all__ = [
     "order_check",
     "order_calc_margin",
     "order_calc_profit",
+    "book_get",
     "calculate_lot_size",
     "account_info",
     "terminal_info",
@@ -906,6 +907,25 @@ def order_calc_profit(
 ) -> float:
     """Return profit for a hypothetical market order."""
     return _get_client().order_calc_profit(action, symbol, volume, open_price, close)
+
+
+def book_get(symbol: str) -> list[dict[str, Any]]:
+    """Return a one-shot DOM snapshot for ``symbol``.
+
+    Returns a list of dicts, each with keys ``book_type`` (1=bid/buy, 2=ask/sell),
+    ``price``, ``volume``, and ``volume_real``.
+    """
+    client = _get_client()
+    levels = client.book_get(symbol)
+    return [
+        {
+            "book_type": l.book_type,
+            "price": l.price,
+            "volume": l.volume,
+            "volume_real": l.volume_real,
+        }
+        for l in levels
+    ]
 
 
 def calculate_lot_size(

@@ -81,6 +81,7 @@ For step-by-step installation and connection, see:
 | `order_calc_margin` | `pub fn order_calc_margin(&self, side: TradeSide, symbol: &str, volume: f64, price: f64) -> Result<f64>` | Margin required for a hypothetical market order via `CMD_ORDER_CALC_MARGIN` (`TradeSide::Buy`/`TradeSide::Sell`). |
 | `order_check` | `pub fn order_check(&self, side: TradeSide, symbol: &str, volume: f64, price: f64) -> Result<OrderCheckResult>` | Dry-run pre-trade check via `CMD_ORDER_CHECK` (`TradeSide::Buy`/`TradeSide::Sell`). Returns `OrderCheckResult` with retcode, balance, equity, profit, margin, margin_free, margin_level, comment. |
 | `calculate_lot_size` | `pub fn calculate_lot_size(&self, symbol: &str, risk_percent: f64, stop_distance: f64, balance: f64) -> Result<f64>` | Position size for a given risk percentage and stop distance. Fetches `SymbolInfo` for `symbol` and computes the lot size that risks `risk_percent` of `balance` against a stop `stop_distance` price units away; result is rounded down to the nearest valid lot step (never exceeding intended risk) and clamped to `[volume_min, volume_max]`. Returns `0.0` for invalid inputs. No trade wire command is sent (only the symbol info query). |
+| `book_get` | `pub fn book_get(&self, symbol: &str) -> Result<OrderBookSnapshot>` | One-shot DOM snapshot via `CMD_BOOK_GET`. Returns `OrderBookSnapshot` with `symbol`, `time_msc`, and `levels` (each `OrderBookLevel` with `book_type`, `price`, `volume`, `volume_real`). `book_type` `1` = buy/bid side, `2` = sell/ask side. |
 | `kill_switch_status` | `pub fn kill_switch_status(&self) -> Result<KillSwitchStatus>` | Query the runtime kill switch status via `CMD_KILL_SWITCH`. Returns `KillSwitchStatus` with state, orders_blocked, and reason. |
 | `kill_switch_set` | `pub fn kill_switch_set(&self, state: KillSwitchState, reason: &str) -> Result<()>` | Set the runtime kill switch state via `CMD_KILL_SWITCH` (Disable/Enable/Trip). |
 | `positions` | `pub fn positions(&self) -> Result<Vec<Position>>` | Queries all active open positions in the terminal. |
@@ -224,6 +225,34 @@ pub fn kill_switch_auto_trip_check(
 - Pure helper that evaluates auto-trip conditions against the current account state.
 - Returns `Some(reason)` when a risk breach is detected (daily loss or drawdown threshold exceeded), or `None` when no breach is found or auto-trip is disabled.
 - `day_start_equity` is the baseline from which daily loss and drawdown are measured; callers track and update it (for example, resetting at the start of each trading day).
+
+### `OrderBookLevel`
+
+```rust
+pub struct OrderBookLevel {
+    /// MT5 `SYMBOL_BOOK_TYPE`: `1` bid/buy side, `2` ask/sell side.
+    pub book_type: i32,
+    pub price: f64,
+    pub volume: f64,
+    pub volume_real: f64,
+}
+```
+
+- Mirrors `Mt5BookLevel` wire layout (28 bytes, packed).
+- Implements `From<Mt5BookLevel>`.
+
+### `OrderBookSnapshot`
+
+```rust
+pub struct OrderBookSnapshot {
+    pub symbol: String,
+    pub time_msc: i64,
+    pub levels: Vec<OrderBookLevel>,
+}
+```
+
+- Point-in-time depth-of-market snapshot returned by `Mt5Client::book_get` / `AsyncMt5Client::book_get`.
+- `time_msc` is set to `0` by the one-shot `CMD_BOOK_GET` (the EA does not embed a timestamp in the snapshot response).
 
 ### `SymbolRegistry`
 

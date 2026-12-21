@@ -28,6 +28,7 @@ __all__ = [
     "order_check",
     "order_calc_margin",
     "order_calc_profit",
+    "book_get",
     "calculate_lot_size",
     "account_info",
     "terminal_info",
@@ -143,6 +144,8 @@ def order_calc_margin(action: Any, symbol: str, volume: float, price: float) -> 
 def order_calc_profit(
     action: Any, symbol: str, volume: float, open_price: float, close: float
 ) -> float: ...
+
+def book_get(symbol: str) -> list[dict[str, Any]]: ...
 
 def calculate_lot_size(
     symbol: str,

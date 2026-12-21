@@ -68,6 +68,10 @@ This document details protocol evolution across versions and provides migration 
 - **`order_check`** (`CMD_ORDER_CHECK`, 36): dry-run pre-trade check returning retcode, balance, equity, profit, margin, margin_free, margin_level, comment. Rust `Mt5Client::order_check`/`AsyncMt5Client::order_check`, Python `Client.order_check`/`AsyncClient.order_check`.
 - **`calculate_lot_size`**: client-side position sizing that risks `risk_percent` of `balance` against a stop `stop_distance` price units away, using the symbol's `point_value`, `tick_value`, `lot_step`, `volume_min`, `volume_max`. Result is `floor_lot`-rounded (never exceeds intended risk). Rust `Mt5Client::calculate_lot_size`/`AsyncMt5Client::calculate_lot_size`/`TradingBackend::calculate_lot_size`, Python `Client.calculate_lot_size`/`AsyncClient.calculate_lot_size`/`PySymbolInfo.calculate_lot_size`/`compat.calculate_lot_size`.
 
+### Market Depth / DOM Snapshot (`CMD_BOOK_GET`, 40)
+- **`book_get`**: one-shot depth-of-market snapshot via MT5 `MarketBookGet`. Request wire layout is `[str symbol]`; success response is `[u32 count][level x count]` where each level is `[i32 book_type][f64 price][f64 volume][f64 volume_real]` (28 bytes). `book_type` `1` = buy/bid side, `2` = sell/ask side. Rust `Mt5Client::book_get`/`AsyncMt5Client::book_get`, Python `Client.book_get`/`AsyncClient.book_get`/`compat.book_get`. Types: `OrderBookSnapshot`, `OrderBookLevel`.
+- MQL5 EA: `HandleBookGet()` in `BookGet.mqh` handles `CMD_BOOK_GET` (40), calls `MarketBookGet(symbol)` and packs all returned `MqlBookInfo` levels into the response.
+
 ### Runtime Kill Switch (`CMD_KILL_SWITCH`, 41)
 - EA `KillSwitch.mqh` initializes state from `InpEnableKillSwitch`, tracks an `orders_blocked` counter, and blocks order sends when active (`Enabled` or `Tripped`).
 - Wire actions: `0`=Query, `1`=Disable, `2`=Enable, `3`=Trip. Response: `[u8 state][u64 orders_blocked][str reason]`.

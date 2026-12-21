@@ -8,7 +8,7 @@ pub struct OrderBookLevel {
     pub book_type: i32,
     pub price: f64,
     pub volume: f64,
-    pub volume_dbl: f64,
+    pub volume_real: f64,
 }
 
 impl From<Mt5BookLevel> for OrderBookLevel {
@@ -17,7 +17,7 @@ impl From<Mt5BookLevel> for OrderBookLevel {
             book_type: raw.book_type,
             price: raw.price,
             volume: raw.volume,
-            volume_dbl: raw.volume_dbl,
+            volume_real: raw.volume_real,
         }
     }
 }

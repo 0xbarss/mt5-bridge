@@ -178,7 +178,7 @@ pub struct Mt5BookLevel {
     pub book_type: i32,
     pub price: f64,
     pub volume: f64,
-    pub volume_dbl: f64,
+    pub volume_real: f64,
 }
 
 /// Wire format for open position (184 bytes).

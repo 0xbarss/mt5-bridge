@@ -1095,6 +1095,55 @@ impl FakeEaServer {
                                 false
                             }
                         }
+                        x if x == ProtocolCmd::BookGet as u16 => {
+                            let sym = read_wire_str(&mut reader).unwrap_or_default();
+                            if sym.is_empty() {
+                                let _ = write_frame(
+                                    &mut server_stream,
+                                    PacketKind::Response,
+                                    cmd_id,
+                                    -1,
+                                    req_id,
+                                    &[],
+                                )
+                                .await;
+                                false
+                            } else {
+                                // Deterministic synthetic DOM snapshot: two bid levels, two ask levels.
+                                let mut p = Vec::new();
+                                let count: u32 = 4;
+                                p.extend_from_slice(&count.to_le_bytes());
+                                // Levels: [i32 book_type][f64 price][f64 volume][f64 volume_real] (28 bytes each)
+                                // Buy/bid side (book_type=1), highest first.
+                                p.extend_from_slice(&1i32.to_le_bytes()); // book_type=1 (buy/bid)
+                                p.extend_from_slice(&1.08490f64.to_le_bytes()); // price
+                                p.extend_from_slice(&10.0f64.to_le_bytes()); // volume
+                                p.extend_from_slice(&10.0f64.to_le_bytes()); // volume_real
+                                p.extend_from_slice(&1i32.to_le_bytes()); // book_type=1
+                                p.extend_from_slice(&1.08480f64.to_le_bytes()); // price
+                                p.extend_from_slice(&20.0f64.to_le_bytes()); // volume
+                                p.extend_from_slice(&20.0f64.to_le_bytes()); // volume_real
+                                                                             // Sell/ask side (book_type=2), lowest first.
+                                p.extend_from_slice(&2i32.to_le_bytes()); // book_type=2 (sell/ask)
+                                p.extend_from_slice(&1.08510f64.to_le_bytes()); // price
+                                p.extend_from_slice(&15.0f64.to_le_bytes()); // volume
+                                p.extend_from_slice(&15.0f64.to_le_bytes()); // volume_real
+                                p.extend_from_slice(&2i32.to_le_bytes()); // book_type=2
+                                p.extend_from_slice(&1.08520f64.to_le_bytes()); // price
+                                p.extend_from_slice(&25.0f64.to_le_bytes()); // volume
+                                p.extend_from_slice(&25.0f64.to_le_bytes()); // volume_real
+                                let _ = write_frame(
+                                    &mut server_stream,
+                                    PacketKind::Response,
+                                    cmd_id,
+                                    1,
+                                    req_id,
+                                    &p,
+                                )
+                                .await;
+                                false
+                            }
+                        }
                         x if x == ProtocolCmd::KillSwitch as u16 => {
                             let action = reader.read_u8().unwrap_or(0);
                             let reason = read_wire_str(&mut reader).unwrap_or_default();

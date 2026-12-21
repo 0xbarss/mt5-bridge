@@ -46,8 +46,8 @@ use mt5_bridge::client::{Mt5Client, Mt5Manager, TerminalConfig, TerminalHandle, 
 use mt5_bridge::error::Mt5Error;
 use mt5_bridge::types::{
     AccountInfo, Bar, BridgeStats, DealEntry, HistoryResult, HistoryState, KillSwitchState,
-    KillSwitchStatus, Level, OrderCheckResult, OrderRequest, PingResult, Rate, SymbolInfo,
-    TerminalInfo, Tick, TradeResult, TradeSide, VersionInfo,
+    KillSwitchStatus, Level, OrderBookLevel, OrderBookSnapshot, OrderCheckResult, OrderRequest,
+    PingResult, Rate, SymbolInfo, TerminalInfo, Tick, TradeResult, TradeSide, VersionInfo,
 };
 use mt5_bridge::{CalendarEvent, Deal, HistoryOrder, Position, WorkingOrder};
 #[cfg(feature = "async")]
@@ -1818,6 +1818,41 @@ impl From<KillSwitchStatus> for PyKillSwitchStatus {
     }
 }
 
+/// Python-visible DOM book level from a one-shot snapshot.
+#[pyclass(name = "OrderBookLevel")]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PyOrderBookLevel {
+    #[pyo3(get)]
+    pub book_type: i32,
+    #[pyo3(get)]
+    pub price: f64,
+    #[pyo3(get)]
+    pub volume: f64,
+    #[pyo3(get)]
+    pub volume_real: f64,
+}
+
+impl From<OrderBookLevel> for PyOrderBookLevel {
+    fn from(l: OrderBookLevel) -> Self {
+        Self {
+            book_type: l.book_type,
+            price: l.price,
+            volume: l.volume,
+            volume_real: l.volume_real,
+        }
+    }
+}
+
+#[pymethods]
+impl PyOrderBookLevel {
+    fn __repr__(&self) -> String {
+        format!(
+            "OrderBookLevel(book_type={}, price={}, volume={}, volume_real={})",
+            self.book_type, self.price, self.volume, self.volume_real
+        )
+    }
+}
+
 /// Python-visible kill switch state enum.
 #[pyclass(name = "KillSwitchState", eq, eq_int)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -3042,6 +3077,21 @@ impl Client {
             .map_err(to_py_err)
     }
 
+    /// Query a one-shot DOM snapshot for a symbol.
+    ///
+    /// Returns a list of book levels, each with `book_type`, `price`, `volume`,
+    /// and `volume_real`. `book_type` `1` = buy/bid side, `2` = sell/ask side.
+    fn book_get(&self, py: Python<'_>, symbol: &str) -> PyResult<Vec<PyOrderBookLevel>> {
+        let snapshot: OrderBookSnapshot = py
+            .detach(|| self.inner.book_get(symbol))
+            .map_err(to_py_err)?;
+        Ok(snapshot
+            .levels
+            .into_iter()
+            .map(|l: OrderBookLevel| PyOrderBookLevel::from(l))
+            .collect())
+    }
+
     #[pyo3(signature = (magic=None, symbol=None, group=None, ticket=None))]
     fn positions<'py>(
         &self,
@@ -4111,6 +4161,20 @@ impl AsyncClient {
             })
         })
         .await
+    }
+
+    /// Query a one-shot DOM snapshot for a symbol.
+    async fn book_get(&self, symbol: &str) -> PyResult<Vec<PyOrderBookLevel>> {
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        let snapshot: OrderBookSnapshot =
+            self.run_blocking(move || inner.book_get(&symbol)).await?;
+        let levels = snapshot
+            .levels
+            .into_iter()
+            .map(|l: OrderBookLevel| PyOrderBookLevel::from(l))
+            .collect();
+        Ok(levels)
     }
 
     /// Query open positions, optionally filtered by magic, symbol, group mask, or ticket.
@@ -5480,6 +5544,7 @@ fn _mt5_bridge_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyOrderCheckResult>()?;
     m.add_class::<PyKillSwitchStatus>()?;
     m.add_class::<PyKillSwitchState>()?;
+    m.add_class::<PyOrderBookLevel>()?;
     m.add_class::<PyPosition>()?;
     m.add_class::<PyWorkingOrder>()?;
     m.add_class::<PyHistoryOrder>()?;

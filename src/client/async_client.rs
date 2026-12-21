@@ -16,7 +16,8 @@ use crate::error::Result;
 use crate::gateway::executor::BlockingExecutor;
 use crate::types::{
     AccountInfo, Bar, CopyTicksFlags, Deal, HistoryOrder, KillSwitchState, KillSwitchStatus,
-    OrderCheckResult, Rate, TerminalInfo, Tick, Timeframe, TradeSide, VersionInfo,
+    OrderBookSnapshot, OrderCheckResult, Rate, TerminalInfo, Tick, Timeframe, TradeSide,
+    VersionInfo,
 };
 use std::sync::Arc;
 use std::time::Duration;
@@ -388,6 +389,19 @@ impl AsyncMt5Client {
         self.pool
             .run(Duration::from_secs(10), "kill_switch_set", move || {
                 inner.kill_switch_set(state, &reason)
+            })
+            .await
+    }
+
+    /// Query a one-shot DOM snapshot for a symbol.
+    ///
+    /// Wraps [`Mt5Client::book_get`] in a blocking task.
+    pub async fn book_get(&self, symbol: &str) -> Result<OrderBookSnapshot> {
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        self.pool
+            .run(Duration::from_secs(10), "book_get", move || {
+                inner.book_get(&symbol)
             })
             .await
     }

@@ -898,6 +898,72 @@ impl DirectClient {
         })
     }
 
+    /// Query a one-shot DOM snapshot for a symbol.
+    ///
+    /// Wraps MT5 `MarketBookGet` via `CMD_BOOK_GET`. Request wire layout is
+    /// `[str symbol]`; the success response is `[u32 count][level x count]` where
+    /// each level is `[i32 book_type][f64 price][f64 volume][f64 volume_real]` (28 bytes).
+    /// `book_type` `1` = buy/bid side, `2` = sell/ask side.
+    pub(crate) fn book_get(&self, symbol: &str) -> Result<OrderBookSnapshot> {
+        let mut writer = PayloadWriter::new();
+        writer.push_str(symbol);
+
+        let timeout = self.conn.config().query_timeout;
+        let (status, payload) =
+            match self.request(ProtocolCmd::BookGet, writer.into_bytes(), timeout) {
+                RequestOutcome::Responded { status, payload } => (status, payload),
+                _ => {
+                    return Err(Mt5Error::Other(format!(
+                        "book snapshot query failed: no response for symbol {symbol}"
+                    )))
+                }
+            };
+        if status != 1 {
+            return Err(Mt5Error::Other(format!(
+                "book snapshot query failed with status {status} for symbol {symbol}"
+            )));
+        }
+
+        let mut off = 0;
+        if payload.len() < 4 {
+            return Err(Mt5Error::Other(format!(
+                "book snapshot payload too short: {} bytes for symbol {symbol}",
+                payload.len()
+            )));
+        }
+        let mut count_bytes = [0u8; 4];
+        count_bytes.copy_from_slice(&payload[off..off + 4]);
+        let count = u32::from_le_bytes(count_bytes) as usize;
+        off += 4;
+
+        let level_size = std::mem::size_of::<Mt5BookLevel>();
+        if payload.len() < off + count * level_size {
+            return Err(Mt5Error::Other(format!(
+                "book snapshot payload too short: need {} levels, {} bytes remaining for symbol {symbol}",
+                count,
+                payload.len() - off
+            )));
+        }
+
+        let mut levels = Vec::with_capacity(count);
+        for _ in 0..count {
+            let raw: Mt5BookLevel = unsafe {
+                let slice = payload.get(off..off + level_size).ok_or_else(|| {
+                    Mt5Error::Other(format!("book snapshot truncated level for symbol {symbol}"))
+                })?;
+                std::ptr::read_unaligned(slice.as_ptr() as *const Mt5BookLevel)
+            };
+            off += level_size;
+            levels.push(OrderBookLevel::from(raw));
+        }
+
+        Ok(OrderBookSnapshot {
+            symbol: symbol.to_string(),
+            time_msc: 0, // one-shot snapshot; EA does not embed a timestamp
+            levels,
+        })
+    }
+
     /// Query the runtime kill switch status from the EA.
     ///
     /// Sends `CMD_KILL_SWITCH` with action `0` (Query) and returns the current
@@ -2909,6 +2975,98 @@ mod tests {
         assert!(
             matches!(err, Mt5Error::OrderCheckFailed { status: -1, .. }),
             "expected OrderCheckFailed(-1), got {err:?}"
+        );
+
+        client.shutdown().unwrap();
+        server_thread.join().unwrap();
+    }
+
+    #[test]
+    fn book_get_fake_ea_parity() {
+        // Successful DOM snapshot returns typed OrderBookSnapshot with levels.
+        let client = crate::testing::FakeEaServer::connect(Default::default()).unwrap();
+
+        let snap = client.book_get("EURUSD").unwrap();
+        assert_eq!(snap.symbol, "EURUSD");
+        assert_eq!(snap.levels.len(), 4);
+
+        // Bid levels: book_type=1, highest price first.
+        assert_eq!(snap.levels[0].book_type, 1);
+        assert!((snap.levels[0].price - 1.08490).abs() < 1e-6);
+        assert!((snap.levels[0].volume - 10.0).abs() < 1e-6);
+        assert!((snap.levels[0].volume_real - 10.0).abs() < 1e-6);
+        assert_eq!(snap.levels[1].book_type, 1);
+        assert!((snap.levels[1].price - 1.08480).abs() < 1e-6);
+        assert!((snap.levels[1].volume - 20.0).abs() < 1e-6);
+
+        // Ask levels: book_type=2, lowest price first.
+        assert_eq!(snap.levels[2].book_type, 2);
+        assert!((snap.levels[2].price - 1.08510).abs() < 1e-6);
+        assert!((snap.levels[2].volume - 15.0).abs() < 1e-6);
+        assert_eq!(snap.levels[3].book_type, 2);
+        assert!((snap.levels[3].price - 1.08520).abs() < 1e-6);
+        assert!((snap.levels[3].volume - 25.0).abs() < 1e-6);
+
+        client.shutdown().unwrap();
+    }
+
+    #[test]
+    fn book_get_fake_ea_rejects_empty_symbol() {
+        // Build a raw connection where the fake EA rejects empty symbol for BookGet.
+        use crate::client::Mt5Client;
+        use crate::protocol::{read_frame, write_frame};
+        let (client_stream, mut server_stream) = tokio::io::duplex(64 * 1024);
+        let server_thread = std::thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            rt.block_on(async move {
+                while let Ok(frame) = read_frame(&mut server_stream).await {
+                    let cmd_id = frame.header.id;
+                    let req_id = frame.header.request_id;
+                    if cmd_id == ProtocolCmd::Init as u16 {
+                        let _ = write_frame(
+                            &mut server_stream,
+                            PacketKind::Response,
+                            cmd_id,
+                            1,
+                            req_id,
+                            &[],
+                        )
+                        .await;
+                    } else if cmd_id == ProtocolCmd::Shutdown as u16 {
+                        break;
+                    } else if cmd_id == ProtocolCmd::BookGet as u16 {
+                        // Reject with status -1 (empty symbol).
+                        let _ = write_frame(
+                            &mut server_stream,
+                            PacketKind::Response,
+                            cmd_id,
+                            -1,
+                            req_id,
+                            &[],
+                        )
+                        .await;
+                    }
+                }
+            });
+        });
+
+        let client = Mt5Client::from_stream(
+            client_stream,
+            ConnectionConfig::default(),
+            12345,
+            "secret",
+            "Demo-Server",
+            true,
+        )
+        .unwrap();
+
+        let err = client.book_get("").unwrap_err();
+        assert!(
+            matches!(err, Mt5Error::Other { .. }),
+            "expected Mt5Error::Other, got {err:?}"
         );
 
         client.shutdown().unwrap();

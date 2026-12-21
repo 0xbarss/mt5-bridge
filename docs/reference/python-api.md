@@ -285,6 +285,102 @@ Order enums and constants are exposed at both the package root and `mt5_bridge_p
 
 ---
 
+## Compatibility Layer (`mt5_bridge_py.compat`)
+
+`mt5_bridge_py.compat` is a drop-in compatibility layer that mirrors the official MetaQuotes `MetaTrader5` package API. It lets existing MT5 Python automation run against `mt5_bridge_py` with minimal changes: replace `import MetaTrader5 as mt5` with `from mt5_bridge_py import compat`.
+
+### Connection
+
+| Function | Returns | Description |
+| :--- | :--- | :--- |
+| `compat.initialize(login=0, password="", server="", path=None, timeout=60000, portable=False, secret=None, client=None)` | `bool` | Connect to MT5 via a `Client`. If `client` is supplied (e.g. from `mt5_bridge_py.testing.connect_fake()`) it is used directly for offline/fake-pipe testing. Returns `True`; raises `Mt5Error` on failure. |
+| `compat.initialize_async(login=0, password="", server="", secret=None)` | `None` | Initialize an `AsyncClient` for the async API. |
+| `compat.shutdown()` | `None` | Close the module-level connection. |
+
+### Market data
+
+| Function | Returns | Description |
+| :--- | :--- | :--- |
+| `compat.symbol_info(symbol)` | namedtuple `SymbolInfo` | All 96 official `symbol_info()` fields as a namedtuple. |
+| `compat.symbols_get(group=None)` | `list[SymbolInfo]` | All symbols, optionally filtered by a group glob mask. |
+| `compat.symbol_select(symbol, enable)` | `None` | Add/remove a symbol from Market Watch. |
+| `compat.copy_rates_from_pos(symbol, timeframe, start_pos, count)` | `list[Rate]` | Up to `count` rates starting at bar index `start_pos`. |
+| `compat.copy_rates_from(symbol, timeframe, date_from, count)` | `list[Rate]` | Up to `count` rates ending at or before `date_from`. |
+| `compat.copy_rates_range(symbol, timeframe, date_from, date_to)` | `list[Rate]` | Rates within `[date_from, date_to]` (UTC seconds). |
+| `compat.copy_rates(symbol, timeframe, date_from, date_to)` | `list[Rate]` | Alias for `copy_rates_range`. |
+| `compat.copy_ticks_from(symbol, date_from, count, flags=3)` | `list[Tick]` | Up to `count` ticks from `date_from`. |
+| `compat.copy_ticks_range(symbol, date_from, date_to, flags=3)` | `list[Tick]` | Ticks within `[date_from, date_to]`. |
+
+### Trading
+
+| Function | Returns | Description |
+| :--- | :--- | :--- |
+| `compat.positions_get(symbol=None, group=None, ticket=None)` | `list[Position]` | Open positions as namedtuples with official field names (`price_open`, `sl`, `tp`, `price_current`, `profit`, ...). |
+| `compat.positions_total()` | `int` | Number of open positions. |
+| `compat.orders_get(symbol=None, group=None, ticket=None)` | `list[WorkingOrder]` | Pending orders. |
+| `compat.orders_total()` | `int` | Number of active pending orders. |
+| `compat.history_deals_get(date_from, date_to, symbol=None, group=None, ticket=None, position=None)` | `list[Deal]` | Completed deals in a UTC range. |
+| `compat.history_orders_get(date_from, date_to, group=None, ticket=None, position=None)` | `list[HistoryOrder]` | Historical orders in a UTC range. |
+| `compat.order_send(request)` | namedtuple `TradeResult` | Send an order from an official-MT5-style request dict (`action`, `type`, `symbol`, `volume`, `price`, `sl`, `tp`, ...). |
+| `compat.order_check(request)` | `PyOrderCheckResult` | Dry-run pre-trade check from a request dict. |
+| `compat.order_calc_margin(action, symbol, volume, price)` | `float` | Margin required for a hypothetical market order. |
+| `compat.order_calc_profit(action, symbol, volume, open_price, close)` | `float` | Profit for a hypothetical market order. |
+
+### Account & terminal
+
+| Function | Returns | Description |
+| :--- | :--- | :--- |
+| `compat.account_info()` | namedtuple `AccountInfo` | Account info as a namedtuple (`login`, `balance`, `equity`, `margin_free`, ...). |
+| `compat.terminal_info()` | namedtuple `TerminalInfo` | Terminal status (`connected`, `build`, `trade_allowed`, ...). |
+| `compat.version()` | namedtuple `VersionInfo` | Terminal/EA build and release date. |
+| `compat.last_error()` | `tuple[int, str]` | `(code, message)` of the most recent bridge error. |
+
+### Large history & NumPy
+
+| Function | Returns | Description |
+| :--- | :--- | :--- |
+| `compat.copy_rates_chunked(symbol, timeframe, start, end, chunk_bars=2000)` | `list[Rate]` | Rates in chunks to bypass the single-call bar limit. |
+| `compat.copy_rates_np(symbol, timeframe, date_from, date_to)` | `Any` | Rates as a NumPy structured array (or column dict without NumPy). |
+| `compat.copy_rates_from_pos_np(symbol, timeframe, start_pos, count)` | `Any` | Rates-from-pos as a NumPy structured array. |
+
+### Constants
+
+`TRADE_ACTION_DEAL`, `TRADE_ACTION_PENDING`, `TRADE_ACTION_SLTP`, `TRADE_ACTION_MODIFY`, `TRADE_ACTION_REMOVE`, `TRADE_ACTION_CLOSE_BY` mirror the official `MetaTrader5` action constants.
+
+### Example
+
+```python
+import mt5_bridge_py as mb
+from mt5_bridge_py import compat
+
+compat.initialize(secret="test")
+info = compat.symbol_info("EURUSD")
+rates = compat.copy_rates_from_pos("EURUSD", mb.TIMEFRAME_H1, 0, 100)
+result = compat.order_send({
+    "action": compat.TRADE_ACTION_DEAL,
+    "type": mb.ORDER_TYPE_BUY,
+    "symbol": "EURUSD",
+    "volume": 0.1,
+    "price": 1.0850,
+    "sl": 1.0800,
+    "tp": 1.0900,
+})
+compat.shutdown()
+```
+
+For offline testing without a live terminal, pass a fake client:
+
+```python
+from mt5_bridge_py import compat, testing
+
+client = testing.connect_fake()
+compat.initialize(client=client)
+# ... use compat functions ...
+compat.shutdown()
+```
+
+---
+
 ## Async AsyncClient (feature async)
 
 `AsyncClient` wraps `Mt5Client` in an Arc with a Tokio runtime, running blocking calls on `spawn_blocking`. All market-data and trading methods are async.

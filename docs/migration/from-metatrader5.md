@@ -89,6 +89,37 @@ All standard MT5 constants are exposed at both the package root (`mt5_bridge_py`
 - For drop-in `namedtuple` compatibility on quotes/bars/rates, call `.as_namedtuple()` on `PyTick`, `TickEvent`, `PyBar`, or `Rate`.
 - For NumPy structured arrays, use `copy_bars_np`, `copy_rates_np`, `copy_rates_chunked_np`, or `HistoryResult.to_numpy()`. When `numpy` is not installed, these methods return a dict of typed `array.array` columns; `HistoryResult.to_columns()` always returns the same columnar dict.
 
+### Drop-in `compat` module
+
+`mt5_bridge_py.compat` is a thin compatibility layer that mirrors the official `MetaTrader5` package's function signatures and return types (namedtuples, NumPy optional) while delegating to `mt5_bridge_py`'s `Client`/`AsyncClient` bindings under the hood. It is the fastest path for porting existing MT5 Python automation:
+
+```python
+import mt5_bridge_py as mb
+from mt5_bridge_py import compat
+
+compat.initialize(secret="test")
+info = compat.symbol_info("EURUSD")
+rates = compat.copy_rates_from_pos("EURUSD", mb.TIMEFRAME_H1, 0, 100)
+result = compat.order_send({
+    "action": compat.TRADE_ACTION_DEAL,
+    "type": mb.ORDER_TYPE_BUY,
+    "symbol": "EURUSD",
+    "volume": 0.1,
+    "price": 1.0850,
+    "sl": 1.0800,
+    "tp": 1.0900,
+})
+compat.shutdown()
+```
+
+Key differences from the official package:
+
+- There is **no terminal launch/shutdown**: the MT5 terminal must already be running with `mt5_bridge.mq5` attached; `compat.initialize()` only attaches to the EA's named pipe.
+- For offline/fake-pipe testing, pass a pre-connected client: `compat.initialize(client=testing.connect_fake())`.
+- `order_send`/`order_check` take an official-MT5-style **request dict** (`action`, `type`, `symbol`, `volume`, `price`, `sl`, `tp`, ...); `order_calc_profit` uses `open_price` (not `open`).
+- Returns namedtuples (`SymbolInfo`, `Position`, `TradeResult`, `AccountInfo`, `TerminalInfo`, ...) matching official field names (`price_open`, `tick_volume`, `real_volume`, ...).
+- NumPy variants `copy_rates_np`/`copy_rates_from_pos_np` return a structured array when `numpy` is installed, falling back to a dict of typed columns otherwise.
+
 ---
 
 ## 5. Time Semantics

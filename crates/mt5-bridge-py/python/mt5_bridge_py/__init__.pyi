@@ -5,6 +5,7 @@ from typing import Any, AsyncIterator, Callable, Iterator, List, Self, TypeAlias
 
 from . import constants as constants
 from . import testing as testing
+from . import compat as compat
 from .constants import (
     COPY_TICKS_ALL as COPY_TICKS_ALL,
     COPY_TICKS_INFO as COPY_TICKS_INFO,

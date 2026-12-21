@@ -1543,6 +1543,191 @@ def test_fake_pipe_kill_switch_state_enum():
     assert int(mb.KillSwitchState.Tripped) == 2
 
 
+def test_fake_pipe_compat_initialize_and_shutdown():
+    import mt5_bridge_py as mb
+    from mt5_bridge_py import compat
+    from mt5_bridge_py import testing
+
+    client = testing.connect_fake()
+    compat.initialize(client=client)
+    assert compat._client is not None  # noqa: SLF001
+    compat.shutdown()
+    assert compat._client is None  # noqa: SLF001
+
+
+def test_fake_pipe_compat_symbol_info():
+    from mt5_bridge_py import compat
+    from mt5_bridge_py import testing
+
+    client = testing.connect_fake()
+    compat.initialize(client=client)
+    info = compat.symbol_info("EURUSD")
+    assert info.name == "EURUSD"
+    assert info.bid > 0
+    assert info.ask > 0
+    compat.shutdown()
+
+
+def test_fake_pipe_compat_symbols_get():
+    from mt5_bridge_py import compat
+    from mt5_bridge_py import testing
+
+    client = testing.connect_fake()
+    compat.initialize(client=client)
+    symbols = compat.symbols_get("*USD*")
+    assert len(symbols) > 0
+    assert any(s.name == "EURUSD" for s in symbols)
+    compat.shutdown()
+
+
+def test_fake_pipe_compat_copy_rates_from_pos():
+    from mt5_bridge_py import compat
+    from mt5_bridge_py import testing
+
+    client = testing.connect_fake()
+    compat.initialize(client=client)
+    rates = compat.copy_rates_from_pos("EURUSD", mb.TIMEFRAME_H1, 0, 10)
+    assert len(rates) == 10
+    assert rates[0].time > 0
+    assert rates[0].open > 0
+    compat.shutdown()
+
+
+def test_fake_pipe_compat_positions_get():
+    from mt5_bridge_py import compat
+    from mt5_bridge_py import testing
+
+    client = testing.connect_fake()
+    compat.initialize(client=client)
+    positions = compat.positions_get(symbol="EURUSD")
+    assert isinstance(positions, list)
+    compat.shutdown()
+
+
+def test_fake_pipe_compat_order_send_dict():
+    import mt5_bridge_py as mb
+    from mt5_bridge_py import compat
+    from mt5_bridge_py import testing
+
+    client = testing.connect_fake()
+    compat.initialize(client=client)
+    result = compat.order_send(
+        {
+            "action": compat.TRADE_ACTION_DEAL,
+            "type": mb.ORDER_TYPE_BUY,
+            "symbol": "EURUSD",
+            "volume": 0.1,
+            "price": 1.0850,
+            "sl": 1.0800,
+            "tp": 1.0900,
+            "comment": "compat test",
+        }
+    )
+    assert result.retcode == 10009  # TRADE_RETCODE_DONE
+    compat.shutdown()
+
+
+def test_fake_pipe_compat_order_check_dict():
+    import mt5_bridge_py as mb
+    from mt5_bridge_py import compat
+    from mt5_bridge_py import testing
+
+    client = testing.connect_fake()
+    compat.initialize(client=client)
+    check = compat.order_check(
+        {
+            "action": compat.TRADE_ACTION_DEAL,
+            "type": mb.ORDER_TYPE_BUY,
+            "symbol": "EURUSD",
+            "volume": 0.1,
+            "price": 1.0850,
+        }
+    )
+    assert check.is_ok()
+    compat.shutdown()
+
+
+def test_fake_pipe_compat_account_info():
+    from mt5_bridge_py import compat
+    from mt5_bridge_py import testing
+
+    client = testing.connect_fake()
+    compat.initialize(client=client)
+    info = compat.account_info()
+    assert info.login > 0
+    assert info.balance > 0
+    compat.shutdown()
+
+
+def test_fake_pipe_compat_terminal_info():
+    from mt5_bridge_py import compat
+    from mt5_bridge_py import testing
+
+    client = testing.connect_fake()
+    compat.initialize(client=client)
+    info = compat.terminal_info()
+    assert info.connected
+    compat.shutdown()
+
+
+def test_fake_pipe_compat_version():
+    from mt5_bridge_py import compat
+    from mt5_bridge_py import testing
+
+    client = testing.connect_fake()
+    compat.initialize(client=client)
+    ver = compat.version()
+    assert ver.build > 0
+    compat.shutdown()
+
+
+def test_fake_pipe_compat_order_calc_margin_profit():
+    from mt5_bridge_py import compat
+    from mt5_bridge_py import testing
+
+    client = testing.connect_fake()
+    compat.initialize(client=client)
+    margin = compat.order_calc_margin(mb.ORDER_TYPE_BUY, "EURUSD", 0.1, 1.0850)
+    assert margin > 0
+    profit = compat.order_calc_profit(mb.ORDER_TYPE_BUY, "EURUSD", 0.1, 1.0850, 1.0950)
+    assert profit > 0
+    compat.shutdown()
+
+
+def test_fake_pipe_compat_copy_rates_np():
+    from mt5_bridge_py import compat
+    from mt5_bridge_py import testing
+
+    client = testing.connect_fake()
+    compat.initialize(client=client)
+    arr = compat.copy_rates_np("EURUSD", mb.TIMEFRAME_H1, 0, 10)
+    assert arr is not None
+    compat.shutdown()
+
+
+def test_fake_pipe_compat_copy_rates_from_pos_np():
+    from mt5_bridge_py import compat
+    from mt5_bridge_py import testing
+
+    client = testing.connect_fake()
+    compat.initialize(client=client)
+    arr = compat.copy_rates_from_pos_np("EURUSD", mb.TIMEFRAME_H1, 0, 10)
+    assert arr is not None
+    compat.shutdown()
+
+
+def test_fake_pipe_compat_not_initialized():
+    from mt5_bridge_py import compat
+
+    # Ensure we're not initialized
+    compat.shutdown()
+    try:
+        compat.symbol_info("EURUSD")
+        assert False, "should have raised RuntimeError"
+    except RuntimeError:
+        pass
+
+
 def test_fake_pipe_numpy_and_namedtuples():
     import array
     import sys

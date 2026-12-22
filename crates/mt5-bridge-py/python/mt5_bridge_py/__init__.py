@@ -10,11 +10,12 @@ _sys.modules[f"{__name__}.constants"] = constants
 if hasattr(_ext, "testing"):
     testing = _ext.testing
     _sys.modules[f"{__name__}.testing"] = testing
-from . import compat as compat
-_sys.modules[f"{__name__}.compat"] = compat
 
 TimeframeArg = str | int | Timeframe
 OrderTypeArg = str | int | OrderType
 FillingModeArg = str | int | FillingMode
 OrderTypeTimeArg = str | int | OrderTypeTime
 TradeActionArg = str | int | TradeAction
+
+from . import compat as compat
+_sys.modules[f"{__name__}.compat"] = compat

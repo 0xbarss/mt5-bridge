@@ -227,7 +227,7 @@ void CheckSubscribedBars() {
                 PackI64(payload, rates[0].tick_volume);
                 PackI32(payload, tf);
                 PackI32(payload, rates[0].spread);
-                PackU64(payload, ++g_event_seq);
+                PackU64(payload, ++g_bar_seq);
 
                 if (!SendEvent(g_client, EVENT_BAR, payload, 96)) {
                     ResetPipeServer("failed to write bar event to pipe");
@@ -250,6 +250,7 @@ struct QueuedTickEvent {
     double   last;
     ulong    volume;
     uint     flags;
+    ulong    event_seq;
 };
 
 #define TICK_QUEUE_CAPACITY 2048
@@ -285,6 +286,7 @@ void EnqueueTick(const string sym, const MqlTick &tick) {
     g_tick_queue[g_tick_queue_head].last     = tick.last;
     g_tick_queue[g_tick_queue_head].volume   = tick.volume;
     g_tick_queue[g_tick_queue_head].flags    = tick.flags;
+    g_tick_queue[g_tick_queue_head].event_seq = ++g_tick_seq;
     g_tick_queue_head = (g_tick_queue_head + 1) % TICK_QUEUE_CAPACITY;
     g_tick_queue_count++;
 }
@@ -329,7 +331,7 @@ void FlushTickQueue() {
         PackU64(payload, qe.volume);
         PackU32(payload, qe.flags);
         PackI32(payload, 0); // _pad
-        PackU64(payload, ++g_event_seq);
+        PackU64(payload, qe.event_seq);
 
         if (!SendEvent(g_client, EVENT_TICK, payload, 88)) {
             ResetPipeServer("failed to write tick event to pipe");
@@ -374,26 +376,58 @@ struct QueuedTradeEvent {
     ulong  deal_magic;
     ulong  deal_position_id;
     int    deal_reason;
+    ulong  event_seq;
 };
 
 #define TRADE_QUEUE_CAPACITY 512
-QueuedTradeEvent g_trade_queue[TRADE_QUEUE_CAPACITY];
+#define TRADE_QUEUE_MAX_CAPACITY 16384
+QueuedTradeEvent g_trade_queue[];
+int g_trade_queue_cap        = 0;
 int g_trade_queue_head       = 0;
 int g_trade_queue_tail       = 0;
 int g_trade_queue_count      = 0;
 ulong g_trades_dropped_total = 0;
+
+void EnsureTradeQueueInit() {
+    if (g_trade_queue_cap == 0) {
+        g_trade_queue_cap = TRADE_QUEUE_CAPACITY;
+        ArrayResize(g_trade_queue, g_trade_queue_cap);
+    }
+}
+
+bool GrowTradeQueue() {
+    if (g_trade_queue_cap >= TRADE_QUEUE_MAX_CAPACITY) return false;
+    int new_cap = MathMin(g_trade_queue_cap * 2, TRADE_QUEUE_MAX_CAPACITY);
+    QueuedTradeEvent tmp[];
+    ArrayResize(tmp, new_cap);
+    for (int i = 0; i < g_trade_queue_count; i++) {
+        int idx = (g_trade_queue_tail + i) % g_trade_queue_cap;
+        tmp[i] = g_trade_queue[idx];
+    }
+    ArrayResize(g_trade_queue, new_cap);
+    for (int i = 0; i < g_trade_queue_count; i++) {
+        g_trade_queue[i] = tmp[i];
+    }
+    g_trade_queue_cap  = new_cap;
+    g_trade_queue_tail = 0;
+    g_trade_queue_head = g_trade_queue_count;
+    return true;
+}
 
 void EnqueueTrade(ulong deal, ulong order, ulong pos, long time, int trans_type,
                   int otype, double price, double vol, double sl, double tp,
                   const string sym, const string cmt,
                   int deal_entry, int deal_type, ulong deal_magic,
                   ulong deal_position_id, int deal_reason) {
-    if (g_trade_queue_count >= TRADE_QUEUE_CAPACITY) {
-        g_trade_queue_tail = (g_trade_queue_tail + 1) % TRADE_QUEUE_CAPACITY;
-        g_trade_queue_count--;
-        g_trades_dropped_total++;
-        Print("MT5Bridge: CRITICAL — trade event queue full (capacity=", TRADE_QUEUE_CAPACITY,
-              "), dropped oldest trade event (total dropped=", g_trades_dropped_total, ")");
+    EnsureTradeQueueInit();
+    if (g_trade_queue_count >= g_trade_queue_cap) {
+        if (!GrowTradeQueue()) {
+            g_trade_queue_tail = (g_trade_queue_tail + 1) % g_trade_queue_cap;
+            g_trade_queue_count--;
+            g_trades_dropped_total++;
+            Print("MT5Bridge: CRITICAL — trade event queue full (capacity=", g_trade_queue_cap,
+                  "), dropped oldest trade event (total dropped=", g_trades_dropped_total, ")");
+        }
     }
     g_trade_queue[g_trade_queue_head].deal             = deal;
     g_trade_queue[g_trade_queue_head].order            = order;
@@ -412,7 +446,8 @@ void EnqueueTrade(ulong deal, ulong order, ulong pos, long time, int trans_type,
     g_trade_queue[g_trade_queue_head].deal_magic       = deal_magic;
     g_trade_queue[g_trade_queue_head].deal_position_id = deal_position_id;
     g_trade_queue[g_trade_queue_head].deal_reason      = deal_reason;
-    g_trade_queue_head = (g_trade_queue_head + 1) % TRADE_QUEUE_CAPACITY;
+    g_trade_queue[g_trade_queue_head].event_seq        = ++g_trade_seq;
+    g_trade_queue_head = (g_trade_queue_head + 1) % g_trade_queue_cap;
     g_trade_queue_count++;
 }
 
@@ -422,9 +457,8 @@ void FlushTradeQueue() {
 
     int flushed = 0;
     while (g_trade_queue_count > 0) {
+        // Peek first; only pop after SendEvent succeeds so failed writes never drop trades.
         QueuedTradeEvent qe = g_trade_queue[g_trade_queue_tail];
-        g_trade_queue_tail = (g_trade_queue_tail + 1) % TRADE_QUEUE_CAPACITY;
-        g_trade_queue_count--;
 
         uchar payload[];
         PackU64(payload, qe.deal);
@@ -445,12 +479,14 @@ void FlushTradeQueue() {
         PackU64(payload, qe.deal_position_id);
         PackI32(payload, qe.deal_reason);
         PackI32(payload, 0); // _pad
-        PackU64(payload, ++g_event_seq);
+        PackU64(payload, qe.event_seq);
 
         if (!SendEvent(g_client, EVENT_TRADE, payload, 176)) {
             ResetPipeServer("failed to write trade event to pipe");
             return;
         }
+        g_trade_queue_tail = (g_trade_queue_tail + 1) % g_trade_queue_cap;
+        g_trade_queue_count--;
         flushed++;
     }
     if (flushed > 0) {

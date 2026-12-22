@@ -15,6 +15,7 @@ bool DispatchRequest(long h) {
 
     g_current_cmd    = cmd;
     g_current_req_id = req_id;
+    TraceStamp(4, req_id);
 
     if (pay_len > MAX_PAYLOAD_SIZE) {
         Print("MT5Bridge: request payload length ", pay_len, " exceeds limit (", MAX_PAYLOAD_SIZE, ") for cmd=", cmd, " req_id=", g_current_req_id);
@@ -80,5 +81,6 @@ bool DispatchRequest(long h) {
             SendError(h);
             break;
     }
+    TraceStamp(7, req_id);
     return true;
 }

@@ -67,6 +67,7 @@ input bool   InpRequireLiveAck       = true;        // Require explicit acknowle
 input bool   InpLiveAckAcknowledged  = false;       // Set true to acknowledge live account trading
 input double InpMaxVolumePerOrder    = 10.0;        // Max volume allowed for a single order (0 = unlimited)
 input uint   InpMaxDeviation         = 100;         // Max allowed slippage deviation in points (0 = unlimited)
+input bool   InpLatencyTrace         = false;       // Enable QPC latency trace ring (flushed on deinit)
 
 int OnInit() {
     if (InpRequireSecret && StringLen(InpPipeSecret) == 0) {
@@ -93,6 +94,7 @@ int OnInit() {
 
     // Initialize the runtime kill switch from InpEnableKillSwitch.
     KillSwitchInit();
+    TraceInit(InpLatencyTrace);
 
     long observed_offset = 0;
     if (TryObservedServerUtcOffset(observed_offset)) {
@@ -176,6 +178,7 @@ void OnDeinit(const int reason) {
     ArrayResize(g_tick_subscriptions, 0);
 
     ReleasePipeServer();
+    TraceFlushToFile();
 
     if (g_takeover_event != 0) {
         CloseHandle(g_takeover_event);
@@ -194,6 +197,7 @@ void OnTimer() {
         g_running = false;
         EventKillTimer();
         ReleasePipeServer();
+    TraceFlushToFile();
         ExpertRemove();
         return;
     }
@@ -271,9 +275,11 @@ void OnTimer() {
         // If full payload has not arrived yet, wait for next timer tick without blocking
         if (peek_avail < 16 + expected_pay_len) break;
 
+        TraceStamp(3, UnpackU32(peek_hdr, 12));
+        g_tx_failed = false;
         bool ok = DispatchRequest(g_client);
-        if (!ok) {
-            ResetPipeServer("client disconnected");
+        if (!ok || g_tx_failed) {
+            ResetPipeServer(g_tx_failed ? "response write failed" : "client disconnected");
             return;
         }
         processed++;
@@ -318,7 +324,7 @@ void OnTick() {
 void OnTradeTransaction(const MqlTradeTransaction &trans,
                         const MqlTradeRequest &request,
                         const MqlTradeResult &result) {
-    if (!g_running || g_client == INVALID_HANDLE || !IsAuthenticated() || !g_trade_subscription)
+    if (!g_running || !g_trade_subscription)
         return;
 
     string cmt = request.comment;
@@ -366,7 +372,9 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
                  trans.volume, trans.price_sl, trans.price_tp,
                  trans.symbol, cmt,
                  deal_entry, deal_type, deal_magic, deal_position_id, deal_reason);
-    FlushTradeQueue();
+    if (g_client != INVALID_HANDLE && IsAuthenticated()) {
+        FlushTradeQueue();
+    }
 }
 
 // Low-latency event-driven depth-of-market handler (protocol v6+ push model)
@@ -394,7 +402,7 @@ void OnBookEvent(const string &symbol) {
             PackI32(payload, 0); // padding
             PackF64(payload, book[i].price);
             PackF64(payload, (double)book[i].volume);
-            PackU64(payload, ++g_event_seq);
+            PackU64(payload, ++g_book_seq);
             SendEvent(g_client, EVENT_BOOK, payload, 72);
         }
         if (book_count > 0) {

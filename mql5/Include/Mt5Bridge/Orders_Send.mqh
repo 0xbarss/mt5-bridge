@@ -559,7 +559,9 @@ void ProcessOrderSendPayload(const uchar &payload[], uint len, int &out_status, 
     }
 
     MqlTradeResult res = {};
+    TraceStamp(5, g_current_req_id);
     bool ok = OrderSend(req, res);
+    TraceStamp(6, g_current_req_id);
 
     double exec_price = res.price;
     if (exec_price <= 0.0) {

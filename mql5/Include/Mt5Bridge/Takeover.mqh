@@ -126,6 +126,18 @@ int CompleteInitialization() {
 
 void ResetPipeServer(const string reason) {
     g_auth_state = Unauthenticated;
+    g_tx_failed  = false;
+    g_tick_seq   = 0;
+    g_book_seq   = 0;
+    g_bar_seq    = 0;
+    // Drop stale market-data ticks from the previous session; keep trade events
+    // queued so fills occurring during a disconnect flush upon re-authentication.
+    g_tick_queue_head  = 0;
+    g_tick_queue_tail  = 0;
+    g_tick_queue_count = 0;
+    if (g_trade_queue_count == 0) {
+        g_trade_seq = 0;
+    }
     if (g_server != INVALID_HANDLE) {
         DisconnectNamedPipe(g_server);
         g_client = INVALID_HANDLE;

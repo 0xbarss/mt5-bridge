@@ -56,6 +56,8 @@ long  CreateEventW(long lpEventAttributes, int bManualReset,
 bool  SetEvent(long hEvent);
 bool  ResetEvent(long hEvent);
 uint  WaitForSingleObject(long hHandle, uint dwMilliseconds);
+int   QueryPerformanceCounter(long &lpPerformanceCount);
+int   QueryPerformanceFrequency(long &lpFrequency);
 #import
 
 //---- Constants
@@ -443,7 +445,60 @@ void PackBytes(uchar &b[], const uchar &src[], int count) {
 
 uint  g_current_cmd    = 0;
 uint  g_current_req_id = 0;
-ulong g_event_seq      = 0;
+bool  g_tx_failed      = false;
+ulong g_tick_seq       = 0;
+ulong g_trade_seq      = 0;
+ulong g_book_seq       = 0;
+ulong g_bar_seq        = 0;
+
+//---- Preallocated QPC latency trace ring (flushed in OnDeinit, zero Print in hot path)
+#define TRACE_RING_CAP 16384
+bool g_trace_enabled = false;
+long g_trace_freq = 0;
+int  g_trace_point[];
+uint g_trace_req_id[];
+long g_trace_qpc[];
+int  g_trace_head = 0;
+int  g_trace_count = 0;
+
+void TraceInit(bool enabled) {
+    g_trace_enabled = enabled;
+    g_trace_head = 0;
+    g_trace_count = 0;
+    if (!enabled) return;
+    long freq = 0;
+    if (QueryPerformanceFrequency(freq) == 0 || freq <= 0) freq = 10000000;
+    g_trace_freq = freq;
+    ArrayResize(g_trace_point, TRACE_RING_CAP);
+    ArrayResize(g_trace_req_id, TRACE_RING_CAP);
+    ArrayResize(g_trace_qpc, TRACE_RING_CAP);
+}
+
+void TraceStamp(int point, uint req_id) {
+    if (!g_trace_enabled) return;
+    long qpc = 0;
+    QueryPerformanceCounter(qpc);
+    g_trace_point[g_trace_head] = point;
+    g_trace_req_id[g_trace_head] = req_id;
+    g_trace_qpc[g_trace_head] = qpc;
+    g_trace_head = (g_trace_head + 1) % TRACE_RING_CAP;
+    if (g_trace_count < TRACE_RING_CAP) g_trace_count++;
+}
+
+void TraceFlushToFile() {
+    if (!g_trace_enabled || g_trace_count <= 0) return;
+    int fh = FileOpen("mt5_bridge_qpc_trace.csv", FILE_WRITE | FILE_CSV | FILE_ANSI, ',');
+    if (fh == INVALID_HANDLE) return;
+    FileWrite(fh, "freq_hz", "point", "request_id", "qpc");
+    int start = (g_trace_count < TRACE_RING_CAP) ? 0 : g_trace_head;
+    for (int i = 0; i < g_trace_count; i++) {
+        int idx = (start + i) % TRACE_RING_CAP;
+        FileWrite(fh, g_trace_freq, g_trace_point[idx], g_trace_req_id[idx], g_trace_qpc[idx]);
+    }
+    FileClose(fh);
+    g_trace_count = 0;
+    g_trace_head = 0;
+}
 
 bool SendResponse(long h, int status, const uchar &data[], uint data_len) {
     uchar hdr[16];
@@ -470,9 +525,16 @@ bool SendResponse(long h, int status, const uchar &data[], uint data_len) {
     hdr[14] = (uchar)((g_current_req_id >> 16) & 0xFF);
     hdr[15] = (uchar)((g_current_req_id >> 24) & 0xFF);
 
-    if (!PipeWriteExact(h, hdr, 16)) return false;
-    if (data_len > 0 && !PipeWriteExact(h, data, data_len)) return false;
+    if (!PipeWriteExact(h, hdr, 16)) {
+        g_tx_failed = true;
+        return false;
+    }
+    if (data_len > 0 && !PipeWriteExact(h, data, data_len)) {
+        g_tx_failed = true;
+        return false;
+    }
     FlushFileBuffers(h);
+    TraceStamp(8, g_current_req_id);
     return true;
 }
 
@@ -501,8 +563,14 @@ bool SendEvent(long h, uint event_type, const uchar &data[], uint data_len) {
     hdr[14] = 0;
     hdr[15] = 0;
 
-    if (!PipeWriteExact(h, hdr, 16)) return false;
-    if (data_len > 0 && !PipeWriteExact(h, data, data_len)) return false;
+    if (!PipeWriteExact(h, hdr, 16)) {
+        g_tx_failed = true;
+        return false;
+    }
+    if (data_len > 0 && !PipeWriteExact(h, data, data_len)) {
+        g_tx_failed = true;
+        return false;
+    }
     // Note: FlushFileBuffers removed from per-event path to avoid blocking MT5 event loop.
     // Flushes are performed once per batch in FlushTickQueue/FlushTradeQueue/OnBookEvent.
     return true;

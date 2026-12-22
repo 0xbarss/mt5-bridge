@@ -62,6 +62,7 @@ pub mod error;
 pub mod ffi;
 pub mod health;
 pub mod journal;
+pub mod latency_trace;
 pub mod market;
 pub mod position_book;
 pub mod prelude;

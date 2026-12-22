@@ -356,7 +356,7 @@ typedef struct {
     uint64_t volume;      // [64..71] Volume of last trade
     uint32_t flags;       // [72..75] Tick flags (TICK_FLAG_*)
     int32_t  _pad;        // [76..79] Alignment padding
-    uint64_t event_seq;   // [80..87] Monotonic event sequence number
+    uint64_t event_seq;   // [80..87] Per-stream monotonic event sequence (assigned at enqueue, 1-based per session)
 } Mt5TickEvent;
 ```
 
@@ -381,7 +381,7 @@ typedef struct {
     uint64_t deal_position_id; // [152..159] Position identifier
     int32_t  deal_reason;      // [160..163] MT5 ENUM_DEAL_REASON
     int32_t  _pad;             // [164..167] Alignment padding
-    uint64_t event_seq;        // [168..175] Monotonic event sequence number
+    uint64_t event_seq;        // [168..175] Per-stream monotonic event sequence (assigned at enqueue, 1-based per session)
 } Mt5TradeEvent;
 ```
 
@@ -394,7 +394,7 @@ typedef struct {
     int32_t  _pad;        // [44..47] Alignment padding
     double   price;       // [48..55] Price level
     double   volume;      // [56..63] Volume at price level
-    uint64_t event_seq;   // [64..71] Monotonic event sequence number
+    uint64_t event_seq;   // [64..71] Per-stream monotonic event sequence (1-based per session)
 } Mt5BookEvent;
 ```
 
@@ -410,7 +410,7 @@ typedef struct {
     int64_t  volume;      // [72..79] Bar volume
     int32_t  timeframe;   // [80..83] MT5 ENUM_TIMEFRAMES
     int32_t  spread;      // [84..87] Spread in points
-    uint64_t event_seq;   // [88..95] Monotonic event sequence number
+    uint64_t event_seq;   // [88..95] Per-stream monotonic event sequence (1-based per session)
 } Mt5BarEvent;
 ```
 

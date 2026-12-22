@@ -707,6 +707,7 @@ impl<B: TradingBackend + Send + Sync + 'static> Mt5Gateway<B> {
                                 reconciler.stop().await;
                             }
                             self.backend = None;
+                            self.last_event_seq = 0;
                             if !matches!(self.session.state(), LifecycleState::Stopped) {
                                 self.session.on_disconnect("pipe closed");
                                 self.publish_state().await;

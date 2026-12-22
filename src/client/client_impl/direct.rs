@@ -189,6 +189,18 @@ impl DirectClient {
         raw_priority_tx: mpsc::Sender<TransportEvent>,
         raw_drops: Arc<AtomicU64>,
     ) {
+        let (cb_tx, cb_rx) =
+            std::sync::mpsc::sync_channel::<(Mt5EventCallback, u16, Vec<u8>)>(4096);
+        let _ = std::thread::Builder::new()
+            .name("mt5-event-cb".to_string())
+            .spawn(move || {
+                while let Ok((cb, event_type, payload)) = cb_rx.recv() {
+                    unsafe {
+                        cb(event_type, payload.as_ptr(), payload.len() as u32);
+                    }
+                }
+            });
+
         runtime.handle().spawn(async move {
             loop {
                 // Always drain the priority lane first so trade/bar events are
@@ -206,8 +218,11 @@ impl DirectClient {
                     .as_ref()
                     .copied();
                 if let Some(cb) = cb {
-                    unsafe {
-                        cb(ev.event_type, ev.payload.as_ptr(), ev.payload.len() as u32);
+                    if cb_tx
+                        .try_send((cb, ev.event_type, ev.payload.clone()))
+                        .is_err()
+                    {
+                        raw_drops.fetch_add(1, Ordering::Relaxed);
                     }
                 }
                 Self::dispatch_event(&event_bus, &ev);
@@ -562,6 +577,7 @@ impl DirectClient {
     }
 
     pub(crate) fn order_send(&self, req: &OrderRequest) -> Result<TradeResult> {
+        crate::latency_trace::record(crate::latency_trace::TracePoint::T0OrderSendStart, 0, 0);
         let payload = Self::encode_order_send_payload(req);
 
         let timeout = self.conn.config().order_timeout;

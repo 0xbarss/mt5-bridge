@@ -126,6 +126,7 @@ impl ConnectionMetrics {
 }
 
 struct ConnectionShared {
+    trace_conn_id: u64,
     alive: AtomicBool,
     next_req_id: AtomicU32,
     pending: Mutex<HashMap<u32, PendingEntry>>,
@@ -203,7 +204,9 @@ impl PipeConnection {
         let depth_event_tx = event_tx.clone();
         let depth_priority_tx = priority_tx.clone();
         let (mut reader, writer) = split(stream);
+        static NEXT_CONN_ID: AtomicU64 = AtomicU64::new(1);
         let shared = Arc::new(ConnectionShared {
+            trace_conn_id: NEXT_CONN_ID.fetch_add(1, Ordering::Relaxed),
             alive: AtomicBool::new(true),
             next_req_id: AtomicU32::new(1),
             pending: Mutex::new(HashMap::new()),
@@ -219,6 +222,11 @@ impl PipeConnection {
                     Ok(frame) => frame,
                     Err(_) => break,
                 };
+                crate::latency_trace::record(
+                    crate::latency_trace::TracePoint::T9FrameRead,
+                    task_shared.trace_conn_id,
+                    frame.header.request_id,
+                );
 
                 let kind = frame.header.kind;
                 let id = frame.header.id;
@@ -413,8 +421,20 @@ impl PipeConnection {
             );
         }
 
-        let write_ok = {
-            let mut writer = self.writer.lock().await;
+        let deadline = tokio::time::Instant::now() + timeout;
+
+        enum WriteStatus {
+            Ok,
+            Error,
+            TimedOut,
+        }
+
+        let write_status = {
+            let Ok(mut writer) = tokio::time::timeout_at(deadline, self.writer.lock()).await else {
+                let mut guard = self.shared.pending.lock().await;
+                guard.remove(&req_id);
+                return RequestOutcome::SendFailed;
+            };
             if !self.is_alive() {
                 let mut guard = self.shared.pending.lock().await;
                 guard.remove(&req_id);
@@ -424,31 +444,53 @@ impl PipeConnection {
                 .metrics
                 .last_write_start_us
                 .store(self.shared.metrics.now_us(), Ordering::Relaxed);
-            let res = write_frame(
-                &mut *writer,
-                PacketKind::Request,
-                cmd as u16,
-                0,
-                req_id,
-                payload,
+            let res = tokio::time::timeout_at(
+                deadline,
+                write_frame(
+                    &mut *writer,
+                    PacketKind::Request,
+                    cmd as u16,
+                    0,
+                    req_id,
+                    payload,
+                ),
             )
-            .await
-            .is_ok();
+            .await;
             self.shared
                 .metrics
                 .last_write_end_us
                 .store(self.shared.metrics.now_us(), Ordering::Relaxed);
-            res
+            match res {
+                Ok(Ok(())) => {
+                    crate::latency_trace::record(
+                        crate::latency_trace::TracePoint::T2PipeWriteDone,
+                        self.shared.trace_conn_id,
+                        req_id,
+                    );
+                    WriteStatus::Ok
+                }
+                Ok(Err(_)) => WriteStatus::Error,
+                Err(_) => WriteStatus::TimedOut,
+            }
         };
 
-        if !write_ok {
-            self.kill().await;
-            let mut guard = self.shared.pending.lock().await;
-            guard.remove(&req_id);
-            return RequestOutcome::SendFailed;
+        match write_status {
+            WriteStatus::Ok => {}
+            WriteStatus::Error => {
+                self.kill().await;
+                let mut guard = self.shared.pending.lock().await;
+                guard.remove(&req_id);
+                return RequestOutcome::SendFailed;
+            }
+            WriteStatus::TimedOut => {
+                self.kill().await;
+                let mut guard = self.shared.pending.lock().await;
+                guard.remove(&req_id);
+                return RequestOutcome::UnknownExecution;
+            }
         }
 
-        let outcome = match tokio::time::timeout(timeout, rx).await {
+        let outcome = match tokio::time::timeout_at(deadline, rx).await {
             Ok(Ok((status, data))) => {
                 self.shared
                     .metrics
@@ -472,6 +514,11 @@ impl PipeConnection {
             }
         };
 
+        crate::latency_trace::record(
+            crate::latency_trace::TracePoint::T10CallerResumed,
+            self.shared.trace_conn_id,
+            req_id,
+        );
         outcome
     }
 }
@@ -827,5 +874,32 @@ mod tests {
 
         server_task.await.unwrap();
         conn.kill().await;
+    }
+
+    #[tokio::test]
+    async fn request_write_timeout_kills_connection_and_returns_unknown_execution() {
+        // Tiny duplex buffer (16 bytes) with no reader causes write_frame to stall.
+        let (client_stream, _server_stream) = tokio::io::duplex(16);
+        let conn = PipeConnection::from_stream(client_stream, ConnectionConfig::default(), None);
+
+        let payload = vec![0xABu8; 256];
+        let out = conn
+            .request(ProtocolCmd::OrderSend, &payload, Duration::from_millis(50))
+            .await;
+        assert_eq!(out, RequestOutcome::UnknownExecution);
+        assert!(!conn.is_alive());
+    }
+
+    #[tokio::test]
+    async fn request_writer_lock_timeout_returns_send_failed_without_killing() {
+        let (client_stream, _server_stream) = tokio::io::duplex(1024);
+        let conn = PipeConnection::from_stream(client_stream, ConnectionConfig::default(), None);
+
+        let _held_lock = conn.writer.lock().await;
+        let out = conn
+            .request(ProtocolCmd::Ping, &[], Duration::from_millis(30))
+            .await;
+        assert_eq!(out, RequestOutcome::SendFailed);
+        assert!(conn.is_alive());
     }
 }

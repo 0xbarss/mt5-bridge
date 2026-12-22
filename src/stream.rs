@@ -668,6 +668,11 @@ impl SequenceTracker {
     pub fn last_seq(&self) -> Option<u64> {
         self.last
     }
+
+    /// Reset the last observed sequence number (e.g., on session reconnect).
+    pub fn reset(&mut self) {
+        self.last = None;
+    }
 }
 
 const DEFAULT_TICK_BUFFER: usize = 1024;

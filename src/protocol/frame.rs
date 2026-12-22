@@ -60,6 +60,11 @@ pub async fn write_frame<W: AsyncWrite + Unpin>(
     payload: &[u8],
 ) -> Result<()> {
     let bytes = encode_frame_bytes(kind, id, status, request_id, payload)?;
+    crate::latency_trace::record(
+        crate::latency_trace::TracePoint::T1FrameEncoded,
+        0,
+        request_id,
+    );
     writer
         .write_all(&bytes)
         .await

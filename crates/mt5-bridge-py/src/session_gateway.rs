@@ -1003,6 +1003,7 @@ impl PyReconnectingClient {
         reject_retcode: Option<u32>,
         disconnect_on_order_send: bool,
         execute_before_disconnect: bool,
+        order_delay_ms: u64,
         strategy_magic: u64,
         initial_backoff_ms: u64,
         max_backoff_ms: u64,
@@ -1017,6 +1018,7 @@ impl PyReconnectingClient {
             reject_retcode,
             disconnect_on_order_send,
             execute_before_disconnect,
+            order_delay_ms,
             ..Default::default()
         };
         let connector = move || mt5_bridge::testing::FakeEaServer::connect(fake_cfg.clone());
@@ -1224,6 +1226,7 @@ impl PyReconnectingClient {
         reject_retcode=None,
         disconnect_on_order_send=false,
         execute_before_disconnect=false,
+        order_delay_ms=0,
         strategy_magic=mt5_bridge::EA_DEFAULT_MAGIC,
         initial_backoff_ms=100,
         max_backoff_ms=10_000,
@@ -1240,6 +1243,7 @@ impl PyReconnectingClient {
         reject_retcode: Option<u32>,
         disconnect_on_order_send: bool,
         execute_before_disconnect: bool,
+        order_delay_ms: u64,
         strategy_magic: u64,
         initial_backoff_ms: u64,
         max_backoff_ms: u64,
@@ -1254,6 +1258,7 @@ impl PyReconnectingClient {
             reject_retcode,
             disconnect_on_order_send,
             execute_before_disconnect,
+            order_delay_ms,
             strategy_magic,
             initial_backoff_ms,
             max_backoff_ms,
@@ -1396,6 +1401,24 @@ impl PyReconnectingClient {
             .run_gateway(async move { handle.reconcile().await })
             .await?;
         Ok(PyReconciliationReport::from(report))
+    }
+
+    /// Look up a locally tracked order by client order ID without querying the broker.
+    async fn get_order(&self, client_order_id: String) -> PyResult<Option<PyTrackedOrder>> {
+        let handle = self.handle.clone();
+        let tracked = self
+            .run_gateway(async move { handle.get_order(&client_order_id).await })
+            .await?;
+        Ok(tracked.map(PyTrackedOrder::from))
+    }
+
+    /// Export all locally tracked orders without querying the broker.
+    async fn export_orders(&self) -> PyResult<Vec<PyTrackedOrder>> {
+        let handle = self.handle.clone();
+        let tracked = self
+            .run_gateway(async move { handle.export_orders().await })
+            .await?;
+        Ok(tracked.into_iter().map(PyTrackedOrder::from).collect())
     }
 
     async fn position_book(&self) -> PyResult<PyPositionBook> {

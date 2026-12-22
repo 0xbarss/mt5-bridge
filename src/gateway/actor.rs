@@ -78,6 +78,13 @@ pub enum P2Command {
     Reconcile {
         tx: oneshot::Sender<Result<ReconciliationReport>>,
     },
+    GetTrackedOrder {
+        client_order_id: String,
+        tx: oneshot::Sender<Result<Option<TrackedOrder>>>,
+    },
+    ExportOrders {
+        tx: oneshot::Sender<Result<Vec<TrackedOrder>>>,
+    },
     GetPositionBook {
         tx: oneshot::Sender<Result<PositionBook>>,
     },
@@ -282,6 +289,29 @@ impl Mt5GatewayHandle {
         let (tx, rx) = oneshot::channel();
         self.p2_tx
             .send(P2Command::Reconcile { tx })
+            .await
+            .map_err(|_| Mt5Error::ChannelDisconnected)?;
+        rx.await.map_err(|_| Mt5Error::ChannelDisconnected)?
+    }
+
+    /// Look up a locally tracked order by its client order ID without querying the broker.
+    pub async fn get_order(&self, client_order_id: &str) -> Result<Option<TrackedOrder>> {
+        let (tx, rx) = oneshot::channel();
+        self.p2_tx
+            .send(P2Command::GetTrackedOrder {
+                client_order_id: client_order_id.to_string(),
+                tx,
+            })
+            .await
+            .map_err(|_| Mt5Error::ChannelDisconnected)?;
+        rx.await.map_err(|_| Mt5Error::ChannelDisconnected)?
+    }
+
+    /// Export all locally tracked orders without querying the broker.
+    pub async fn export_orders(&self) -> Result<Vec<TrackedOrder>> {
+        let (tx, rx) = oneshot::channel();
+        self.p2_tx
+            .send(P2Command::ExportOrders { tx })
             .await
             .map_err(|_| Mt5Error::ChannelDisconnected)?;
         rx.await.map_err(|_| Mt5Error::ChannelDisconnected)?
@@ -1267,6 +1297,16 @@ impl<B: TradingBackend + Send + Sync + 'static> Mt5Gateway<B> {
                     }
                     let _ = tx.send(res);
                 });
+            }
+            P2Command::GetTrackedOrder {
+                client_order_id,
+                tx,
+            } => {
+                let tracked = self.order_manager.get_order(&client_order_id);
+                let _ = tx.send(Ok(tracked));
+            }
+            P2Command::ExportOrders { tx } => {
+                let _ = tx.send(Ok(self.order_manager.export_orders()));
             }
             P2Command::GetPositionBook { tx } => {
                 let book = self

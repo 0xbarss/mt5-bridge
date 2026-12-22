@@ -471,6 +471,16 @@ compat.shutdown()
 
 See [Streaming](../guides/streaming.md) → Python Event Streaming for the full async event streaming example.
 
+### Cancellation and Interpreter Shutdown Semantics
+
+Cancelling an `asyncio` task that is awaiting an async binding cancels only the Python await. It does **not** cancel the underlying Rust or broker operation, which may still complete after the cancelled task returns `CancelledError`.
+
+- **`AsyncClient` trading and data operations:** blocking work runs on Tokio's blocking pool and continues if the await is cancelled. For orders, pass an explicit `client_order_id`; resubmitting the same `client_order_id` is an idempotent replay while the EA cache retains it, and the final broker state can be queried with `positions()`, `pending_orders()`, `deals()`, `history_orders()`, or `history_deals_total()`.
+- **`ReconnectingClient` operations:** the gateway actor continues processing queued commands after the Python await is cancelled. Orders submitted through `submit_order` remain tracked in the internal `OrderManager`. Pass an explicit `client_order_id` and query `await rc.get_order(client_order_id)` or `await rc.export_orders()` for the recorded state, then call `await rc.reconcile()` to verify against broker state before retrying or submitting follow-up operations.
+- **Stream waits:** cancelling an await on a stream receive or wait method detaches only the Python await. Subscription objects, buffered events, and session state remain owned by the client or gateway; create a fresh receive call after re-synchronizing state.
+- **Synchronous calls (`Client`, `TerminalHandle`, `Mt5Manager`, `OrderManager`, `SharedOrderManager`):** these methods are not awaitables and cannot be cancelled by cancelling an `asyncio` task. They run to completion or timeout; use explicit `client_order_id` values and reconciliation when their broker outcome is uncertain.
+- **Interpreter shutdown:** abandoning an `AsyncClient` or `ReconnectingClient` with outstanding operations does not guarantee the in-flight broker request was cancelled. Prefer awaiting `shutdown()` during orderly teardown. Process exit lets in-flight Tokio blocking work unwind without panicking, but it is not a cancellation boundary; broker-side completion still follows the same reconciliation rules as cancellation.
+
 ### Concurrent Multi-Terminal Dispatch (`Mt5Manager`)
 
 - **Sync (`Client` / `TerminalHandle` / `Mt5Manager`):** Blocking Named Pipe I/O methods release the Python GIL (`py.detach`), so `concurrent.futures.ThreadPoolExecutor` calls against separate terminals execute in parallel.
@@ -532,7 +542,7 @@ def trade_both_sync():
 | `ReconnectingClient.connect_with_secret(secret, *, strategy_magic=..., initial_backoff_ms=100, max_backoff_ms=10000, backoff_factor=2.0, max_reconnect_attempts=None, config=None)` | Connect with pipe secret |
 | `ReconnectingClient.connect(login, password, server, *, ...)` | Connect with terminal cross-checks |
 | `ReconnectingClient.connect_with_pipe(pipe_name, secret=None, login=0, password="", server="", *, ...)` | Connect directly to a named pipe |
-| `ReconnectingClient.connect_fake(*, balance=10000, equity=10000, currency="USD", reject_retcode=None, disconnect_on_order_send=False, execute_before_disconnect=False, strategy_magic=..., initial_backoff_ms=100, max_backoff_ms=10000, backoff_factor=2.0, max_reconnect_attempts=None, config=None)` | Test-only: connect to a fake EA server |
+| `ReconnectingClient.connect_fake(*, balance=10000, equity=10000, currency="USD", reject_retcode=None, disconnect_on_order_send=False, execute_before_disconnect=False, order_delay_ms=0, strategy_magic=..., initial_backoff_ms=100, max_backoff_ms=10000, backoff_factor=2.0, max_reconnect_attempts=None, config=None)` | Test-only: connect to a fake EA server |
 
 `testing.connect_fake_reconnecting(...)` is also available as a test helper.
 
@@ -569,6 +579,8 @@ Invalid values raise `ValueError`. A `SessionConfig` instance can be passed as `
 | `await rc.pending_orders(magic=None, symbol=None)` | `list[PyWorkingOrder]` | Working pending orders |
 | `await rc.deals(from_, to, magic=None, symbol=None)` | `list[PyDeal]` | Completed trade deals |
 | `await rc.reconcile()` | `PyReconciliationReport` | Reconcile broker state |
+| `await rc.get_order(client_order_id)` | `PyTrackedOrder \| None` | Look up a locally tracked order by client order ID without querying the broker |
+| `await rc.export_orders()` | `list[PyTrackedOrder]` | Export all locally tracked orders without querying the broker |
 | `await rc.position_book()` | `PositionBook` | Position book snapshot |
 | `await rc.copy_rates(symbol, timeframe, from_, to)` | `list[PyRate]` | OHLCV rates |
 | `await rc.submit_order(symbol, order_type, volume, price=0.0, sl=0.0, tp=0.0, comment="", deviation=None, expiration=None, client_order_id=None, type_filling=None, stop_limit=0.0, type_time=None, position=None, position_by=None, trade_action=None)` | `PyTrackedOrder` | Submit order (strategy magic applied automatically) |
@@ -673,7 +685,7 @@ Live-terminal integration suites (run against a running MT5 terminal under Windo
 | Async Client | ping, stats, account_info, symbol_info, symbol_tick, copy_bars, copy_bars_np, copy_rates_np, copy_rates_chunked_np, order_send without SL rejected, shutdown |
 | Event System | register_event_callback, poll_event, events_dropped_total, get_orphan_count, async for event in client.events(): |
 | Session Lifecycle | session_state, is_ready, is_session_ready, session_state_stream, wait_ready, subscribe_disconnect (sync + async) |
-| ReconnectingClient | connect_fake, state, is_ready, wait_ready, account_info, positions, submit_order, close_position, modify_order, reconcile, position_book, copy_rates, subscribe_conflated_ticks, dispatch_tick, shutdown, reconnect after disconnect |
+| ReconnectingClient | connect_fake, state, is_ready, wait_ready, account_info, positions, submit_order, close_position, modify_order, reconcile, get_order, export_orders, position_book, copy_rates, subscribe_conflated_ticks, dispatch_tick, shutdown, reconnect after disconnect |
 | Position Book | open_positions, closed_positions, has_unknown, get(ticket), BookPosition fields, BookDeal fields |
 | Tick Conflation | latest(), recv(), try_recv(), async for, conflation (latest-wins, no backlog) |
 

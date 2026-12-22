@@ -168,6 +168,13 @@ asyncio.run(main())
 | `get_orphan_count()` | Orphaned events held in the client queue (`int`) |
 | `async for event in client.events():` | Async event stream yielding `PyEvent` |
 
+### Callback Failures, Cancellation, and Shutdown
+
+- A callback that raises an exception is isolated from the event pump: the exception is not re-raised into the event loop, subsequent events are still broadcast to `client.events()` and other subscribers, and later callbacks continue to run. Re-registering a callback from inside a callback is safe; the new callback takes effect for subsequent events.
+- Cancelling an `asyncio` task awaiting an async method cancels only the Python await. The Rust operation or broker request may still complete. Keep the client alive, reconcile final state, and use explicit `client_order_id` values for idempotent retry. See [Cancellation and Interpreter Shutdown Semantics](../reference/python-api.md#cancellation-and-interpreter-shutdown-semantics).
+- Subscriptions and event buffers remain valid across reconnects on `ReconnectingClient`; registered tick/trade/book/bars subscriptions are replayed after the session returns to `Ready`.
+- Do not rely on object finalization to cancel broker operations. Await `client.shutdown()` / `await rc.shutdown()` during orderly teardown; interpreter exit lets in-flight Tokio blocking work unwind without panicking, but it is not a cancellation boundary.
+
 ---
 
 ## Session Lifecycle Streams (Python)

@@ -29,6 +29,8 @@ pub struct FakeEaConfig {
     pub disconnect_on_order_send: bool,
     pub execute_before_disconnect: bool,
     pub capabilities: u32,
+    /// Artificial delay applied before handling `OrderSend` requests.
+    pub order_delay_ms: u64,
 }
 
 impl Default for FakeEaConfig {
@@ -41,6 +43,7 @@ impl Default for FakeEaConfig {
             disconnect_on_order_send: false,
             execute_before_disconnect: false,
             capabilities: crate::ffi::SUPPORTED_CAPABILITIES,
+            order_delay_ms: 0,
         }
     }
 }
@@ -729,6 +732,12 @@ impl FakeEaServer {
                             false
                         }
                         x if x == ProtocolCmd::OrderSend as u16 => {
+                            if config.order_delay_ms > 0 {
+                                tokio::time::sleep(std::time::Duration::from_millis(
+                                    config.order_delay_ms,
+                                ))
+                                .await;
+                            }
                             match execute_fake_order_send(&mut state, &config, &mut reader) {
                                 FakeOrderSendResult::Disconnect => break,
                                 FakeOrderSendResult::KillBlocked => {

@@ -4665,7 +4665,9 @@ impl AsyncClient {
     /// event delivered by the client's event pump.
     fn events(&self) -> PyResult<PyEventStream> {
         let rx = self.events_tx.subscribe();
-        Ok(PyEventStream { rx })
+        Ok(PyEventStream {
+            rx: Arc::new(tokio::sync::Mutex::new(rx)),
+        })
     }
 
     /// Register a Python callable `(event_type: int, payload: bytes) -> None`
@@ -4739,13 +4741,17 @@ impl AsyncClient {
                     tokio::task::spawn_blocking(move || inner_poll.poll_event(100)).await
                 {
                     if let Some(slot) = callback_slot.upgrade() {
-                        if let Ok(guard) = slot.lock() {
-                            if let Some(cb) = guard.as_ref() {
-                                let _ = pyo3::Python::try_attach(|py| {
-                                    let args = (event_type, PyBytes::new(py, &payload));
-                                    let _ = cb.call1(py, args);
-                                });
-                            }
+                        let callback = pyo3::Python::try_attach(|py| {
+                            slot.lock()
+                                .ok()
+                                .and_then(|guard| guard.as_ref().map(|cb| cb.clone_ref(py)))
+                        })
+                        .flatten();
+                        if let Some(cb) = callback {
+                            let _ = pyo3::Python::try_attach(|py| {
+                                let args = (event_type, PyBytes::new(py, &payload));
+                                let _ = cb.call1(py, args);
+                            });
                         }
                     }
                     let _ = tx.send(PyEvent::new(event_type, payload));
@@ -4789,7 +4795,7 @@ async fn run_on_runtime<T: Send + 'static>(
 #[cfg(feature = "async")]
 #[pyclass]
 pub struct PyEventStream {
-    rx: broadcast::Receiver<PyEvent>,
+    rx: Arc<tokio::sync::Mutex<broadcast::Receiver<PyEvent>>>,
 }
 
 #[cfg(feature = "async")]
@@ -4799,27 +4805,33 @@ impl PyEventStream {
         Ok(slf)
     }
 
-    fn __anext__(&mut self, py: Python<'_>) -> PyResult<Option<Py<PyAny>>> {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(100);
-        loop {
-            match self.rx.try_recv() {
-                Ok(event) => {
-                    let obj: Py<PyAny> = event.into_pyobject(py)?.unbind().into();
-                    return Ok(Some(obj));
-                }
-                Err(broadcast::error::TryRecvError::Lagged(_)) => {
-                    let obj: Py<PyAny> = PyEvent::new(0, vec![]).into_pyobject(py)?.unbind().into();
-                    return Ok(Some(obj));
-                }
-                Err(broadcast::error::TryRecvError::Closed) => return Ok(None),
-                Err(broadcast::error::TryRecvError::Empty) => {
-                    if std::time::Instant::now() >= deadline {
-                        return Ok(None);
+    fn __anext__(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let rx = Arc::clone(&self.rx);
+        let coroutine = pyo3::impl_::coroutine::new_coroutine(
+            pyo3::intern!(py, "__anext__"),
+            None,
+            None,
+            async move {
+                let assume_attached =
+                    unsafe { pyo3::impl_::coroutine::AssumeAttachedInCoroutine::new() };
+                let event = {
+                    let mut guard = rx.lock().await;
+                    match guard.recv().await {
+                        Ok(event) => Some(event),
+                        Err(broadcast::error::RecvError::Lagged(_)) => {
+                            Some(PyEvent::new(0, vec![]))
+                        }
+                        Err(broadcast::error::RecvError::Closed) => None,
                     }
-                    std::thread::sleep(std::time::Duration::from_millis(10));
+                };
+                let py = assume_attached.py();
+                match event {
+                    Some(event) => Ok(Py::new(py, event)?.into_any()),
+                    None => Err(pyo3::exceptions::PyStopAsyncIteration::new_err(())),
                 }
-            }
-        }
+            },
+        );
+        Ok(Py::new(py, coroutine)?.into_any())
     }
 }
 
@@ -5488,6 +5500,7 @@ fn build_fake_config(
     reject_retcode: Option<u32>,
     disconnect_on_order_send: bool,
     execute_before_disconnect: bool,
+    order_delay_ms: u64,
 ) -> mt5_bridge::testing::FakeEaConfig {
     mt5_bridge::testing::FakeEaConfig {
         balance,
@@ -5496,6 +5509,7 @@ fn build_fake_config(
         reject_retcode,
         disconnect_on_order_send,
         execute_before_disconnect,
+        order_delay_ms,
         ..Default::default()
     }
 }
@@ -5508,8 +5522,10 @@ fn build_fake_config(
     currency="USD",
     reject_retcode=None,
     disconnect_on_order_send=false,
-    execute_before_disconnect=false
+    execute_before_disconnect=false,
+    order_delay_ms=0
 ))]
+#[allow(clippy::too_many_arguments)]
 fn connect_fake(
     py: Python<'_>,
     balance: f64,
@@ -5518,6 +5534,7 @@ fn connect_fake(
     reject_retcode: Option<u32>,
     disconnect_on_order_send: bool,
     execute_before_disconnect: bool,
+    order_delay_ms: u64,
 ) -> PyResult<Client> {
     let cfg = build_fake_config(
         balance,
@@ -5526,6 +5543,7 @@ fn connect_fake(
         reject_retcode,
         disconnect_on_order_send,
         execute_before_disconnect,
+        order_delay_ms,
     );
     let client = py
         .detach(|| mt5_bridge::testing::FakeEaServer::connect(cfg))
@@ -5543,7 +5561,8 @@ fn connect_fake(
     currency="USD",
     reject_retcode=None,
     disconnect_on_order_send=false,
-    execute_before_disconnect=false
+    execute_before_disconnect=false,
+    order_delay_ms=0
 ))]
 fn connect_fake_async(
     balance: f64,
@@ -5552,6 +5571,7 @@ fn connect_fake_async(
     reject_retcode: Option<u32>,
     disconnect_on_order_send: bool,
     execute_before_disconnect: bool,
+    order_delay_ms: u64,
 ) -> PyResult<AsyncClient> {
     let cfg = build_fake_config(
         balance,
@@ -5560,6 +5580,7 @@ fn connect_fake_async(
         reject_retcode,
         disconnect_on_order_send,
         execute_before_disconnect,
+        order_delay_ms,
     );
     AsyncClient::connect_blocking(move || {
         mt5_bridge::testing::FakeEaServer::connect(cfg).map_err(to_py_err)
@@ -5576,6 +5597,7 @@ fn connect_fake_async(
     reject_retcode=None,
     disconnect_on_order_send=false,
     execute_before_disconnect=false,
+    order_delay_ms=0,
     strategy_magic=mt5_bridge::EA_DEFAULT_MAGIC,
     initial_backoff_ms=100,
     max_backoff_ms=10000,
@@ -5591,6 +5613,7 @@ fn connect_fake_reconnecting(
     reject_retcode: Option<u32>,
     disconnect_on_order_send: bool,
     execute_before_disconnect: bool,
+    order_delay_ms: u64,
     strategy_magic: u64,
     initial_backoff_ms: u64,
     max_backoff_ms: u64,
@@ -5605,6 +5628,7 @@ fn connect_fake_reconnecting(
         reject_retcode,
         disconnect_on_order_send,
         execute_before_disconnect,
+        order_delay_ms,
         strategy_magic,
         initial_backoff_ms,
         max_backoff_ms,

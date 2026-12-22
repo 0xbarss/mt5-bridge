@@ -15,6 +15,7 @@ def connect_fake(
     reject_retcode: int | None = None,
     disconnect_on_order_send: bool = False,
     execute_before_disconnect: bool = False,
+    order_delay_ms: int = 0,
 ) -> Client: ...
 def connect_fake_async(
     balance: float = 10000.0,
@@ -23,6 +24,7 @@ def connect_fake_async(
     reject_retcode: int | None = None,
     disconnect_on_order_send: bool = False,
     execute_before_disconnect: bool = False,
+    order_delay_ms: int = 0,
 ) -> AsyncClient: ...
 def connect_fake_reconnecting(
     *,
@@ -32,6 +34,7 @@ def connect_fake_reconnecting(
     reject_retcode: int | None = None,
     disconnect_on_order_send: bool = False,
     execute_before_disconnect: bool = False,
+    order_delay_ms: int = 0,
     strategy_magic: int = ...,
     initial_backoff_ms: int = 100,
     max_backoff_ms: int = 10000,

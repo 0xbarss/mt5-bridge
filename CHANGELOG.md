@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Python async cancellation, callback, and shutdown behavior:** Defined cancellation and interpreter-shutdown semantics for async operations so cancelling an await is never treated as cancelling the broker request. Added `ReconnectingClient.get_order()` and `ReconnectingClient.export_orders()` to inspect locally tracked orders after a cancelled gateway await, isolated event callbacks so exceptions and reentrant callback registration do not stop the event pump, fixed `AsyncClient.events()` to work as an async iterator, and added deterministic tests covering trading-request cancellation, interpreter shutdown with outstanding operations, concurrent shared `OrderManager` use, callback exceptions, and reconnect with active subscriptions.
 - **WAL snapshot crash consistency:** Snapshots now record the highest WAL sequence they include, and WAL replay skips frames already reflected in the snapshot so stale records cannot resurrect after a crash between snapshot rename and WAL truncation. Snapshots also persist trade-management rules so compaction and full saves retain them across restart.
 
 ## [0.8.0] - 2026-12-19

@@ -125,6 +125,17 @@ When a live position or working order matches on ticket or wire identity token, 
 
 ---
 
+## Cancellation and Interpreter Shutdown
+
+Cancelling a Python `asyncio` await does not cancel a broker operation. Treat a cancelled trading await with the same caution as a connection loss mid-request:
+
+- Always supply an explicit `client_order_id` before a cancellable submission.
+- For `ReconnectingClient`, the submission remains tracked by the gateway's `OrderManager`; inspect `get_order(client_order_id)` / `export_orders()` and confirm with `reconcile()` before retrying.
+- For raw `AsyncClient.order_send`, query `positions()`, `pending_orders()`, `deals()`, and history, or resubmit the same `client_order_id` for an idempotent replay while the EA cache retains it.
+- Interpreter shutdown or dropping a client with outstanding operations does not prove the operation was cancelled; reconcile the broker state on restart before reusing the same intent or issuing another order.
+
+---
+
 ## Concurrency Contract & Thread Safety (`SharedOrderManager`)
 
 `OrderManager` is designed with single-ownership semantics (`&mut self`) for maximum single-threaded efficiency.

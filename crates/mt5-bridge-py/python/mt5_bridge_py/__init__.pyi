@@ -1193,6 +1193,7 @@ class ReconnectingClient:
         reject_retcode: int | None = None,
         disconnect_on_order_send: bool = False,
         execute_before_disconnect: bool = False,
+        order_delay_ms: int = 0,
         strategy_magic: int = ...,
         initial_backoff_ms: int = 100,
         max_backoff_ms: int = 10000,
@@ -1228,6 +1229,8 @@ class ReconnectingClient:
         symbol: str | None = None,
     ) -> list[PyDeal]: ...
     async def reconcile(self) -> ReconciliationReport: ...
+    async def get_order(self, client_order_id: str) -> TrackedOrder | None: ...
+    async def export_orders(self) -> list[TrackedOrder]: ...
     async def position_book(self) -> PositionBook: ...
     async def copy_rates(
         self, symbol: str, timeframe: TimeframeArg, from_: int, to: int

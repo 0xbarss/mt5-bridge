@@ -706,19 +706,33 @@ pub enum StreamError {
 /// Calculates the closed (end) timestamp of a bar given its timeframe and open timestamp.
 pub fn bar_end_time(timeframe: Timeframe, open_time: i64) -> i64 {
     if timeframe == Timeframe::MN1 {
-        if let Some(dt) = chrono::DateTime::from_timestamp(open_time, 0) {
-            use chrono::Datelike;
+        if let Ok(dt) = time::OffsetDateTime::from_unix_timestamp(open_time) {
             let year = dt.year();
             let month = dt.month();
-            let (next_year, next_month) = if month == 12 {
-                (year + 1, 1)
+            let (next_year, next_month) = if month == time::Month::December {
+                (year + 1, time::Month::January)
             } else {
-                (year, month + 1)
+                let next_month = match month {
+                    time::Month::January => time::Month::February,
+                    time::Month::February => time::Month::March,
+                    time::Month::March => time::Month::April,
+                    time::Month::April => time::Month::May,
+                    time::Month::May => time::Month::June,
+                    time::Month::June => time::Month::July,
+                    time::Month::July => time::Month::August,
+                    time::Month::August => time::Month::September,
+                    time::Month::September => time::Month::October,
+                    time::Month::October => time::Month::November,
+                    time::Month::November => time::Month::December,
+                    time::Month::December => unreachable!(),
+                };
+                (year, next_month)
             };
-            if let Some(next_dt) = chrono::NaiveDate::from_ymd_opt(next_year, next_month, 1)
-                .and_then(|d| d.and_hms_opt(0, 0, 0))
-            {
-                return next_dt.and_utc().timestamp();
+            if let Ok(first_of_next) = time::Date::from_calendar_date(next_year, next_month, 1) {
+                if let Ok(midnight) = time::Time::from_hms(0, 0, 0) {
+                    let utc_dt = time::PrimitiveDateTime::new(first_of_next, midnight).assume_utc();
+                    return utc_dt.unix_timestamp();
+                }
             }
         }
     }
@@ -977,7 +991,7 @@ pub fn stream_bars(
         let mut consecutive_errors: u32 = 0;
 
         loop {
-            let now = chrono::Utc::now().timestamp();
+            let now = time::OffsetDateTime::now_utc().unix_timestamp();
             let lookback = match timeframe {
                 Timeframe::W1 => 86400 * 7 * 6,   // 6 weeks lookback
                 Timeframe::MN1 => 86400 * 32 * 6, // 6 months (~192 days) lookback

@@ -16,10 +16,10 @@ use crate::types::{
     KillSwitchState, KillSwitchStatus, Level, OrderCheckResult, OrderRequest, OrderType, Position,
     Rate, TerminalInfo, Tick, Timeframe, TradeResult, TradeSide, VersionInfo, WorkingOrder,
 };
-use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+use time::OffsetDateTime;
 
 /// Trading operations required by [`OrderManager`](crate::OrderManager).
 pub trait TradingBackend {
@@ -1251,7 +1251,7 @@ impl DryRunBackend {
             ticket: deal_ticket,
             order: order.ticket,
             position_id: position_ticket,
-            time: Utc::now().timestamp(),
+            time: OffsetDateTime::now_utc().unix_timestamp(),
             direction: order.order_type,
             entry: DealEntry::In,
             magic: order.magic,
@@ -1298,7 +1298,7 @@ impl DryRunBackend {
             .iter()
             .map(|p| Position {
                 ticket: p.ticket,
-                time: Utc::now().timestamp(),
+                time: OffsetDateTime::now_utc().unix_timestamp(),
                 position_type: p.position_type,
                 magic: p.magic,
                 volume: p.volume,
@@ -1372,7 +1372,7 @@ impl TradingBackend for DryRunBackend {
                     ticket: deal_ticket,
                     order: position_ticket,
                     position_id: position_ticket,
-                    time: Utc::now().timestamp(),
+                    time: OffsetDateTime::now_utc().unix_timestamp(),
                     direction: req.order_type,
                     entry: DealEntry::In,
                     magic: req.magic.unwrap_or(0),
@@ -1459,7 +1459,7 @@ impl TradingBackend for DryRunBackend {
             ticket: deal_ticket,
             order: 0,
             position_id: ticket,
-            time: Utc::now().timestamp(),
+            time: OffsetDateTime::now_utc().unix_timestamp(),
             direction: if p.position_type.is_buy() {
                 OrderType::Sell
             } else {
@@ -1640,11 +1640,11 @@ impl TradingBackend for DryRunBackend {
         Ok(g.pending
             .iter()
             .map(|o| {
-                let now = Utc::now();
+                let now = OffsetDateTime::now_utc();
                 WorkingOrder {
                     ticket: o.ticket,
-                    time_setup: now.timestamp(),
-                    time_setup_msc: now.timestamp_millis(),
+                    time_setup: now.unix_timestamp(),
+                    time_setup_msc: (now.unix_timestamp_nanos() / 1_000_000) as i64,
                     time_done: 0,
                     time_done_msc: 0,
                     time_expiration: o.time_expiration,
@@ -1927,7 +1927,7 @@ impl TradingBackend for ReplayBackend {
             ticket: deal_ticket,
             order: 0,
             position_id: ticket,
-            time: Utc::now().timestamp(),
+            time: OffsetDateTime::now_utc().unix_timestamp(),
             direction: if p.position_type.is_buy() {
                 OrderType::Sell
             } else {
@@ -2101,7 +2101,7 @@ impl TradingBackend for ReplayBackend {
             .iter()
             .map(|p| Position {
                 ticket: p.ticket,
-                time: Utc::now().timestamp(),
+                time: OffsetDateTime::now_utc().unix_timestamp(),
                 position_type: p.position_type,
                 magic: p.magic,
                 volume: p.volume,
@@ -2134,11 +2134,11 @@ impl TradingBackend for ReplayBackend {
         Ok(g.pending
             .iter()
             .map(|o| {
-                let now = Utc::now();
+                let now = OffsetDateTime::now_utc();
                 WorkingOrder {
                     ticket: o.ticket,
-                    time_setup: now.timestamp(),
-                    time_setup_msc: now.timestamp_millis(),
+                    time_setup: now.unix_timestamp(),
+                    time_setup_msc: (now.unix_timestamp_nanos() / 1_000_000) as i64,
                     time_done: 0,
                     time_done_msc: 0,
                     time_expiration: o.time_expiration,

@@ -1,5 +1,4 @@
 #![allow(clippy::disallowed_methods)]
-use chrono::{TimeZone, Utc};
 use mt5_bridge::Mt5Client;
 use std::env;
 
@@ -15,7 +14,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let client = Mt5Client::connect(login, &password, &server)?;
 
     // ---- Calendar events for the next year ----
-    let now = Utc::now().timestamp() as u64;
+    let now = time::OffsetDateTime::now_utc().unix_timestamp() as u64;
     let one_year = now + 365 * 86400;
     println!("=== Calendar Events ===");
     println!("  querying [{}, {})...", now, one_year);
@@ -24,10 +23,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Ok(events) => {
             println!("  {} calendar event(s) found", events.len());
             for ev in events.iter().take(10) {
-                let dt = Utc.timestamp_opt(ev.time, 0).single().unwrap_or_default();
+                let dt = time::OffsetDateTime::from_unix_timestamp(ev.time).unwrap();
                 println!(
                     "  {} | country={} currency={} importance={} title={} actual={} forecast={} previous={}",
-                    dt.format("%Y-%m-%d %H:%M"),
+                    dt,
                     ev.country,
                     ev.currency,
                     ev.importance,

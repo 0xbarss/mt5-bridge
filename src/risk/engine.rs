@@ -283,7 +283,7 @@ fn utc_date() -> i64 {
         .unwrap_or_default();
     let secs = now.as_secs() as i64;
     // Days since epoch; crude but sufficient for daily reset boundaries without a
-    // hard chrono dependency in the risk crate core.
+    // hard time dependency in the risk crate core.
     let days = secs / 86400;
     // Approximate YYYYMMDD: only used for equality comparison across calls.
     days * 10000

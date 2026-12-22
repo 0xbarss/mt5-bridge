@@ -133,10 +133,10 @@ range_ticks = client.copy_ticks_range("EURUSD", 1700000000, 1700086400)
 ### Copy Bars
 
 ```rust,no_run
-use chrono::Utc;
+use time::OffsetDateTime;
 use mt5_bridge::Timeframe;
 
-let now = Utc::now().timestamp();
+let now = OffsetDateTime::now_utc().unix_timestamp();
 let one_day_ago = now - 86400;
 
 let bars = client.copy_bars("EURUSD", Timeframe::M15, one_day_ago, now)?;

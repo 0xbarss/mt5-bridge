@@ -253,9 +253,7 @@ mod tests {
         Deal, Level, OrderRequest, OrderState, OrderType, Position, TrackedOrder, TradeResult,
         WorkingOrder,
     };
-    use chrono::Utc;
     use std::sync::Arc;
-    use tokio::time;
 
     const MAGIC: u64 = 999999;
 
@@ -347,7 +345,7 @@ mod tests {
     fn position(ticket: u64, sl: f64, tp: f64, volume: f64) -> Position {
         Position {
             ticket,
-            time: Utc::now().timestamp(),
+            time: time::OffsetDateTime::now_utc().unix_timestamp(),
             position_type: OrderType::Buy,
             magic: MAGIC,
             volume,
@@ -369,7 +367,7 @@ mod tests {
 
     #[tokio::test]
     async fn trigger_runs_immediate_pass_and_resolves_unknown_order() {
-        time::pause();
+        tokio::time::pause();
         let (manager, cid) = unknown_manager("ord-1", 5001);
         let backend = Arc::new(TestBackend::new().with_position(position(5001, 0.0, 0.0, 0.5)));
         let config = ReconcilerConfig::default();

@@ -226,7 +226,7 @@ mod json_file {
                 version: VERSION,
                 generation: gen,
                 checksum,
-                saved_at: chrono::Utc::now().timestamp(),
+                saved_at: time::OffsetDateTime::now_utc().unix_timestamp(),
                 orders: orders.to_vec(),
             };
             let bytes = serde_json::to_vec_pretty(&envelope)

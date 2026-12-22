@@ -437,7 +437,7 @@ fn default_policy_needs_multiple_observations_and_elapsed_time_before_rejecting(
     let broker = MockBroker::new();
     broker.push_fault(Fault::LoseBeforeExecution);
     let _ = mgr.submit_order(&broker, buy("EURUSD", 0.5, "grace-1"));
-    let t0 = chrono::Utc::now().timestamp();
+    let t0 = time::OffsetDateTime::now_utc().unix_timestamp();
     let snap = || BrokerSnapshot {
         deals: Some(vec![]),
         ..Default::default()
@@ -464,7 +464,7 @@ fn absence_without_deal_history_never_rejects_under_default_policy() {
     let broker = MockBroker::new();
     broker.push_fault(Fault::LoseBeforeExecution);
     let _ = mgr.submit_order(&broker, buy("EURUSD", 0.5, "nohist-1"));
-    let t0 = chrono::Utc::now().timestamp();
+    let t0 = time::OffsetDateTime::now_utc().unix_timestamp();
     for i in 0..10 {
         let r = mgr.reconcile_snapshot_at(BrokerSnapshot::default(), t0 + i * 60);
         assert!(!r.deal_history_available);
@@ -507,7 +507,7 @@ fn absence_counter_resets_when_the_order_is_seen_and_survives_persistence() {
     let broker = MockBroker::new();
     broker.push_fault(Fault::LoseBeforeExecution);
     let _ = mgr.submit_order(&broker, buy("EURUSD", 0.5, "ctr-1"));
-    let t0 = chrono::Utc::now().timestamp();
+    let t0 = time::OffsetDateTime::now_utc().unix_timestamp();
     mgr.reconcile_snapshot_at(
         BrokerSnapshot {
             deals: Some(vec![]),
@@ -532,8 +532,8 @@ fn entry_deal(ticket: u64, order: u64, position_id: u64, cid: &str, vol: f64, pr
         ticket,
         order,
         position_id,
-        time: chrono::Utc::now().timestamp(),
-        time_msc: chrono::Utc::now().timestamp_millis(),
+        time: time::OffsetDateTime::now_utc().unix_timestamp(),
+        time_msc: (time::OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000) as i64,
         direction: OrderType::Buy,
         entry: DealEntry::In,
         magic: MAGIC,
@@ -627,11 +627,11 @@ fn partially_filled_limit_order_with_a_working_remainder() {
     let _ = mgr.submit_order(&broker, req);
 
     broker.inject_deal(entry_deal(9201, 8201, 7201, "lim-1", 0.4, 1.0800));
-    let now = chrono::Utc::now();
+    let now = time::OffsetDateTime::now_utc();
     broker.inject_pending(WorkingOrder {
         ticket: 8201,
-        time_setup: now.timestamp(),
-        time_setup_msc: now.timestamp_millis(),
+        time_setup: now.unix_timestamp(),
+        time_setup_msc: (now.unix_timestamp_nanos() / 1_000_000) as i64,
         time_done: 0,
         time_done_msc: 0,
         time_expiration: 0,

@@ -165,8 +165,9 @@ impl MockBroker {
                 ticket: t,
                 order: t,
                 position_id: p.ticket,
-                time: chrono::Utc::now().timestamp(),
-                time_msc: chrono::Utc::now().timestamp_millis(),
+                time: time::OffsetDateTime::now_utc().unix_timestamp(),
+                time_msc: (time::OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000)
+                    as i64,
                 direction: if p.is_buy() {
                     OrderType::Sell
                 } else {
@@ -226,7 +227,7 @@ impl Inner {
 
         let magic = req.magic.unwrap_or(MAGIC);
         let visible_from = self.query_count + 1 + self.visibility_delay;
-        let now = chrono::Utc::now().timestamp();
+        let now = time::OffsetDateTime::now_utc().unix_timestamp();
         let is_market = matches!(req.order_type, OrderType::Buy | OrderType::Sell);
         self.executions += 1;
 

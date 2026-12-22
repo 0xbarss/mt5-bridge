@@ -1,29 +1,28 @@
 use crate::error::{Mt5Error, Result};
 use crate::types::*;
-use chrono::{Datelike, TimeZone, Utc};
 use std::ffi::CString;
 use std::thread;
-use std::time::Duration;
+use time::{Duration, OffsetDateTime, Weekday};
 use tracing::warn;
 
 use super::client::Mt5Client;
 
 fn range_overlaps_weekday(start: i64, end: i64) -> bool {
-    let start = match Utc.timestamp_opt(start, 0).single() {
-        Some(value) => value,
-        None => return false,
+    let start = match OffsetDateTime::from_unix_timestamp(start) {
+        Ok(value) => value,
+        Err(_) => return false,
     };
-    let end = match Utc.timestamp_opt(end, 0).single() {
-        Some(value) => value,
-        None => return false,
+    let end = match OffsetDateTime::from_unix_timestamp(end) {
+        Ok(value) => value,
+        Err(_) => return false,
     };
-    let mut day = start.date_naive();
-    let last_day = end.date_naive();
+    let mut day = start.date();
+    let last_day = end.date();
     while day <= last_day {
-        if !matches!(day.weekday(), chrono::Weekday::Sat | chrono::Weekday::Sun) {
+        if !matches!(day.weekday(), Weekday::Saturday | Weekday::Sunday) {
             return true;
         }
-        day = match day.succ_opt() {
+        day = match day.checked_add(Duration::days(1)) {
             Some(next) => next,
             None => break,
         };
@@ -360,7 +359,7 @@ impl Mt5Client {
                 }
 
                 attempts += 1;
-                thread::sleep(Duration::from_millis(100));
+                thread::sleep(std::time::Duration::from_millis(100));
             }
 
             if chunk_failed {
@@ -431,34 +430,36 @@ impl Mt5Client {
 mod tests {
     #![allow(clippy::disallowed_methods)]
     use super::range_overlaps_weekday;
-    use chrono::{Datelike, TimeZone, Utc};
+    use time::{Date, Duration, Month, PrimitiveDateTime, Time, Weekday};
 
     #[test]
     fn empty_weekday_ranges_are_treated_as_missing() {
-        let monday = Utc
-            .with_ymd_and_hms(2026, 11, 2, 9, 0, 0)
-            .single()
-            .unwrap_or_else(|| panic!("valid timestamp"));
-        let monday_later = monday + chrono::Duration::hours(2);
+        let monday = PrimitiveDateTime::new(
+            Date::from_calendar_date(2026, Month::November, 2).unwrap(),
+            Time::from_hms(9, 0, 0).unwrap(),
+        )
+        .assume_utc();
+        let monday_later = monday.checked_add(Duration::hours(2)).unwrap();
 
         assert!(range_overlaps_weekday(
-            monday.timestamp(),
-            monday_later.timestamp()
+            monday.unix_timestamp(),
+            monday_later.unix_timestamp()
         ));
-        assert_eq!(monday.weekday(), chrono::Weekday::Mon);
+        assert_eq!(monday.date().weekday(), Weekday::Monday);
     }
 
     #[test]
     fn weekend_only_ranges_are_allowed_to_be_empty() {
-        let saturday = Utc
-            .with_ymd_and_hms(2026, 11, 7, 9, 0, 0)
-            .single()
-            .unwrap_or_else(|| panic!("valid timestamp"));
-        let sunday = saturday + chrono::Duration::hours(36);
+        let saturday = PrimitiveDateTime::new(
+            Date::from_calendar_date(2026, Month::November, 7).unwrap(),
+            Time::from_hms(9, 0, 0).unwrap(),
+        )
+        .assume_utc();
+        let sunday = saturday.checked_add(Duration::hours(36)).unwrap();
 
         assert!(!range_overlaps_weekday(
-            saturday.timestamp(),
-            sunday.timestamp()
+            saturday.unix_timestamp(),
+            sunday.unix_timestamp()
         ));
     }
 }

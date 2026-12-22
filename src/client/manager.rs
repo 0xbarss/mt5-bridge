@@ -183,7 +183,7 @@ impl Mt5Manager {
             id: id.clone(),
             pipe_name: pipe_name.clone(),
             client,
-            connected_at_unix: chrono::Utc::now().timestamp(),
+            connected_at_unix: time::OffsetDateTime::now_utc().unix_timestamp(),
         };
 
         let mut guard = self.terminals.write().unwrap_or_else(|p| p.into_inner());

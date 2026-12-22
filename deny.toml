@@ -7,10 +7,7 @@ no-default-features = false
 feature-depth = 1
 
 [advisories]
-ignore = [
-    # chrono is unmaintained; scheduled for replacement in later phase
-    "RUSTSEC-2026-0543",
-]
+ignore = []
 
 [licenses]
 unused-allowed-license = "allow"

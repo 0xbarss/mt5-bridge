@@ -47,7 +47,7 @@
 //!     println!("Balance: {:.2}, Equity: {:.2}", account.balance, account.equity);
 //!
 //!     // Fetch latest 100 EURUSD M15 bars
-//!     let now = chrono::Utc::now().timestamp();
+//!     let now = time::OffsetDateTime::now_utc().unix_timestamp();
 //!     let bars = client.copy_bars("EURUSD", Timeframe::M15, now - 86400, now)?;
 //!     println!("Fetched {} bars", bars.len());
 //!

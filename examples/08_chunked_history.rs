@@ -1,5 +1,4 @@
 #![allow(clippy::disallowed_methods)]
-use chrono::{TimeZone, Utc};
 use mt5_bridge::{Mt5Client, Timeframe};
 use std::env;
 
@@ -22,7 +21,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let timeframe = Timeframe::H1;
 
     // Request 30 days of H1 bars in chunks of 200 bars
-    let now = Utc::now().timestamp();
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
     let start = now - (30 * 86400); // 30 days ago
     let chunk_bars = 200;
 
@@ -45,25 +44,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let rates = history_res.rates;
 
     if let Some(first) = rates.first() {
-        let dt_first = Utc
-            .timestamp_opt(first.time, 0)
-            .single()
-            .unwrap_or_default();
+        let dt_first = time::OffsetDateTime::from_unix_timestamp(first.time).unwrap();
         println!(
             "  Earliest Bar: {} | Open: {:.5} | Close: {:.5}",
-            dt_first.format("%Y-%m-%d %H:%M"),
-            first.open,
-            first.close
+            dt_first, first.open, first.close
         );
     }
 
     if let Some(last) = rates.last() {
-        let dt_last = Utc.timestamp_opt(last.time, 0).single().unwrap_or_default();
+        let dt_last = time::OffsetDateTime::from_unix_timestamp(last.time).unwrap();
         println!(
             "  Latest Bar:   {} | Open: {:.5} | Close: {:.5}",
-            dt_last.format("%Y-%m-%d %H:%M"),
-            last.open,
-            last.close
+            dt_last, last.open, last.close
         );
     }
 
@@ -74,15 +66,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     println!("{:-<68}", "");
     for r in rates.iter().rev().take(5).rev() {
-        let dt = Utc.timestamp_opt(r.time, 0).single().unwrap_or_default();
+        let dt = time::OffsetDateTime::from_unix_timestamp(r.time).unwrap();
         println!(
             "{:<18} {:<10.5} {:<10.5} {:<10.5} {:<10.5} {:<8}",
-            dt.format("%Y-%m-%d %H:%M"),
-            r.open,
-            r.high,
-            r.low,
-            r.close,
-            r.volume
+            dt, r.open, r.high, r.low, r.close, r.volume
         );
     }
 

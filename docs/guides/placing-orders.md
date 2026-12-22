@@ -154,7 +154,7 @@ Notes:
 ### Rust
 
 ```rust,no_run
-use chrono::Utc;
+use time::OffsetDateTime;
 use mt5_bridge::{Mt5Client, OrderRequest, OrderType};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -166,7 +166,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Place BuyLimit 200 points below market, expiring in 1 hour
     let limit_price = info.round_price(tick.bid - (200.0 * info.point));
-    let expiration = Utc::now().timestamp() + 3600;
+    let expiration = OffsetDateTime::now_utc().unix_timestamp() + 3600;
 
     let req = OrderRequest::pending(symbol, OrderType::BuyLimit, info.min_lot, limit_price)
         .expiration(expiration)

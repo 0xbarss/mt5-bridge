@@ -1,5 +1,4 @@
 #![allow(clippy::disallowed_methods)]
-use chrono::Utc;
 use mt5_bridge::{
     FillingMode, Mt5Client, Mt5Error, OrderCheckResult, OrderRequest, OrderType, OrderTypeTime,
     Timeframe, TradeSide,
@@ -167,7 +166,7 @@ fn test_live_version() {
 fn test_live_copy_rates_and_bars() {
     let (client, _guard) = require_client_or_skip!("test_live_copy_rates_and_bars");
 
-    let now = Utc::now().timestamp();
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
     let from = now - (48 * 3600); // 48h lookback ensures Friday bars are retrieved on weekends
     let rates = client
         .copy_rates("BTCUSD", Timeframe::M15, from, now)
@@ -188,7 +187,7 @@ fn test_live_copy_rates_and_bars() {
 fn test_live_copy_rates_from() {
     let (client, _guard) = require_client_or_skip!("test_live_copy_rates_from");
 
-    let now = Utc::now().timestamp();
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
     let rates = client
         .copy_rates_from("BTCUSD", Timeframe::M15, now, 10)
         .expect("copy_rates_from failed");
@@ -400,7 +399,7 @@ fn test_live_working_order_official_fields() {
     let limit_price = info.round_price(tick.bid - (200.0 * info.point));
     let sl = info.round_price(limit_price - (100.0 * info.point));
     let tp = info.round_price(limit_price + (100.0 * info.point));
-    let expiration = Utc::now().timestamp() + 7 * 24 * 3600;
+    let expiration = time::OffsetDateTime::now_utc().unix_timestamp() + 7 * 24 * 3600;
     let req = OrderRequest::pending("BTCUSD", OrderType::BuyLimit, info.volume_min, limit_price)
         .stop_loss(sl)
         .take_profit(tp)
@@ -452,7 +451,7 @@ fn test_live_working_order_official_fields() {
     assert_eq!(order.price_stoplimit, 0.0);
     assert_eq!(order.time_done, 0);
     assert_eq!(order.time_done_msc, 0);
-    let now = Utc::now().timestamp();
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
     assert!((order.time_setup - now).abs() <= 30);
     assert!(order.time_setup_msc > 0);
     assert_eq!(order.time_setup_msc / 1000, order.time_setup);
@@ -471,7 +470,7 @@ fn test_live_working_order_official_fields() {
 fn test_live_chunked_history() {
     let (client, _guard) = require_client_or_skip!("test_live_chunked_history");
 
-    let now = Utc::now().timestamp();
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
     let start = now - (7 * 86400); // 7 days of H1
     let history_res = client
         .copy_rates_chunked_detailed("BTCUSD", Timeframe::H1, start, now, 100)
@@ -573,7 +572,7 @@ fn test_live_reconciliation_engine() {
 fn test_live_deal_history() {
     let (client, _guard) = require_client_or_skip!("test_live_deal_history");
 
-    let now = Utc::now().timestamp();
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
     let from = now - (30 * 86400); // 30 days lookback
     let deals = client.deals(from, now).expect("client.deals failed");
     println!("Live deals retrieved from history: {}", deals.len());
@@ -592,7 +591,7 @@ fn test_live_deal_history() {
 fn test_live_deal_history_filters() {
     let (client, _guard) = require_client_or_skip!("test_live_deal_history_filters");
 
-    let now = Utc::now().timestamp();
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
     let from = now - (30 * 86400);
     let deals = client
         .deals(from, now)
@@ -640,7 +639,7 @@ fn test_live_deal_history_filters() {
 fn test_live_history_orders_total() {
     let (client, _guard) = require_client_or_skip!("test_live_history_orders_total");
 
-    let now = Utc::now().timestamp();
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
     let from = now - (30 * 86400);
     let total = client
         .history_orders_total(from, now)
@@ -674,7 +673,7 @@ fn test_live_history_orders_total() {
 fn test_live_history_orders_get() {
     let (client, _guard) = require_client_or_skip!("test_live_history_orders_get");
 
-    let now = Utc::now().timestamp();
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
     let from = now - (30 * 86400);
     let orders = client
         .history_orders(from, now)
@@ -1017,7 +1016,7 @@ fn test_live_symbol_select() {
 fn test_live_calendar_events() {
     let (client, _guard) = require_client_or_skip!("test_live_calendar_events");
 
-    let now = chrono::Utc::now().timestamp() as u64;
+    let now = time::OffsetDateTime::now_utc().unix_timestamp() as u64;
     let from = now.saturating_sub(86400 * 7); // last 7 days
     let to = now + 86400; // next 1 day
 

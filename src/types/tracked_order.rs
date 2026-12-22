@@ -75,7 +75,7 @@ pub struct TrackedOrder {
 
 impl TrackedOrder {
     pub fn new(req: &OrderRequest, client_order_id: impl Into<String>) -> Self {
-        let now = chrono::Utc::now().timestamp();
+        let now = time::OffsetDateTime::now_utc().unix_timestamp();
         let client_order_id = client_order_id.into();
         Self {
             wire_id: wire_id(&client_order_id),
@@ -111,12 +111,12 @@ impl TrackedOrder {
     /// Mark the order as actively being submitted over the IPC bridge.
     pub fn mark_submitting(&mut self) {
         self.state = OrderState::Submitting;
-        self.updated_at = chrono::Utc::now().timestamp();
+        self.updated_at = time::OffsetDateTime::now_utc().unix_timestamp();
     }
 
     /// Update order state from a synchronous TradeResult response.
     pub fn update_from_trade_result(&mut self, res: &TradeResult) {
-        self.updated_at = chrono::Utc::now().timestamp();
+        self.updated_at = time::OffsetDateTime::now_utc().unix_timestamp();
         self.order_ticket = res.order;
         self.deal_ticket = res.deal;
         if res.deal > 0 && !self.deal_tickets.contains(&res.deal) {
@@ -158,7 +158,7 @@ impl TrackedOrder {
             return EventEffect::TerminalStateIgnored;
         }
 
-        self.updated_at = chrono::Utc::now().timestamp();
+        self.updated_at = time::OffsetDateTime::now_utc().unix_timestamp();
         if ev.order > 0 && self.order_ticket == 0 {
             self.order_ticket = ev.order;
         }
@@ -210,7 +210,7 @@ impl TrackedOrder {
     pub fn mark_unknown(&mut self, reason: impl Into<String>) {
         self.state = OrderState::Unknown;
         self.error_message = Some(reason.into());
-        self.updated_at = chrono::Utc::now().timestamp();
+        self.updated_at = time::OffsetDateTime::now_utc().unix_timestamp();
     }
 
     /// Returns `true` while the outcome of the request is still undetermined
@@ -325,7 +325,7 @@ impl TrackedOrder {
         self.mismatches = mm;
         self.reset_absence();
         self.error_message = None;
-        self.updated_at = chrono::Utc::now().timestamp();
+        self.updated_at = time::OffsetDateTime::now_utc().unix_timestamp();
     }
 
     /// Reconcile against a live position, **comparing** symbol, direction, volume, SL, TP and

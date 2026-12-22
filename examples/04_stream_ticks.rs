@@ -1,5 +1,4 @@
 #![allow(clippy::disallowed_methods)]
-use chrono::{TimeZone, Utc};
 use mt5_bridge::{Mt5Client, StreamMode};
 use std::env;
 use std::time::Duration;
@@ -29,10 +28,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     while count < 3 {
         match tokio::time::timeout(Duration::from_secs(3), lossless_ticks.recv_checked()).await {
             Ok(Ok(tick)) => {
-                let dt = Utc.timestamp_opt(tick.time, 0).single().unwrap_or_default();
+                let dt = time::OffsetDateTime::from_unix_timestamp(tick.time).unwrap();
                 println!(
                     "[{}] Lossless Tick #{}: Bid={:.5} Ask={:.5} Spread={:.5} Vol={} (dropped={} gaps={})",
-                    dt.format("%H:%M:%S"),
+                    dt,
                     count + 1,
                     tick.bid,
                     tick.ask,
@@ -65,10 +64,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     while count < 3 {
         match tokio::time::timeout(Duration::from_secs(3), latest_ticks.recv()).await {
             Ok(Some(tick)) => {
-                let dt = Utc.timestamp_opt(tick.time, 0).single().unwrap_or_default();
+                let dt = time::OffsetDateTime::from_unix_timestamp(tick.time).unwrap();
                 println!(
                     "[{}] Latest Tick #{}: Bid={:.5} Ask={:.5} Spread={:.5} Vol={} (dropped={})",
-                    dt.format("%H:%M:%S"),
+                    dt,
                     count + 1,
                     tick.bid,
                     tick.ask,

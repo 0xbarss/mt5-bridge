@@ -14,7 +14,6 @@ use crate::types::{
     RejectionEvidence, TrackedOrder, TradeEvent, TradeResult, WorkingOrder,
     MAX_CLIENT_ORDER_ID_BYTES,
 };
-use chrono::Utc;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::num::NonZeroU64;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -291,7 +290,7 @@ impl OrderManager {
     /// from concurrent threads. (A timestamp alone can repeat, and a repeated ID would be
     /// mistaken for an idempotent replay, silently dropping the second order.)
     pub fn generate_client_order_id() -> String {
-        let ts = Utc::now().timestamp_nanos_opt().unwrap_or(0);
+        let ts = time::OffsetDateTime::now_utc().unix_timestamp_nanos();
         let seq = ID_SEQ.fetch_add(1, Ordering::Relaxed);
         format!("ord-{:x}-{:x}-{:x}", ts, std::process::id(), seq)
     }
@@ -369,7 +368,7 @@ impl OrderManager {
                 None => OperationStatus::Unknown,
             };
             op.reconciled = true;
-            op.updated_at = chrono::Utc::now().timestamp();
+            op.updated_at = time::OffsetDateTime::now_utc().unix_timestamp();
 
             if let Some(store) = &self.store {
                 let _ = store.update_operation(&op);
@@ -445,7 +444,7 @@ impl OrderManager {
         before_state: OrderState,
         intended_after_state: OrderState,
     ) -> Result<OperationRecord> {
-        let now = chrono::Utc::now().timestamp();
+        let now = time::OffsetDateTime::now_utc().unix_timestamp();
         let id = format!("op-{:x}-{:x}", now, ID_SEQ.fetch_add(1, Ordering::Relaxed));
         let mut op = OperationRecord::new(
             id.clone(),
@@ -473,7 +472,7 @@ impl OrderManager {
     /// Updates the operation status and, if a store is configured, persists the change.
     pub fn finalize_operation(&mut self, op: &mut OperationRecord, status: OperationStatus) {
         op.status = status;
-        op.updated_at = chrono::Utc::now().timestamp();
+        op.updated_at = time::OffsetDateTime::now_utc().unix_timestamp();
         if let Some(store) = &self.store {
             let _ = store.update_operation(op);
         }
@@ -494,7 +493,7 @@ impl OrderManager {
     ///
     /// Returns the number of orders pruned.
     pub fn prune_settled_orders(&mut self, max_age_seconds: i64) -> usize {
-        let now = Utc::now().timestamp();
+        let now = time::OffsetDateTime::now_utc().unix_timestamp();
         let mut pruned_cids = Vec::new();
 
         for (cid, order) in &self.orders {
@@ -550,7 +549,7 @@ impl OrderManager {
     ///
     /// Returns the number of orders pruned.
     pub fn enforce_retention(&mut self) -> usize {
-        let now = Utc::now().timestamp();
+        let now = time::OffsetDateTime::now_utc().unix_timestamp();
         let mut pruned_cids: Vec<String> = Vec::new();
 
         // 1. Age-based prune: terminal orders past the retention window.
@@ -847,7 +846,7 @@ impl OrderManager {
                         tracked.state = OrderState::Rejected;
                         tracked.rejection = evidence;
                         tracked.error_message = Some(desc.clone());
-                        tracked.updated_at = Utc::now().timestamp();
+                        tracked.updated_at = time::OffsetDateTime::now_utc().unix_timestamp();
                         self.emit(OrderEvent::Rejected {
                             client_order_id: cid.clone(),
                             reason: desc,
@@ -885,7 +884,7 @@ impl OrderManager {
         client: &B,
     ) -> Result<ReconciliationReport> {
         self.lifecycle = LifecycleState::Reconciling;
-        let now = Utc::now().timestamp();
+        let now = time::OffsetDateTime::now_utc().unix_timestamp();
 
         let snapshot = match self.fetch_snapshot(client, now) {
             Ok(s) => s,
@@ -1007,7 +1006,7 @@ impl OrderManager {
                 pending_orders: live_orders,
                 deals: None,
             },
-            Utc::now().timestamp(),
+            time::OffsetDateTime::now_utc().unix_timestamp(),
         )
     }
 
@@ -1024,7 +1023,7 @@ impl OrderManager {
                 pending_orders: live_orders,
                 deals: Some(deals),
             },
-            Utc::now().timestamp(),
+            time::OffsetDateTime::now_utc().unix_timestamp(),
         )
     }
 
@@ -1461,7 +1460,7 @@ impl OrderManager {
             OrderState::Accepted
         };
         order.mismatches.clear();
-        order.updated_at = chrono::Utc::now().timestamp();
+        order.updated_at = time::OffsetDateTime::now_utc().unix_timestamp();
         let client_order_id = client_order_id.to_string();
         let out = order.clone();
         self.persist()?;
@@ -1582,7 +1581,7 @@ impl OrderManager {
                 }
                 let mut events_to_emit = Vec::new();
                 let mut to_persist = Vec::new();
-                let now = chrono::Utc::now().timestamp();
+                let now = time::OffsetDateTime::now_utc().unix_timestamp();
                 for o in self.orders.values_mut() {
                     if o.position_ticket == ticket || o.order_ticket == ticket {
                         let is_pending_cancel = o.order_type.is_pending()
@@ -1751,7 +1750,7 @@ impl OrderManager {
                             Level::Clear => o.requested_take_profit = 0.0,
                             Level::Keep => {}
                         }
-                        o.updated_at = chrono::Utc::now().timestamp();
+                        o.updated_at = time::OffsetDateTime::now_utc().unix_timestamp();
                         touched = true;
                     }
                 }
@@ -2366,21 +2365,21 @@ mod tests {
         let old_req = OrderRequest::buy("EURUSD", 0.1).client_order_id("old-terminal");
         let mut old = TrackedOrder::new(&old_req, "old-terminal");
         old.state = OrderState::Filled;
-        old.updated_at = Utc::now().timestamp() - 200;
+        old.updated_at = time::OffsetDateTime::now_utc().unix_timestamp() - 200;
         manager.track_order(old);
 
         // Terminal order within the retention window.
         let new_req = OrderRequest::buy("EURUSD", 0.2).client_order_id("new-terminal");
         let mut new_t = TrackedOrder::new(&new_req, "new-terminal");
         new_t.state = OrderState::Filled;
-        new_t.updated_at = Utc::now().timestamp();
+        new_t.updated_at = time::OffsetDateTime::now_utc().unix_timestamp();
         manager.track_order(new_t);
 
         // Non-terminal order (must never be pruned by retention).
         let live_req = OrderRequest::buy("EURUSD", 0.3).client_order_id("live-unknown");
         let mut live = TrackedOrder::new(&live_req, "live-unknown");
         live.state = OrderState::Unknown;
-        live.updated_at = Utc::now().timestamp() - 200;
+        live.updated_at = time::OffsetDateTime::now_utc().unix_timestamp() - 200;
         manager.track_order(live);
 
         let pruned = manager.enforce_retention();
@@ -2432,7 +2431,7 @@ mod tests {
                 OrderRequest::buy("EURUSD", 0.1 * i as f64).client_order_id(format!("term-{i}"));
             let mut t = TrackedOrder::new(&req, format!("term-{i}"));
             t.state = OrderState::Filled;
-            t.updated_at = Utc::now().timestamp() - (6 - i) as i64; // term-1 oldest, term-5 newest
+            t.updated_at = time::OffsetDateTime::now_utc().unix_timestamp() - (6 - i) as i64; // term-1 oldest, term-5 newest
             manager.track_order(t);
         }
 

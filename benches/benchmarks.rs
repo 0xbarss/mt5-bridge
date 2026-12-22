@@ -376,7 +376,7 @@ fn main() {
         pending_orders: vec![],
         deals: Some(snap_deals),
     };
-    let now = chrono::Utc::now().timestamp();
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
     bench("reconcile_snapshot (50 orders evaluated)", 500, || {
         let _ = black_box(recon_mgr.reconcile_snapshot_at(snapshot.clone(), now));
     });

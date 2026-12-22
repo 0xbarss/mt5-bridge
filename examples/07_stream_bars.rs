@@ -1,5 +1,4 @@
 #![allow(clippy::disallowed_methods)]
-use chrono::{TimeZone, Utc};
 use mt5_bridge::{stream_bars, Mt5Client, Timeframe};
 use std::env;
 use std::sync::Arc;
@@ -36,7 +35,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     while count < 1 {
         match tokio::time::timeout(Duration::from_secs(3), rx.recv()).await {
             Ok(Some(Ok(bar))) => {
-                let dt = Utc.timestamp_opt(bar.time, 0).single().unwrap_or_default();
+                let dt = time::OffsetDateTime::from_unix_timestamp(bar.time).unwrap();
                 let trend = if bar.is_bullish() {
                     "BULLISH"
                 } else if bar.is_bearish() {
@@ -47,7 +46,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
                 println!(
                     "[{}] Closed Bar -> Open: {:.5} | High: {:.5} | Low: {:.5} | Close: {:.5} | Range: {:.5} | Vol: {:.0} [{}]",
-                    dt.format("%Y-%m-%d %H:%M:%S"),
+                    dt,
                     bar.open,
                     bar.high,
                     bar.low,

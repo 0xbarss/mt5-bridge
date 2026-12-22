@@ -552,7 +552,7 @@ impl WalOrderStore {
             format: "mt5-bridge/snapshot".to_string(),
             version: SNAPSHOT_VERSION,
             generation: 1,
-            saved_at: chrono::Utc::now().timestamp(),
+            saved_at: time::OffsetDateTime::now_utc().unix_timestamp(),
             orders: orders.to_vec(),
             positions: positions.clone(),
             operations: operations.to_vec(),

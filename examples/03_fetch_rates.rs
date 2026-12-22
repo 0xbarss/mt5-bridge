@@ -1,5 +1,4 @@
 #![allow(clippy::disallowed_methods)]
-use chrono::{TimeZone, Utc};
 use mt5_bridge::{Mt5Client, Timeframe};
 use std::env;
 
@@ -22,7 +21,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let timeframe = Timeframe::M15;
 
     // Fetch bars for the last 72 hours (ensures Friday bars are retrieved on weekends)
-    let now = Utc::now().timestamp();
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
     let from = now - (72 * 3600);
 
     println!(
@@ -51,7 +50,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("{:-<85}", "");
 
     for bar in bars.iter().rev().take(5).rev() {
-        let dt = Utc.timestamp_opt(bar.time, 0).single().unwrap_or_default();
+        let dt = time::OffsetDateTime::from_unix_timestamp(bar.time).unwrap();
         let trend = if bar.is_bullish() {
             "BULL"
         } else if bar.is_bearish() {
@@ -61,7 +60,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         };
         println!(
             "{:<18} {:<9.5} {:<9.5} {:<9.5} {:<9.5} {:<9.5} {:<9.5} {:<8}",
-            dt.format("%Y-%m-%d %H:%M"),
+            dt,
             bar.open,
             bar.high,
             bar.low,

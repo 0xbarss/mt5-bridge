@@ -69,7 +69,7 @@ impl TradingBackend for TestBroker {
         g.next_ticket += 1;
         let pos = Position {
             ticket,
-            time: chrono::Utc::now().timestamp(),
+            time: time::OffsetDateTime::now_utc().unix_timestamp(),
             position_type: req.order_type,
             magic: req.magic.unwrap_or(0),
             volume: req.volume,

@@ -110,6 +110,10 @@ fn command_ids_agree_across_rust_and_ea() {
         ("CMD_ORDER_CHECK", ProtocolCmd::OrderCheck),
         ("CMD_ORDER_CALC_MARGIN", ProtocolCmd::OrderCalcMargin),
         ("CMD_ORDER_CALC_PROFIT", ProtocolCmd::OrderCalcProfit),
+        ("CMD_ORDER_SEND_BATCH", ProtocolCmd::OrderSendBatch),
+        ("CMD_BOOK_GET", ProtocolCmd::BookGet),
+        ("CMD_KILL_SWITCH", ProtocolCmd::KillSwitch),
+        ("CMD_ORDER_CLOSE_BY", ProtocolCmd::OrderCloseBy),
     ];
     for (name, cmd) in table {
         assert_eq!(define(&ea, name), cmd as u64, "EA {name}");
@@ -144,6 +148,9 @@ fn command_ids_agree_across_rust_and_ea() {
         ea.contains("case CMD_ORDER_CALC_PROFIT:") && ea.contains("void HandleOrderCalcProfit(")
     );
     assert!(ea.contains("case CMD_ORDER_CHECK:") && ea.contains("void HandleOrderCheck("));
+    assert!(ea.contains("case CMD_ORDER_SEND_BATCH:") && ea.contains("void HandleOrderSendBatch("));
+    assert!(ea.contains("case CMD_BOOK_GET:") && ea.contains("void HandleBookGet("));
+    assert!(ea.contains("case CMD_KILL_SWITCH:") && ea.contains("void HandleKillSwitch("));
     assert!(ea.contains("case CMD_SUBSCRIBE_TICKS:") && ea.contains("void HandleSubscribeTicks("));
     assert!(ea.contains("case CMD_SUBSCRIBE_TRADE:") && ea.contains("void HandleSubscribeTrade("));
     assert!(ea.contains("case CMD_SUBSCRIBE_BARS:") && ea.contains("void HandleSubscribeBars("));

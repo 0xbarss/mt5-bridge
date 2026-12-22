@@ -233,7 +233,6 @@ void CheckSubscribedBars() {
                     ResetPipeServer("failed to write bar event to pipe");
                     return;
                 }
-                FlushFileBuffers(g_client);
             }
             g_bar_subscriptions[i].last_bar_time = (long)cur_time;
         }
@@ -338,9 +337,6 @@ void FlushTickQueue() {
             return;
         }
         flushed++;
-    }
-    if (flushed > 0) {
-        FlushFileBuffers(g_client);
     }
 }
 
@@ -488,9 +484,6 @@ void FlushTradeQueue() {
         g_trade_queue_tail = (g_trade_queue_tail + 1) % g_trade_queue_cap;
         g_trade_queue_count--;
         flushed++;
-    }
-    if (flushed > 0) {
-        FlushFileBuffers(g_client);
     }
 }
 

@@ -36,7 +36,7 @@ bool DispatchRequest(long h) {
 
     switch (cmd) {
         case CMD_INIT:              HandleInit(h, payload, pay_len);              break;
-        case CMD_SHUTDOWN:          HandleShutdown(h); return false;  /* disconnect */
+        case CMD_SHUTDOWN:          HandleShutdown(h); return true;   /* deferred disconnect */
         case CMD_RATES:             HandleCopyRates(h, payload, pay_len);         break;
         case CMD_ACCOUNT:           HandleAccount(h);                             break;
         case CMD_ORDER_SEND:        HandleOrderSend(h, payload, pay_len);         break;

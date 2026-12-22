@@ -21,6 +21,11 @@ bool ConvertStringSecurityDescriptorToSecurityDescriptorW(
 );
 #import
 
+#import "winmm.dll"
+uint  timeBeginPeriod(uint uPeriod);
+uint  timeEndPeriod(uint uPeriod);
+#import
+
 #import "kernel32.dll"
 long  CreateNamedPipeW(string name,
                        uint   dwOpenMode,
@@ -248,16 +253,26 @@ bool PipeReadExact(long h, uchar &out[], uint need) {
     return true;
 }
 
+uchar g_pipe_write_chunk[];
+uchar g_tx_frame[];
+
 bool PipeWriteExact(long h, const uchar &data[], uint len) {
     uint offset = 0;
     ulong start_us = GetMicrosecondCount();
     while (offset < len) {
-        uint chunk_len = len - offset;
-        uchar chunk[];
-        ArrayResize(chunk, chunk_len);
-        ArrayCopy(chunk, data, 0, offset, chunk_len);
         uint written = 0;
-        if (WriteFile(h, chunk, chunk_len, written, 0) && written > 0) {
+        bool ok = false;
+        if (offset == 0) {
+            ok = WriteFile(h, data, len, written, 0);
+        } else {
+            uint chunk_len = len - offset;
+            if (ArraySize(g_pipe_write_chunk) < (int)chunk_len) {
+                ArrayResize(g_pipe_write_chunk, (int)chunk_len);
+            }
+            ArrayCopy(g_pipe_write_chunk, data, 0, offset, chunk_len);
+            ok = WriteFile(h, g_pipe_write_chunk, chunk_len, written, 0);
+        }
+        if (ok && written > 0) {
             offset += written;
         } else {
             // Buffer full or client not reading: time out after 1000ms (1,000,000 us) to avoid freezing chart thread
@@ -405,12 +420,10 @@ void PackU64(uchar &b[], ulong v) { PackI64(b, (long)v); }
 
 // Pack a NUL-padded, fixed-size (32 byte) string field.
 void PackFixedString32(uchar &data[], const string s) {
-    uchar str_bytes[32];
-    ArrayInitialize(str_bytes, 0);
-    StringToCharArray(s, str_bytes, 0, 31);
     int cur_len = ArraySize(data);
     ArrayResize(data, cur_len + 32);
-    ArrayCopy(data, str_bytes, cur_len, 0, 32);
+    ArrayFill(data, cur_len, 32, 0);
+    StringToCharArray(s, data, cur_len, 31);
 }
 
 void PackF64(uchar &b[], double v) {
@@ -500,80 +513,58 @@ void TraceFlushToFile() {
     g_trace_head = 0;
 }
 
-bool SendResponse(long h, int status, const uchar &data[], uint data_len) {
-    uchar hdr[16];
-    // length (4 bytes)
-    hdr[0] = (uchar)(data_len & 0xFF);
-    hdr[1] = (uchar)((data_len >> 8)  & 0xFF);
-    hdr[2] = (uchar)((data_len >> 16) & 0xFF);
-    hdr[3] = (uchar)((data_len >> 24) & 0xFF);
-    // kind (1 byte) = PKT_RESPONSE (1)
-    hdr[4] = (uchar)PKT_RESPONSE;
-    // _pad (1 byte) = 0
-    hdr[5] = 0;
-    // id (2 bytes) = g_current_cmd
-    hdr[6] = (uchar)(g_current_cmd & 0xFF);
-    hdr[7] = (uchar)((g_current_cmd >> 8) & 0xFF);
-    // status (4 bytes)
-    hdr[8]  = (uchar)(status & 0xFF);
-    hdr[9]  = (uchar)((status >> 8)  & 0xFF);
-    hdr[10] = (uchar)((status >> 16) & 0xFF);
-    hdr[11] = (uchar)((status >> 24) & 0xFF);
-    // request_id (4 bytes) = g_current_req_id
-    hdr[12] = (uchar)(g_current_req_id & 0xFF);
-    hdr[13] = (uchar)((g_current_req_id >> 8)  & 0xFF);
-    hdr[14] = (uchar)((g_current_req_id >> 16) & 0xFF);
-    hdr[15] = (uchar)((g_current_req_id >> 24) & 0xFF);
+bool SendFrame(long h, uchar kind, ushort id, int status, uint req_id, const uchar &data[], uint data_len) {
+    uint total_len = 16 + data_len;
+    if (ArraySize(g_tx_frame) < (int)total_len) {
+        ArrayResize(g_tx_frame, (int)total_len);
+    }
 
-    if (!PipeWriteExact(h, hdr, 16)) {
+    // length (4 bytes)
+    g_tx_frame[0] = (uchar)(data_len & 0xFF);
+    g_tx_frame[1] = (uchar)((data_len >> 8)  & 0xFF);
+    g_tx_frame[2] = (uchar)((data_len >> 16) & 0xFF);
+    g_tx_frame[3] = (uchar)((data_len >> 24) & 0xFF);
+    // kind (1 byte)
+    g_tx_frame[4] = kind;
+    // _pad (1 byte) = 0
+    g_tx_frame[5] = 0;
+    // id (2 bytes)
+    g_tx_frame[6] = (uchar)(id & 0xFF);
+    g_tx_frame[7] = (uchar)((id >> 8) & 0xFF);
+    // status (4 bytes)
+    uint st = (uint)status;
+    g_tx_frame[8]  = (uchar)(st & 0xFF);
+    g_tx_frame[9]  = (uchar)((st >> 8)  & 0xFF);
+    g_tx_frame[10] = (uchar)((st >> 16) & 0xFF);
+    g_tx_frame[11] = (uchar)((st >> 24) & 0xFF);
+    // request_id (4 bytes)
+    g_tx_frame[12] = (uchar)(req_id & 0xFF);
+    g_tx_frame[13] = (uchar)((req_id >> 8)  & 0xFF);
+    g_tx_frame[14] = (uchar)((req_id >> 16) & 0xFF);
+    g_tx_frame[15] = (uchar)((req_id >> 24) & 0xFF);
+
+    if (data_len > 0) {
+        ArrayCopy(g_tx_frame, data, 16, 0, data_len);
+    }
+
+    if (!PipeWriteExact(h, g_tx_frame, total_len)) {
         g_tx_failed = true;
         return false;
     }
-    if (data_len > 0 && !PipeWriteExact(h, data, data_len)) {
-        g_tx_failed = true;
+    return true;
+}
+
+bool SendResponse(long h, int status, const uchar &data[], uint data_len) {
+    TraceStamp(7, g_current_req_id);
+    if (!SendFrame(h, (uchar)PKT_RESPONSE, (ushort)g_current_cmd, status, g_current_req_id, data, data_len)) {
         return false;
     }
-    FlushFileBuffers(h);
     TraceStamp(8, g_current_req_id);
     return true;
 }
 
 bool SendEvent(long h, uint event_type, const uchar &data[], uint data_len) {
-    uchar hdr[16];
-    // length (4 bytes)
-    hdr[0] = (uchar)(data_len & 0xFF);
-    hdr[1] = (uchar)((data_len >> 8)  & 0xFF);
-    hdr[2] = (uchar)((data_len >> 16) & 0xFF);
-    hdr[3] = (uchar)((data_len >> 24) & 0xFF);
-    // kind (1 byte) = PKT_EVENT (2)
-    hdr[4] = (uchar)PKT_EVENT;
-    // _pad (1 byte) = 0
-    hdr[5] = 0;
-    // id (2 bytes) = event_type
-    hdr[6] = (uchar)(event_type & 0xFF);
-    hdr[7] = (uchar)((event_type >> 8) & 0xFF);
-    // status (4 bytes) = 0
-    hdr[8]  = 0;
-    hdr[9]  = 0;
-    hdr[10] = 0;
-    hdr[11] = 0;
-    // request_id (4 bytes) = 0
-    hdr[12] = 0;
-    hdr[13] = 0;
-    hdr[14] = 0;
-    hdr[15] = 0;
-
-    if (!PipeWriteExact(h, hdr, 16)) {
-        g_tx_failed = true;
-        return false;
-    }
-    if (data_len > 0 && !PipeWriteExact(h, data, data_len)) {
-        g_tx_failed = true;
-        return false;
-    }
-    // Note: FlushFileBuffers removed from per-event path to avoid blocking MT5 event loop.
-    // Flushes are performed once per batch in FlushTickQueue/FlushTradeQueue/OnBookEvent.
-    return true;
+    return SendFrame(h, (uchar)PKT_EVENT, (ushort)event_type, 0, 0, data, data_len);
 }
 
 bool SendOk(long h) {

@@ -563,9 +563,10 @@ void ProcessOrderSendPayload(const uchar &payload[], uint len, int &out_status, 
     bool ok = OrderSend(req, res);
     TraceStamp(6, g_current_req_id);
 
+    bool has_deal = (res.deal > 0 && HistoryDealSelect(res.deal));
     double exec_price = res.price;
     if (exec_price <= 0.0) {
-        if (res.deal > 0 && HistoryDealSelect(res.deal)) {
+        if (has_deal) {
             exec_price = HistoryDealGetDouble(res.deal, DEAL_PRICE);
         }
         if (exec_price <= 0.0 && res.order > 0 && PositionSelectByTicket(res.order)) {
@@ -577,7 +578,7 @@ void ProcessOrderSendPayload(const uchar &payload[], uint len, int &out_status, 
     }
 
     ulong pos_ticket = 0;
-    if (res.deal > 0 && HistoryDealSelect(res.deal)) {
+    if (has_deal) {
         pos_ticket = HistoryDealGetInteger(res.deal, DEAL_POSITION_ID);
     }
     if (pos_ticket == 0 && res.order > 0 && PositionSelectByTicket(res.order)) {

@@ -68,6 +68,12 @@ input bool   InpLiveAckAcknowledged  = false;       // Set true to acknowledge l
 input double InpMaxVolumePerOrder    = 10.0;        // Max volume allowed for a single order (0 = unlimited)
 input uint   InpMaxDeviation         = 100;         // Max allowed slippage deviation in points (0 = unlimited)
 input bool   InpLatencyTrace         = false;       // Enable QPC latency trace ring (flushed on deinit)
+input bool   InpUseTimeBeginPeriod   = false;       // Request 1ms Windows timer resolution via timeBeginPeriod(1)
+input uint   InpHotPollUs            = 0;           // Optional hot-poll window (us) after serving a request (0 = disabled)
+input bool   InpServicePipeInEvents  = true;        // Service pipe requests from OnTick, OnBookEvent, and OnTradeTransaction
+
+bool g_servicing_pipe = false;
+uchar g_book_batch[];
 
 int OnInit() {
     if (InpRequireSecret && StringLen(InpPipeSecret) == 0) {
@@ -95,6 +101,9 @@ int OnInit() {
     // Initialize the runtime kill switch from InpEnableKillSwitch.
     KillSwitchInit();
     TraceInit(InpLatencyTrace);
+    if (InpUseTimeBeginPeriod) {
+        timeBeginPeriod(1);
+    }
 
     long observed_offset = 0;
     if (TryObservedServerUtcOffset(observed_offset)) {
@@ -179,12 +188,97 @@ void OnDeinit(const int reason) {
 
     ReleasePipeServer();
     TraceFlushToFile();
+    if (InpUseTimeBeginPeriod) {
+        timeEndPeriod(1);
+    }
 
     if (g_takeover_event != 0) {
         CloseHandle(g_takeover_event);
         g_takeover_event = 0;
     }
     Print("MT5Bridge: shutdown (reason=", reason, ")");
+}
+
+// Service a bounded number of requests per call to prevent starving MT5's event loop.
+// Returns number of requests served, or -1 after a pipe reset.
+int ServicePipe(const uint budget_us, const int max_requests) {
+    if (g_servicing_pipe || !g_running || g_client == INVALID_HANDLE) return 0;
+    g_servicing_pipe = true;
+
+    if (g_closing) {
+        uchar close_hdr[16];
+        uint close_read = 0, close_avail = 0, close_left = 0;
+        if (!PeekNamedPipe(g_client, close_hdr, 16, close_read, close_avail, close_left) ||
+            GetMicrosecondCount() >= g_closing_deadline_us) {
+            ResetPipeServer("client shutdown complete");
+            g_servicing_pipe = false;
+            return -1;
+        }
+        g_servicing_pipe = false;
+        return 0;
+    }
+
+    ulong start_us = GetMicrosecondCount();
+    ulong last_req_us = start_us;
+    int processed = 0;
+
+    while (processed < max_requests) {
+        ulong now_us = GetMicrosecondCount();
+        if (now_us - start_us >= budget_us) {
+            break; // Time budget elapsed; yield to MT5 event loop until next tick/timer
+        }
+
+        uchar peek_hdr[16];
+        uint  peek_read = 0, peek_avail = 0, peek_left = 0;
+        bool has_data = PeekNamedPipe(g_client, peek_hdr, 16,
+                                      peek_read, peek_avail, peek_left);
+        if (!has_data) {
+            // Pipe broke or client disconnected abruptly without shutdown
+            ResetPipeServer("client disconnected abruptly or pipe broken");
+            g_servicing_pipe = false;
+            return -1;
+        }
+
+        if (peek_avail < 16) {
+            if (processed > 0 && InpHotPollUs > 0 &&
+                (now_us - last_req_us) < InpHotPollUs) {
+                continue;
+            }
+            break;  // need at least complete 16-byte header
+        }
+
+        uint expected_pay_len = UnpackU32(peek_hdr, 0);
+        if (expected_pay_len > MAX_PAYLOAD_SIZE) {
+            Print("MT5Bridge: payload length ", expected_pay_len, " exceeds MAX_PAYLOAD_SIZE; dropping client on pipe=", g_client);
+            ResetPipeServer("exceeded MAX_PAYLOAD_SIZE");
+            g_servicing_pipe = false;
+            return -1;
+        }
+
+        // If full payload has not arrived yet, wait for next call without blocking
+        if (peek_avail < 16 + expected_pay_len) {
+            if (processed > 0 && InpHotPollUs > 0 &&
+                (now_us - last_req_us) < InpHotPollUs) {
+                continue;
+            }
+            break;
+        }
+
+        TraceStamp(3, UnpackU32(peek_hdr, 12));
+        g_tx_failed = false;
+        bool ok = DispatchRequest(g_client);
+        if (!ok || g_tx_failed) {
+            ResetPipeServer(g_tx_failed ? "response write failed" : "client disconnected");
+            g_servicing_pipe = false;
+            return -1;
+        }
+        processed++;
+        last_req_us = GetMicrosecondCount();
+        if (g_closing) break;
+    }
+
+    g_servicing_pipe = false;
+    return processed;
 }
 
 void OnTimer() {
@@ -198,6 +292,9 @@ void OnTimer() {
         EventKillTimer();
         ReleasePipeServer();
     TraceFlushToFile();
+    if (InpUseTimeBeginPeriod) {
+        timeEndPeriod(1);
+    }
         ExpertRemove();
         return;
     }
@@ -244,63 +341,29 @@ void OnTimer() {
         return;
     }
 
-    // Service a bounded number of requests per timer tick to prevent starving MT5's event loop.
-    ulong start_us = GetMicrosecondCount();
-    int processed = 0;
+    // 1. Service a bounded number of requests per timer tick to prevent starving MT5's event loop.
+    if (ServicePipe(InpMaxTimerBudgetUs, InpMaxRequestsPerTimer) < 0) return;
 
-    while (processed < InpMaxRequestsPerTimer) {
-        if (GetMicrosecondCount() - start_us >= InpMaxTimerBudgetUs) {
-            break; // Time budget elapsed; yield to MT5 event loop until next timer tick
-        }
+    if (!g_closing && IsAuthenticated()) {
+        // 2. Poll and enqueue ticks for subscribed non-chart symbols
+        CheckSubscribedSymbols();
 
-        uchar peek_hdr[16];
-        uint  peek_read = 0, peek_avail = 0, peek_left = 0;
-        bool has_data = PeekNamedPipe(g_client, peek_hdr, 16,
-                                      peek_read, peek_avail, peek_left);
-        if (!has_data) {
-            // Pipe broke or client disconnected abruptly without shutdown
-            ResetPipeServer("client disconnected abruptly or pipe broken");
-            return;
-        }
-
-        if (peek_avail < 16) break;  // need at least complete 16-byte header
-
-        uint expected_pay_len = UnpackU32(peek_hdr, 0);
-        if (expected_pay_len > MAX_PAYLOAD_SIZE) {
-            Print("MT5Bridge: payload length ", expected_pay_len, " exceeds MAX_PAYLOAD_SIZE; dropping client on pipe=", g_client);
-            ResetPipeServer("exceeded MAX_PAYLOAD_SIZE");
-            return;
-        }
-
-        // If full payload has not arrived yet, wait for next timer tick without blocking
-        if (peek_avail < 16 + expected_pay_len) break;
-
-        TraceStamp(3, UnpackU32(peek_hdr, 12));
-        g_tx_failed = false;
-        bool ok = DispatchRequest(g_client);
-        if (!ok || g_tx_failed) {
-            ResetPipeServer(g_tx_failed ? "response write failed" : "client disconnected");
-            return;
-        }
-        processed++;
+        // 3. Flush queued events in priority order: trades -> bars -> ticks
+        FlushTradeQueue();
+        CheckSubscribedBars();
+        FlushTickQueue();
     }
-
-    // 2. Poll and enqueue ticks for subscribed non-chart symbols
-    CheckSubscribedSymbols();
-
-    // 3. Flush queued tick events to pipe
-    FlushTickQueue();
-
-    // 4. Flush queued trade events to pipe
-    FlushTradeQueue();
-
-    // 5. Poll subscribed bars on timer
-    CheckSubscribedBars();
 }
 
 // Low-latency event-driven tick handler (protocol v5+ push model)
 void OnTick() {
-    if (!g_running || g_client == INVALID_HANDLE || !IsAuthenticated()) return;
+    if (!g_running || g_client == INVALID_HANDLE) return;
+
+    if (InpServicePipeInEvents) {
+        if (ServicePipe(InpMaxTimerBudgetUs, InpMaxRequestsPerTimer) < 0) return;
+    }
+
+    if (!IsAuthenticated()) return;
 
     string sym = _Symbol;
     int total = ArraySize(g_tick_subscriptions);
@@ -316,7 +379,6 @@ void OnTick() {
         }
     }
 
-    CheckSubscribedBars();
     FlushTickQueue();
 }
 
@@ -327,8 +389,9 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
     if (!g_running || !g_trade_subscription)
         return;
 
+    bool has_deal = (trans.deal > 0 && HistoryDealSelect(trans.deal));
     string cmt = request.comment;
-    if (StringLen(cmt) == 0 && trans.deal > 0 && HistoryDealSelect(trans.deal)) {
+    if (StringLen(cmt) == 0 && has_deal) {
         cmt = HistoryDealGetString(trans.deal, DEAL_COMMENT);
     }
     if (StringLen(cmt) == 0 && trans.order > 0 && HistoryOrderSelect(trans.order)) {
@@ -352,7 +415,7 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
     ulong deal_position_id = 0;
     int deal_reason = 0;
 
-    if (trans.deal > 0 && HistoryDealSelect(trans.deal)) {
+    if (has_deal) {
         deal_entry = (int)HistoryDealGetInteger(trans.deal, DEAL_ENTRY);
         deal_type = (int)HistoryDealGetInteger(trans.deal, DEAL_TYPE);
         deal_magic = (ulong)HistoryDealGetInteger(trans.deal, DEAL_MAGIC);
@@ -375,11 +438,21 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
     if (g_client != INVALID_HANDLE && IsAuthenticated()) {
         FlushTradeQueue();
     }
+    if (InpServicePipeInEvents) {
+        ServicePipe(InpMaxTimerBudgetUs, InpMaxRequestsPerTimer);
+    }
 }
 
 // Low-latency event-driven depth-of-market handler (protocol v6+ push model)
 void OnBookEvent(const string &symbol) {
-    if (!g_running || g_client == INVALID_HANDLE || !IsAuthenticated())
+    if (!g_running || g_client == INVALID_HANDLE)
+        return;
+
+    if (InpServicePipeInEvents) {
+        if (ServicePipe(InpMaxTimerBudgetUs, InpMaxRequestsPerTimer) < 0) return;
+    }
+
+    if (!IsAuthenticated())
         return;
 
     // Check if symbol is in book subscriptions
@@ -393,9 +466,18 @@ void OnBookEvent(const string &symbol) {
     MqlBookInfo book[];
     if (MarketBookGet(symbol, book)) {
         int book_count = ArraySize(book);
+        if (book_count <= 0) return;
         long now_msc = ServerTimeMsc();
+        // Each EVENT_BOOK frame is 16-byte header + 72-byte payload = 88 bytes.
+        int frame_bytes = 88;
+        int total_bytes = book_count * frame_bytes;
+        if (ArraySize(g_book_batch) < total_bytes) {
+            ArrayResize(g_book_batch, total_bytes);
+        }
+        uchar payload[];
+        ArrayResize(payload, 0, 72);
         for (int i = 0; i < book_count; i++) {
-            uchar payload[];
+            ArrayResize(payload, 0);
             PackFixedString32(payload, symbol);
             PackI64(payload, now_msc);
             PackI32(payload, (book[i].type == BOOK_TYPE_BUY) ? 1 : 2);
@@ -403,10 +485,23 @@ void OnBookEvent(const string &symbol) {
             PackF64(payload, book[i].price);
             PackF64(payload, (double)book[i].volume);
             PackU64(payload, ++g_book_seq);
-            SendEvent(g_client, EVENT_BOOK, payload, 72);
+
+            int off = i * frame_bytes;
+            // 16-byte PKT_EVENT header: len=72, kind=2, pad=0, id=EVENT_BOOK, status=0, req_id=0
+            g_book_batch[off + 0] = 72;
+            g_book_batch[off + 1] = 0;
+            g_book_batch[off + 2] = 0;
+            g_book_batch[off + 3] = 0;
+            g_book_batch[off + 4] = (uchar)PKT_EVENT;
+            g_book_batch[off + 5] = 0;
+            g_book_batch[off + 6] = (uchar)(EVENT_BOOK & 0xFF);
+            g_book_batch[off + 7] = (uchar)((EVENT_BOOK >> 8) & 0xFF);
+            for (int k = 8; k < 16; k++) g_book_batch[off + k] = 0;
+            ArrayCopy(g_book_batch, payload, off + 16, 0, 72);
         }
-        if (book_count > 0) {
-            FlushFileBuffers(g_client);
+        if (!PipeWriteExact(g_client, g_book_batch, (uint)total_bytes)) {
+            g_tx_failed = true;
+            ResetPipeServer("failed to write book batch to pipe");
         }
     }
 }

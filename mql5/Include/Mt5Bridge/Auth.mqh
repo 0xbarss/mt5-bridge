@@ -80,6 +80,8 @@ void HandleInit(long h, const uchar &payload[], uint len) {
 void HandleShutdown(long h) {
     SendOk(h);
     g_auth_state = Unauthenticated;
-    Print("MT5Bridge: client requested shutdown");
-    // Client disconnect will be handled in the main loop.
+    g_closing = true;
+    g_closing_deadline_us = GetMicrosecondCount() + 100000;
+    Print("MT5Bridge: client requested shutdown (closing)");
+    // Client disconnect is deferred until the client closes or the deadline expires.
 }

@@ -1654,6 +1654,7 @@ impl DirectClient {
 }
 
 #[cfg(test)]
+#[cfg(feature = "testing")]
 mod tests {
     #![allow(clippy::disallowed_methods)]
     use super::*;

@@ -66,11 +66,12 @@ mt5-bridge = { version = "0.8", features = ["json-audit", "wal"] }
 | :--- | :--- | :--- |
 | `json-audit` | ✅ | JSON serialization, `JsonFileStore` |
 | `wal` | ✅ | Write-ahead log (`WalOrderStore`) |
+| `testing` | ❌ | Fake EA server for offline tests (`FakeEaServer`, `FakeEaConfig`) |
 | `cli` | ❌ | CLI binary (`mt5-bridge schema`, etc.) |
 | `schema` | ❌ | JSON Schema export |
 | `metrics` | ❌ | Prometheus metrics |
 
-The Python extension (`mt5-bridge-py`) enables `json-audit`, `wal`, and `metrics`. The `cli` and `schema` features are not included.
+The Python extension (`mt5-bridge-py`) enables `json-audit`, `wal`, `metrics`, and `testing`. The `cli` and `schema` features are not included.
 
 ---
 

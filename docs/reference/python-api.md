@@ -383,6 +383,8 @@ compat.initialize(client=client)
 compat.shutdown()
 ```
 
+> **Feature requirement:** `testing.connect_fake()`, `testing.connect_fake_async()`, and `testing.connect_fake_reconnecting()` require the `testing` feature. It is always enabled in the published `mt5-bridge-py` wheel, but if you build from source with `maturin build --features` you must include `testing` (e.g. `--features testing`). The Rust crate's `testing` module is also gated behind the `testing` feature (not in default features).
+
 ---
 
 ## AsyncClient

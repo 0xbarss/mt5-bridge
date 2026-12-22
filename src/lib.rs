@@ -89,6 +89,8 @@ pub mod telemetry;
 
 pub mod gateway;
 pub mod stream;
+
+#[cfg(feature = "testing")]
 pub mod testing;
 
 #[cfg(feature = "json-audit")]

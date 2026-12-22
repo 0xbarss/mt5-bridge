@@ -5438,6 +5438,7 @@ impl PyMt5Manager {
         })
     }
 }
+#[cfg(feature = "testing")]
 fn build_fake_config(
     balance: f64,
     equity: f64,
@@ -5458,6 +5459,7 @@ fn build_fake_config(
         ..Default::default()
     }
 }
+#[cfg(feature = "testing")]
 #[pyfunction]
 #[pyo3(signature = (
     balance=10000.0,
@@ -5495,6 +5497,7 @@ fn connect_fake(
         inner: Arc::new(client),
     })
 }
+#[cfg(feature = "testing")]
 #[pyfunction]
 #[pyo3(signature = (
     balance=10000.0,
@@ -5527,6 +5530,7 @@ fn connect_fake_async(
         mt5_bridge::testing::FakeEaServer::connect(cfg).map_err(to_py_err)
     })
 }
+#[cfg(feature = "testing")]
 #[pyfunction]
 #[pyo3(signature = (
     *,

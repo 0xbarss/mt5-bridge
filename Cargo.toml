@@ -38,6 +38,7 @@ windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Securit
 default = ["json-audit", "wal"]
 wal = []
 json-journal = ["dep:serde_json"]
+testing = []
 json-audit = ["json-journal", "dep:sha2", "dep:hex"]
 metrics = ["dep:prometheus"]
 cli = ["dep:clap"]

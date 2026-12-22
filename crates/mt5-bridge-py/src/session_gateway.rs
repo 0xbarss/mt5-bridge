@@ -995,6 +995,7 @@ impl PyReconnectingClient {
         })
     }
 
+    #[cfg(feature = "testing")]
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn connect_fake_with_config(
         balance: f64,

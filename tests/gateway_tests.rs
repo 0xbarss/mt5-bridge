@@ -1,3 +1,4 @@
+#![cfg(feature = "testing")]
 #![allow(clippy::disallowed_methods)]
 //! Test suite for Mt5Gateway and Mt5Session.
 //!

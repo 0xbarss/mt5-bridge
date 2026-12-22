@@ -35,10 +35,10 @@ schemars = { version = "1.2", optional = true }
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Pipes", "Win32_System_Threading"] }
 
 [features]
-default = ["serde_json", "wal"]
+default = ["json-audit", "wal"]
 wal = []
 json-journal = ["dep:serde_json"]
-serde_json = ["json-journal", "dep:sha2", "dep:hex"]
+json-audit = ["json-journal", "dep:sha2", "dep:hex"]
 metrics = ["dep:prometheus"]
 cli = ["dep:clap"]
 schema = ["dep:schemars"]

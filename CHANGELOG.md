@@ -214,7 +214,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `with_observer` to audit every order-lifecycle decision (submit, send outcome,
     reconciliation, acknowledgement) plus explicit risk-reject and config-change records.
   - `AuditEvent`, `AuditLog`, and `VerifyError` are re-exported from the crate root
-    (requires the `serde_json` feature).
+    (requires the `json-audit` feature).
 
 - **One-client-per-process diagnostics**:
   - `Mt5Client::process_connection_count()` reports the number of live clients in the
@@ -359,8 +359,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   strategy magic is immutable after construction.
 
 - **WAL feature split**: the `wal` feature now enables the binary WAL without
-  `serde_json`. `JsonFileStore`, `migrate_json_to_wal`, and `wal_to_json` moved to the new
-  `json-journal` feature (`serde_json` remains an alias for `json-journal`). Use
+  `json-audit`. `JsonFileStore`, `migrate_json_to_wal`, and `wal_to_json` moved to the new
+  `json-journal` feature (`json-audit` remains the top-level feature). Use
   `--no-default-features --features wal` for WAL without JSON.
 
 - **Retcode classification split**: `RetcodeClass::Executed` replaced by `Accepted`

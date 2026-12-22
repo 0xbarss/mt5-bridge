@@ -59,18 +59,18 @@ Set these in your `Cargo.toml`:
 
 ```toml
 [dependencies]
-mt5-bridge = { version = "0.8", features = ["serde_json", "wal"] }
+mt5-bridge = { version = "0.8", features = ["json-audit", "wal"] }
 ```
 
 | Feature | Default? | Description |
 | :--- | :--- | :--- |
-| `serde_json` | ✅ | JSON serialization, `JsonFileStore` |
+| `json-audit` | ✅ | JSON serialization, `JsonFileStore` |
 | `wal` | ✅ | Write-ahead log (`WalOrderStore`) |
 | `cli` | ❌ | CLI binary (`mt5-bridge schema`, etc.) |
 | `schema` | ❌ | JSON Schema export |
 | `metrics` | ❌ | Prometheus metrics |
 
-The Python extension (`mt5-bridge-py`) enables `serde_json`, `wal`, and `metrics`. The `cli` and `schema` features are not included.
+The Python extension (`mt5-bridge-py`) enables `json-audit`, `wal`, and `metrics`. The `cli` and `schema` features are not included.
 
 ---
 

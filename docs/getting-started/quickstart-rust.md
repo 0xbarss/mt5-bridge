@@ -21,7 +21,7 @@ tokio = { version = "1.0", features = ["full"] }
 Enable features as needed:
 
 ```toml
-mt5-bridge = { version = "0.8", features = ["serde_json", "wal"] }
+mt5-bridge = { version = "0.8", features = ["json-audit", "wal"] }
 ```
 
 See [Configuration Reference](../reference/configuration.md) for the full feature table.

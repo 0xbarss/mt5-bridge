@@ -182,7 +182,7 @@ The following jobs run on every push and pull request to `main` (see `.github/wo
 | Job | Runs on | Description |
 |---|---|---|
 | `rust-check` | ubuntu-latest | `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings`, `cargo test --all-features --verbose`, `cargo doc --all-features --no-deps` |
-| `feature-matrix` | ubuntu-latest | `cargo check` and `cargo clippy -D warnings` for each feature combination: `--no-default-features`, `async`, `serde_json`, `wal`, `--all-features` |
+| `feature-matrix` | ubuntu-latest | `cargo check` and `cargo clippy -D warnings` for each feature combination: `--no-default-features`, `json-audit`, `wal`, `--all-features` |
 | `dependency-audit` | ubuntu-latest | `cargo deny check` and `cargo audit` |
 | `coverage` | ubuntu-latest | `cargo llvm-cov --all-features` (uploaded to Codecov) |
 | `msrv` | ubuntu-latest | `cargo check --all-features` on Rust 1.81.0 |

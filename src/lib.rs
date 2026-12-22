@@ -78,7 +78,7 @@ pub mod types;
 
 pub mod transport;
 
-#[cfg(feature = "serde_json")]
+#[cfg(feature = "json-audit")]
 pub mod audit;
 
 #[cfg(feature = "wal")]
@@ -91,7 +91,7 @@ pub mod gateway;
 pub mod stream;
 pub mod testing;
 
-#[cfg(feature = "serde_json")]
+#[cfg(feature = "json-audit")]
 pub use audit::{AuditEvent, AuditLog, VerifyError};
 pub use backend::{
     DryRunBackend, DryRunConfig, FillModel, ReplayBackend, ReplayInput, ReplayOrder, TradingBackend,

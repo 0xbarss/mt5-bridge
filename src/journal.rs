@@ -7,7 +7,7 @@
 //!
 //! * [`OrderStore`] — the abstraction. Implement it over SQLite, a database, etc. if you
 //!   prefer; the manager only needs "save everything atomically" and "load everything".
-//! * [`JsonFileStore`] — a reference implementation (feature `serde_json`, enabled by
+//! * [`JsonFileStore`] — a reference implementation (feature `json-audit`, enabled by
 //!   default): write to a temp file in the same directory, `fsync` it, atomically `rename`
 //!   over the target, then `fsync` the directory (on Unix). A crash at any point leaves
 //!   either the complete old file or the complete new one, never a torn mix.

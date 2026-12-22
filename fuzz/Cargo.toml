@@ -11,7 +11,7 @@ description = "Coverage-guided fuzz targets for mt5-bridge wire and WAL parsers"
 cargo-fuzz = true
 
 [dependencies]
-mt5-bridge = { path = "..", default-features = false, features = ["wal", "serde_json"] }
+mt5-bridge = { path = "..", default-features = false, features = ["wal", "json-audit"] }
 libfuzzer-sys = "0.4"
 arbitrary = "1.3"
 

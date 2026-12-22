@@ -11,7 +11,7 @@ repository = "https://github.com/0xbarss/mt5-bridge"
 crate-type = ["cdylib"]
 
 [dependencies]
-mt5-bridge = { path = "../../", default-features = false, features = ["serde_json", "wal", "metrics"] }
+mt5-bridge = { path = "../../", default-features = false, features = ["json-audit", "wal", "metrics"] }
 pyo3 = { version = "0.30", features = ["extension-module", "multiple-pymethods"] }
 tokio = { version = "1.0", optional = true }
 

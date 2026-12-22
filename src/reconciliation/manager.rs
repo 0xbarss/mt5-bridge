@@ -1817,7 +1817,7 @@ mod tests {
     use super::*;
     use crate::constants::EA_DEFAULT_MAGIC;
 
-    #[cfg(feature = "serde_json")]
+    #[cfg(feature = "json-audit")]
     #[test]
     fn strategy_magic_validation_and_conversions() {
         assert!(StrategyMagic::new(0).is_err());

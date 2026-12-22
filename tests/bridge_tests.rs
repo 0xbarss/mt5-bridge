@@ -1315,7 +1315,7 @@ fn test_order_request_stops_validation_with_symbol() {
     assert!(good_stops.validate_with_symbol(&sym).is_ok());
 }
 
-#[cfg(feature = "serde_json")]
+#[cfg(feature = "json-audit")]
 #[test]
 fn test_reconciliation_report_serde_and_clean() {
     let report_clean = ReconciliationReport {

@@ -331,7 +331,6 @@ pub(crate) fn to_py_err(err: RustMt5Error) -> PyErr {
 }
 
 /// Convert a Rust [`mt5_bridge::StreamError`] into a Python [`StreamError`] subclass.
-#[cfg(feature = "async")]
 pub(crate) fn stream_err_to_py(err: mt5_bridge::StreamError) -> PyErr {
     let msg = err.to_string();
     match err {

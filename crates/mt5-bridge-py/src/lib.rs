@@ -18,7 +18,6 @@ mod constants;
 mod errors;
 mod numpy_out;
 mod order_manager;
-#[cfg(feature = "async")]
 mod session_gateway;
 mod streaming;
 #[cfg(feature = "wal")]
@@ -38,7 +37,6 @@ use std::time::Duration;
 
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
-#[cfg(feature = "async")]
 use pyo3::types::PyBytes;
 use pyo3::types::{PyList, PyType};
 use pyo3::Py;
@@ -51,14 +49,10 @@ use mt5_bridge::types::{
     PingResult, Rate, SymbolInfo, TerminalInfo, Tick, TradeResult, TradeSide, VersionInfo,
 };
 use mt5_bridge::{CalendarEvent, Deal, HistoryOrder, Position, WorkingOrder};
-#[cfg(feature = "async")]
 use std::os::raw::c_int;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-
-#[cfg(feature = "async")]
 use tokio::runtime::Runtime;
-#[cfg(feature = "async")]
 use tokio::sync::broadcast;
 
 #[pyclass]
@@ -3408,47 +3402,33 @@ impl Client {
         }
         Ok(py_list.into_any().unbind())
     }
-
-    #[cfg(feature = "async")]
     fn subscribe_ticks(&self, py: Python<'_>, symbol: &str) -> PyResult<bool> {
         py.detach(|| self.inner.subscribe_ticks(symbol))
             .map_err(to_py_err)?;
         Ok(true)
     }
-
-    #[cfg(feature = "async")]
     fn unsubscribe_ticks(&self, py: Python<'_>, symbol: &str) -> PyResult<()> {
         py.detach(|| self.inner.unsubscribe_ticks(symbol))
             .map_err(to_py_err)
     }
-
-    #[cfg(feature = "async")]
     fn subscribe_trade(&self, py: Python<'_>) -> PyResult<bool> {
         py.detach(|| self.inner.subscribe_trade())
             .map_err(to_py_err)?;
         Ok(true)
     }
-
-    #[cfg(feature = "async")]
     fn unsubscribe_trade(&self, py: Python<'_>) -> PyResult<()> {
         py.detach(|| self.inner.unsubscribe_trade())
             .map_err(to_py_err)
     }
-
-    #[cfg(feature = "async")]
     fn subscribe_book(&self, py: Python<'_>, symbol: &str) -> PyResult<bool> {
         py.detach(|| self.inner.subscribe_book(symbol))
             .map_err(to_py_err)?;
         Ok(true)
     }
-
-    #[cfg(feature = "async")]
     fn unsubscribe_book(&self, py: Python<'_>, symbol: &str) -> PyResult<()> {
         py.detach(|| self.inner.unsubscribe_book(symbol))
             .map_err(to_py_err)
     }
-
-    #[cfg(feature = "async")]
     fn subscribe_bars(
         &self,
         py: Python<'_>,
@@ -3460,8 +3440,6 @@ impl Client {
             .map_err(to_py_err)?;
         Ok(true)
     }
-
-    #[cfg(feature = "async")]
     fn unsubscribe_bars(
         &self,
         py: Python<'_>,
@@ -3474,7 +3452,6 @@ impl Client {
     }
 
     /// Subscribe to pushed ticks with a typed `TickSubscription` (`StreamMode.Latest` or `StreamMode.Lossless`).
-    #[cfg(feature = "async")]
     #[pyo3(signature = (symbol, mode=None))]
     fn tick_subscription(
         &self,
@@ -3494,7 +3471,6 @@ impl Client {
     }
 
     /// Subscribe to pushed depth-of-market book events with a typed `BookSubscription`.
-    #[cfg(feature = "async")]
     fn book_subscription(
         &self,
         py: Python<'_>,
@@ -3510,7 +3486,6 @@ impl Client {
     }
 
     /// Subscribe to pushed broker trade events with a typed `TradeSubscription`.
-    #[cfg(feature = "async")]
     fn trade_subscription(&self, py: Python<'_>) -> PyResult<streaming::PyTradeSubscription> {
         let sub = py
             .detach(|| self.inner.subscribe_trade())
@@ -3521,7 +3496,6 @@ impl Client {
     }
 
     /// Start a polling `TickStream` with configurable interval, buffer size, and backpressure policy.
-    #[cfg(feature = "async")]
     #[pyo3(signature = (symbol, poll_interval_ms=50, buffer_size=1024, backpressure=None))]
     fn stream_ticks(
         &self,
@@ -3545,7 +3519,6 @@ impl Client {
     }
 
     /// Start a polling `BarStream` for closed (and optionally incomplete) OHLCV bars.
-    #[cfg(feature = "async")]
     #[pyo3(signature = (symbol, timeframe, poll_interval_ms=1000, include_incomplete=false))]
     fn stream_bars(
         &self,
@@ -3569,8 +3542,6 @@ impl Client {
         })
     }
 }
-
-#[cfg(feature = "async")]
 #[pyclass]
 #[derive(Clone)]
 pub struct AsyncClient {
@@ -3581,8 +3552,6 @@ pub struct AsyncClient {
     /// process-global static) preserves callback isolation across terminals.
     event_callback: Arc<std::sync::Mutex<Option<Py<PyAny>>>>,
 }
-
-#[cfg(feature = "async")]
 #[pymethods]
 impl AsyncClient {
     /// Connect to MetaTrader 5 using only a pipe authentication secret token,
@@ -4672,7 +4641,6 @@ impl AsyncClient {
 
     /// Register a Python callable `(event_type: int, payload: bytes) -> None`
     /// invoked by this client's event pump whenever a streamed event arrives.
-    #[cfg(feature = "async")]
     fn register_event_callback(&self, callback: Py<PyAny>) -> PyResult<c_int> {
         let Ok(mut guard) = self.event_callback.lock() else {
             return Err(PyRuntimeError::new_err("event callback lock poisoned"));
@@ -4684,7 +4652,6 @@ impl AsyncClient {
     /// Poll the client event queue for the next available event.
     ///
     /// Returns `(event_type, payload)` or `None` on timeout.
-    #[cfg(feature = "async")]
     fn poll_event(&self, py: Python<'_>, timeout_ms: u32) -> PyResult<Option<Py<PyEvent>>> {
         match self.inner.poll_event(timeout_ms).map_err(to_py_err)? {
             Some((event_type, payload)) => Ok(Some(
@@ -4697,19 +4664,15 @@ impl AsyncClient {
     }
 
     /// Total events dropped by the bounded transport event queue due to overflow.
-    #[cfg(feature = "async")]
     fn events_dropped_total(&self) -> PyResult<u64> {
         Ok(self.inner.events_dropped_total())
     }
 
     /// Total orphaned events currently held by the client event queue.
-    #[cfg(feature = "async")]
     fn get_orphan_count(&self) -> PyResult<u64> {
         Ok(self.inner.get_orphan_count())
     }
 }
-
-#[cfg(feature = "async")]
 impl AsyncClient {
     fn connect_blocking(
         f: impl FnOnce() -> Result<Mt5Client, PyErr> + Send + 'static,
@@ -4778,8 +4741,6 @@ impl AsyncClient {
         run_on_runtime(&self.runtime, move || f().map_err(to_py_err)).await
     }
 }
-
-#[cfg(feature = "async")]
 async fn run_on_runtime<T: Send + 'static>(
     runtime: &Runtime,
     f: impl FnOnce() -> Result<T, PyErr> + Send + 'static,
@@ -4792,13 +4753,10 @@ async fn run_on_runtime<T: Send + 'static>(
 
 /// Async event stream returned by [`AsyncClient::events`]. Supports
 /// `async for event in client.events(): ...`.
-#[cfg(feature = "async")]
 #[pyclass]
 pub struct PyEventStream {
     rx: Arc<tokio::sync::Mutex<broadcast::Receiver<PyEvent>>>,
 }
-
-#[cfg(feature = "async")]
 #[pymethods]
 impl PyEventStream {
     fn __aiter__(slf: PyRef<'_, Self>) -> PyResult<PyRef<'_, Self>> {
@@ -5210,16 +5168,12 @@ impl PyTerminalHandle {
         )
     }
 }
-
-#[cfg(feature = "async")]
 #[pyclass(name = "AsyncTerminalHandle")]
 #[derive(Clone)]
 pub struct PyAsyncTerminalHandle {
     inner: TerminalHandle,
     async_client: AsyncClient,
 }
-
-#[cfg(feature = "async")]
 #[pymethods]
 impl PyAsyncTerminalHandle {
     #[getter]
@@ -5288,7 +5242,6 @@ impl PyAsyncTerminalHandle {
 #[derive(Clone)]
 pub struct PyMt5Manager {
     inner: Arc<Mt5Manager>,
-    #[cfg(feature = "async")]
     runtime: Arc<Runtime>,
 }
 
@@ -5325,13 +5278,11 @@ fn connect_manager_sync(manager: &Mt5Manager, config: TerminalConfig) -> PyResul
 impl PyMt5Manager {
     #[new]
     fn new() -> PyResult<Self> {
-        #[cfg(feature = "async")]
         let runtime = Arc::new(Runtime::new().map_err(|e| {
             PyRuntimeError::new_err(format!("failed to create Tokio runtime: {e}"))
         })?);
         Ok(Self {
             inner: Arc::new(Mt5Manager::new()),
-            #[cfg(feature = "async")]
             runtime,
         })
     }
@@ -5411,8 +5362,6 @@ impl PyMt5Manager {
         format!("Mt5Manager(terminals={})", self.inner.len())
     }
 }
-
-#[cfg(feature = "async")]
 #[pymethods]
 impl PyMt5Manager {
     #[pyo3(signature = (id, pipe_name="mt5bridge", secret=None, login=0, password="", server=""))]
@@ -5473,8 +5422,6 @@ impl PyMt5Manager {
         .await
     }
 }
-
-#[cfg(feature = "async")]
 impl PyMt5Manager {
     async fn connect_config_async_impl(
         &self,
@@ -5491,8 +5438,6 @@ impl PyMt5Manager {
         })
     }
 }
-
-#[cfg(feature = "async")]
 fn build_fake_config(
     balance: f64,
     equity: f64,
@@ -5513,8 +5458,6 @@ fn build_fake_config(
         ..Default::default()
     }
 }
-
-#[cfg(feature = "async")]
 #[pyfunction]
 #[pyo3(signature = (
     balance=10000.0,
@@ -5552,8 +5495,6 @@ fn connect_fake(
         inner: Arc::new(client),
     })
 }
-
-#[cfg(feature = "async")]
 #[pyfunction]
 #[pyo3(signature = (
     balance=10000.0,
@@ -5586,8 +5527,6 @@ fn connect_fake_async(
         mt5_bridge::testing::FakeEaServer::connect(cfg).map_err(to_py_err)
     })
 }
-
-#[cfg(feature = "async")]
 #[pyfunction]
 #[pyo3(signature = (
     *,
@@ -5674,9 +5613,7 @@ fn _mt5_bridge_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
     backend::register(m)?;
     #[cfg(feature = "wal")]
     wal::register(m)?;
-    #[cfg(feature = "async")]
     session_gateway::register(m)?;
-    #[cfg(feature = "async")]
     {
         let testing_mod = PyModule::new(m.py(), "testing")?;
         testing_mod.add_function(wrap_pyfunction!(connect_fake, &testing_mod)?)?;
@@ -5685,15 +5622,12 @@ fn _mt5_bridge_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
         m.add_submodule(&testing_mod)?;
     }
     m.add_class::<Client>()?;
-    #[cfg(feature = "async")]
     m.add_class::<AsyncClient>()?;
-    #[cfg(feature = "async")]
     m.add_class::<PyEventStream>()?;
     m.add_class::<PyMt5Manager>()?;
     m.add_class::<PyTerminalConfig>()?;
     m.add_class::<PyTerminalStatus>()?;
     m.add_class::<PyTerminalHandle>()?;
-    #[cfg(feature = "async")]
     m.add_class::<PyAsyncTerminalHandle>()?;
     m.add_class::<PyAccountInfo>()?;
     m.add_class::<PyTerminalInfo>()?;

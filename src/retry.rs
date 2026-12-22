@@ -5,11 +5,9 @@
 //! must never be retried blindly, because the order may already have reached
 //! the broker. See [`RetryPolicy::should_retry`] for the classification rules.
 
-#[cfg(feature = "async")]
 use crate::error::Result;
 use crate::error::{classify_retcode, Mt5Error, RetcodeClass};
 use std::time::Duration;
-#[cfg(feature = "async")]
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Policy governing how many times and with what backoff a fallible operation
@@ -82,7 +80,6 @@ impl RetryPolicy {
 
     /// Backoff delay for `retry_no` (1-indexed: 1 = first retry after the first
     /// failed attempt). Exponential backoff capped at `max`, plus jitter.
-    #[cfg(feature = "async")]
     fn backoff_delay(&self, retry_no: u32) -> Duration {
         let power = retry_no.saturating_sub(1);
         let mut delay = self.initial;
@@ -106,7 +103,6 @@ impl RetryPolicy {
     ///
     /// The first error that is not retryable (or once `max_attempts` is
     /// exhausted) is returned as-is. Returns the first successful result.
-    #[cfg(feature = "async")]
     pub async fn run<F, T, Fut>(&self, mut f: F) -> Result<T>
     where
         F: FnMut() -> Fut,
@@ -223,7 +219,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg(feature = "async")]
     fn backoff_grows_with_retry_number_and_is_capped() {
         let p = RetryPolicy {
             initial: Duration::from_millis(100),
@@ -242,7 +237,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg(feature = "async")]
     fn jitter_is_within_bounds() {
         let p = RetryPolicy {
             initial: Duration::from_secs(1),

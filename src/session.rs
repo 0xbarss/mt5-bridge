@@ -7,13 +7,11 @@
 //! - Automatic tracking and restoration of symbol tick, book, and trade event subscriptions upon reconnection.
 //! - Mandatory broker state reconciliation before unlocking order submissions.
 
-#[cfg(feature = "async")]
 use crate::error::{Mt5Error, Result};
 use crate::reconciliation::LifecycleState;
 use crate::types::Timeframe;
 use std::collections::HashSet;
 use std::time::Duration;
-#[cfg(feature = "async")]
 use tokio::sync::watch;
 use tracing::{debug, info, warn};
 
@@ -52,7 +50,6 @@ pub struct Mt5Session {
     subscribed_trades: bool,
     subscribed_books: HashSet<String>,
     subscribed_bars: HashSet<(String, Timeframe)>,
-    #[cfg(feature = "async")]
     state_tx: watch::Sender<LifecycleState>,
 }
 
@@ -60,7 +57,6 @@ impl Mt5Session {
     /// Create a new session initialized in the `Starting` state.
     pub fn new(config: SessionConfig) -> Self {
         let initial_backoff = config.initial_backoff;
-        #[cfg(feature = "async")]
         let (state_tx, _) = watch::channel(LifecycleState::Starting);
         Self {
             state: LifecycleState::Starting,
@@ -71,14 +67,12 @@ impl Mt5Session {
             subscribed_trades: false,
             subscribed_books: HashSet::new(),
             subscribed_bars: HashSet::new(),
-            #[cfg(feature = "async")]
             state_tx,
         }
     }
 
     #[inline]
     fn notify_state(&self, _new_state: LifecycleState) {
-        #[cfg(feature = "async")]
         let _ = self.state_tx.send_replace(_new_state);
     }
 
@@ -88,13 +82,11 @@ impl Mt5Session {
     }
 
     /// Subscribe to changes in the lifecycle state stream.
-    #[cfg(feature = "async")]
     pub fn state_stream(&self) -> watch::Receiver<LifecycleState> {
         self.state_tx.subscribe()
     }
 
     /// Wait until the session transitions to `LifecycleState::Ready`, timing out after `timeout`.
-    #[cfg(feature = "async")]
     pub async fn wait_ready(&self, timeout: Duration) -> Result<()> {
         tokio::time::timeout(timeout, async {
             let mut rx = self.state_tx.subscribe();

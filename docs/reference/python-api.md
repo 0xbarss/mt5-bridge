@@ -203,7 +203,7 @@ For full lifecycle streaming examples (`session_state_stream()`, `subscribe_disc
 | `client.calendar_events(from, to)` | `list[PyCalendarEvent]` | Economic calendar events |
 | `client.calendar_countries()` | `list[str]` | Calendar countries |
 
-### Subscriptions (async feature required)
+### Subscriptions
 
 | Method | Returns | Description |
 | :--- | :--- | :--- |
@@ -385,7 +385,7 @@ compat.shutdown()
 
 ---
 
-## Async AsyncClient (feature async)
+## AsyncClient
 
 `AsyncClient` wraps `Mt5Client` in an Arc with a Tokio runtime, running blocking calls on `spawn_blocking`. All market-data and trading methods are async.
 

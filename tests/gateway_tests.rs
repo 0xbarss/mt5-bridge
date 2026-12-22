@@ -9,8 +9,6 @@
 //! - TradeEvent bounded fan-out delivery and event_seq gap detection triggering reconciliation.
 //! - Conflated tick stream updates via watch channels.
 
-#![cfg(feature = "async")]
-
 use mt5_bridge::backend::TradingBackend;
 use mt5_bridge::constants::EA_DEFAULT_MAGIC;
 use mt5_bridge::gateway::*;

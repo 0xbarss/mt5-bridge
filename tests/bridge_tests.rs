@@ -1086,8 +1086,6 @@ fn test_order_manager_tracking_and_reconciliation() {
     assert_eq!(report.foreign_positions.len(), 1);
     assert_eq!(report.foreign_positions[0].ticket, 9999);
 }
-
-#[cfg(feature = "async")]
 #[test]
 fn test_stream_config_and_backpressure() {
     let cfg = StreamConfig::default();
@@ -1508,8 +1506,6 @@ fn test_order_manager_apply_trade_event() {
     assert_eq!(final_order.deal_tickets.len(), 2);
     assert!((final_order.average_price - 1.0860).abs() < 1e-6);
 }
-
-#[cfg(feature = "async")]
 #[tokio::test]
 async fn test_event_bus_tick_fanout_and_isolation() {
     let bus = EventBus::new(64);
@@ -1542,8 +1538,6 @@ async fn test_event_bus_tick_fanout_and_isolation() {
     // GBPUSD must not receive EURUSD tick
     assert!(gbpusd_sub.try_recv().is_err());
 }
-
-#[cfg(feature = "async")]
 #[tokio::test]
 async fn test_tick_subscription_latest_mode_auto_drop_lag() {
     let bus = EventBus::new(16);
@@ -1573,8 +1567,6 @@ async fn test_tick_subscription_latest_mode_auto_drop_lag() {
     assert_eq!(sub.dropped_ticks(), 99);
     assert!(next_tick.bid > 1.08100);
 }
-
-#[cfg(feature = "async")]
 #[tokio::test]
 async fn test_tick_subscription_lossless_mode_checked_lag() {
     let bus = EventBus::new(16);
@@ -1607,8 +1599,6 @@ async fn test_tick_subscription_lossless_mode_checked_lag() {
         tokio::sync::broadcast::error::RecvError::Closed => panic!("Unexpected closed"),
     }
 }
-
-#[cfg(feature = "async")]
 #[tokio::test]
 async fn test_event_bus_trade_and_book_dispatch() {
     let bus = EventBus::new(64);
@@ -1655,8 +1645,6 @@ async fn test_event_bus_trade_and_book_dispatch() {
     assert_eq!(rec_book.symbol, "USDJPY");
     assert_eq!(rec_book.price, 155.250);
 }
-
-#[cfg(feature = "async")]
 #[tokio::test]
 async fn test_event_bus_bar_dispatch() {
     let bus = EventBus::new(64);
@@ -1748,8 +1736,6 @@ fn test_raw_event_wire_conversions() {
     assert_eq!(book.volume, 100.0);
     assert_eq!(book.event_seq, 1);
 }
-
-#[cfg(feature = "async")]
 #[tokio::test]
 async fn test_book_subscription_recv_checked_gap_detection() {
     use mt5_bridge::stream::BookSubscription;
@@ -1795,8 +1781,6 @@ async fn test_book_subscription_recv_checked_gap_detection() {
     assert_eq!(ev5.event_seq, 5);
     assert_eq!(sub.last_seq(), Some(5));
 }
-
-#[cfg(feature = "async")]
 #[tokio::test]
 async fn test_book_subscription_prunes_on_drop() {
     use mt5_bridge::stream::BookSubscription;
@@ -1810,8 +1794,6 @@ async fn test_book_subscription_prunes_on_drop() {
     drop(sub);
     assert!(!bus.active_book_symbols().contains(&"EURUSD".to_string()));
 }
-
-#[cfg(feature = "async")]
 #[test]
 fn test_sequence_tracker_gap_and_reorder() {
     use mt5_bridge::SequenceTracker;
@@ -1836,8 +1818,6 @@ fn test_sequence_tracker_gap_and_reorder() {
     assert_eq!(tracker.gaps(), 1, "reorder does not add a gap");
     assert_eq!(tracker.last_seq(), Some(5));
 }
-
-#[cfg(feature = "async")]
 #[tokio::test]
 async fn test_book_subscription_dropped_events_tracking() {
     use mt5_bridge::stream::BookSubscription;
@@ -1868,8 +1848,6 @@ async fn test_book_subscription_dropped_events_tracking() {
     );
     assert!(sub.dropped() > 0);
 }
-
-#[cfg(feature = "async")]
 #[tokio::test]
 async fn test_trade_subscription_dropped_events_tracking() {
     use mt5_bridge::stream::TradeSubscription;

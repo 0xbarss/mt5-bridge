@@ -128,19 +128,10 @@ fn run_stats(_args: StatsArgs) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn run_tail(args: TailArgs) -> Result<(), Box<dyn std::error::Error>> {
-    #[cfg(all(feature = "async", feature = "serde_json"))]
-    {
-        let rt = tokio::runtime::Runtime::new()?;
-        rt.block_on(run_tail_async(args))
-    }
-    #[cfg(not(all(feature = "async", feature = "serde_json")))]
-    {
-        let _ = args;
-        Err("tail requires the async and serde_json features".into())
-    }
+    let rt = tokio::runtime::Runtime::new()?;
+    rt.block_on(run_tail_async(args))
 }
 
-#[cfg(all(feature = "async", feature = "serde_json"))]
 async fn run_tail_async(args: TailArgs) -> Result<(), Box<dyn std::error::Error>> {
     let client = Mt5Client::connect(0, "", "")?;
     let max = args.count;

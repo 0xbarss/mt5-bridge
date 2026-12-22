@@ -35,8 +35,7 @@ schemars = { version = "1.2", optional = true }
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Pipes", "Win32_System_Threading"] }
 
 [features]
-default = ["async", "serde_json", "wal"]
-async = []
+default = ["serde_json", "wal"]
 wal = []
 json-journal = ["dep:serde_json"]
 serde_json = ["json-journal", "dep:sha2", "dep:hex"]
@@ -53,7 +52,6 @@ predicates = "3.0"
 
 [[bench]]
 name = "benchmarks"
-required-features = ["async"]
 harness = false
 
 [[bench]]
@@ -68,29 +66,57 @@ harness = false
 
 [[bench]]
 name = "push_probe"
-required-features = ["async"]
 harness = false
 
 [[bench]]
 name = "pipe_benchmark"
-required-features = ["async"]
 harness = false
 
 [[example]]
 name = "04_stream_ticks"
-required-features = ["async"]
 
 [[example]]
 name = "07_stream_bars"
-required-features = ["async"]
 
 [[example]]
 name = "09_stream_bars_push"
-required-features = ["async"]
 
 [[example]]
 name = "10_wal_order_store"
 required-features = ["wal"]
+
+[[example]]
+name = "01_account_info"
+
+[[example]]
+name = "02_symbol_info"
+
+[[example]]
+name = "03_fetch_rates"
+
+[[example]]
+name = "05_order_send"
+
+[[example]]
+name = "06_pending_order"
+
+[[example]]
+name = "08_chunked_history"
+
+[[example]]
+name = "11_ping_stats"
+
+[[example]]
+name = "12_symbols"
+
+[[example]]
+name = "13_calendar"
+
+[[example]]
+name = "14_subscriptions"
+
+[[example]]
+name = "15_filtered_queries"
 
 [[bin]]
 name = "mt5-bridge"

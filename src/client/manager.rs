@@ -226,7 +226,7 @@ impl Mt5Manager {
     }
 
     /// Connect to a Windows Named Pipe terminal without blocking an async executor thread.
-    #[cfg(all(windows, feature = "async"))]
+    #[cfg(windows)]
     pub async fn connect_async(&self, config: TerminalConfig) -> Result<TerminalHandle> {
         let manager = self.clone();
         tokio::task::spawn_blocking(move || manager.connect(config))
@@ -331,7 +331,6 @@ impl Mt5Manager {
     }
 
     /// Disconnect a terminal without blocking an async executor thread.
-    #[cfg(feature = "async")]
     pub async fn disconnect_async(&self, id: &str) -> Result<bool> {
         let manager = self.clone();
         let id = id.to_string();
@@ -362,7 +361,6 @@ impl Mt5Manager {
     }
 
     /// Disconnect all terminals without blocking an async executor thread.
-    #[cfg(feature = "async")]
     pub async fn disconnect_all_async(&self) -> Result<usize> {
         let manager = self.clone();
         tokio::task::spawn_blocking(move || manager.disconnect_all())

@@ -5,7 +5,7 @@
 1. **Push Streaming** — event-driven, fed directly from MT5's `OnTick()`, `OnBookEvent()`, `OnTradeTransaction()`, and bar closing events:
 2. **Polling Streams** — background tasks that poll `symbol_tick()` / `copy_bars()` at a configurable interval, with deduplication and backpressure.
 
-Both are built on Tokio async broadcast & mpsc channels (enabled via the default `async` feature).
+Both are built on Tokio async broadcast & mpsc channels (always enabled).
 
 ### Push vs Polling Streams
 

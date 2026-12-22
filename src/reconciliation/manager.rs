@@ -972,7 +972,6 @@ impl OrderManager {
     /// Note that each [`reconcile`](Self::reconcile) pass performs synchronous queries against
     /// the provided [`TradingBackend`]; if backend operations block, each pass can be dispatched
     /// via `tokio::task::spawn_blocking`.
-    #[cfg(feature = "async")]
     pub async fn reconcile_until_settled_async<B: TradingBackend + ?Sized>(
         &mut self,
         client: &B,

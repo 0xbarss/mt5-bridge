@@ -525,8 +525,6 @@ fn test_live_market_order_lifecycle() {
     assert!(close_res.is_success());
     guard.ticket = 0;
 }
-
-#[cfg(feature = "async")]
 #[test]
 fn test_live_events_dropped_total() {
     let (client, _guard) = require_client_or_skip!("test_live_events_dropped_total");
@@ -906,8 +904,6 @@ fn test_live_order_manager_reconciliation_with_deals() {
         "Fresh manager should have 0 unresolved orders"
     );
 }
-
-#[cfg(feature = "async")]
 #[tokio::test]
 #[allow(clippy::await_holding_lock)]
 async fn test_live_push_tick_stream_lossless() {
@@ -943,8 +939,6 @@ async fn test_live_push_tick_stream_lossless() {
 
     let _ = client.unsubscribe_ticks("BTCUSD");
 }
-
-#[cfg(feature = "async")]
 #[tokio::test]
 #[allow(clippy::await_holding_lock)]
 async fn test_live_push_tick_stream_latest() {
@@ -1095,8 +1089,6 @@ fn test_live_order_modify_pending_sl_tp() {
     assert!(cancel_res.is_success());
     guard.ticket = 0;
 }
-
-#[cfg(feature = "async")]
 #[tokio::test]
 #[allow(clippy::await_holding_lock)]
 async fn test_live_subscribe_trade() {
@@ -1119,8 +1111,6 @@ async fn test_live_subscribe_trade() {
 
     let _ = client.unsubscribe_trade();
 }
-
-#[cfg(feature = "async")]
 #[tokio::test]
 #[allow(clippy::await_holding_lock)]
 async fn test_live_subscribe_book() {
@@ -1142,8 +1132,6 @@ async fn test_live_subscribe_book() {
 
     let _ = client.unsubscribe_book("BTCUSD");
 }
-
-#[cfg(feature = "async")]
 #[tokio::test]
 #[allow(clippy::await_holding_lock)]
 async fn test_live_subscribe_bars() {

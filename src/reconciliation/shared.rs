@@ -196,7 +196,6 @@ impl SharedOrderManager {
     /// Note that each reconciliation pass acquires and releases the internal lock, allowing other
     /// tasks to submit or query orders between intervals. The underlying [`TradingBackend`] calls
     /// within [`reconcile`](Self::reconcile) remain synchronous.
-    #[cfg(feature = "async")]
     pub async fn reconcile_until_settled_async<B: TradingBackend + ?Sized>(
         &self,
         client: &B,

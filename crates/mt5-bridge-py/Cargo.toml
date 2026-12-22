@@ -17,6 +17,6 @@ tokio = { version = "1.0", optional = true }
 
 [features]
 default = []
-async = ["mt5-bridge/async", "pyo3/experimental-async", "dep:tokio"]
+async = ["pyo3/experimental-async", "dep:tokio"]
 wal = ["mt5-bridge/wal"]
 json-journal = ["mt5-bridge/json-journal"]

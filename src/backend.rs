@@ -363,7 +363,6 @@ pub trait TradingBackend {
     }
 
     /// Subscribe to connection disconnect notifications if supported by backend.
-    #[cfg(feature = "async")]
     fn subscribe_disconnect(&self) -> Option<tokio::sync::broadcast::Receiver<()>> {
         None
     }
@@ -601,53 +600,21 @@ impl TradingBackend for Mt5Client {
     }
 
     fn subscribe_ticks(&self, symbol: &str) -> Result<()> {
-        #[cfg(feature = "async")]
-        {
-            Mt5Client::subscribe_ticks(self, symbol).map(|_| ())
-        }
-        #[cfg(not(feature = "async"))]
-        {
-            let _ = symbol;
-            Ok(())
-        }
+        Mt5Client::subscribe_ticks(self, symbol).map(|_| ())
     }
 
     fn subscribe_trade(&self) -> Result<()> {
-        #[cfg(feature = "async")]
-        {
-            Mt5Client::subscribe_trade(self).map(|_| ())
-        }
-        #[cfg(not(feature = "async"))]
-        {
-            Ok(())
-        }
+        Mt5Client::subscribe_trade(self).map(|_| ())
     }
 
     fn subscribe_book(&self, symbol: &str) -> Result<()> {
-        #[cfg(feature = "async")]
-        {
-            Mt5Client::subscribe_book(self, symbol).map(|_| ())
-        }
-        #[cfg(not(feature = "async"))]
-        {
-            let _ = symbol;
-            Ok(())
-        }
+        Mt5Client::subscribe_book(self, symbol).map(|_| ())
     }
 
     fn subscribe_bars(&self, symbol: &str, timeframe: Timeframe) -> Result<()> {
-        #[cfg(feature = "async")]
-        {
-            Mt5Client::subscribe_bars(self, symbol, timeframe).map(|_| ())
-        }
-        #[cfg(not(feature = "async"))]
-        {
-            let _ = (symbol, timeframe);
-            Ok(())
-        }
+        Mt5Client::subscribe_bars(self, symbol, timeframe).map(|_| ())
     }
 
-    #[cfg(feature = "async")]
     fn subscribe_disconnect(&self) -> Option<tokio::sync::broadcast::Receiver<()>> {
         Some(self.subscribe_disconnect())
     }
@@ -862,7 +829,6 @@ impl<T: TradingBackend + ?Sized> TradingBackend for Arc<T> {
     fn subscribe_bars(&self, symbol: &str, timeframe: Timeframe) -> Result<()> {
         (**self).subscribe_bars(symbol, timeframe)
     }
-    #[cfg(feature = "async")]
     fn subscribe_disconnect(&self) -> Option<tokio::sync::broadcast::Receiver<()>> {
         (**self).subscribe_disconnect()
     }
@@ -1075,7 +1041,6 @@ impl<T: TradingBackend + ?Sized> TradingBackend for &T {
     fn subscribe_bars(&self, symbol: &str, timeframe: Timeframe) -> Result<()> {
         (**self).subscribe_bars(symbol, timeframe)
     }
-    #[cfg(feature = "async")]
     fn subscribe_disconnect(&self) -> Option<tokio::sync::broadcast::Receiver<()>> {
         (**self).subscribe_disconnect()
     }

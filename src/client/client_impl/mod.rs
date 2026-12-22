@@ -5,7 +5,6 @@ pub mod direct;
 pub mod lifecycle;
 pub mod market;
 pub mod queries;
-#[cfg(feature = "async")]
 pub mod streaming;
 pub mod trading;
 

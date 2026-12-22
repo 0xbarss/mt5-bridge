@@ -101,7 +101,7 @@ For step-by-step installation and connection, see:
 
 ## Streaming APIs
 
-Real-time streaming built on Tokio async broadcast & mpsc channels (enabled via default `async` feature).
+Real-time streaming built on Tokio async broadcast & mpsc channels (always enabled).
 
 ### Real-Time Push Streaming
 

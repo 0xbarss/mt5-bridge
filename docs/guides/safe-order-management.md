@@ -185,7 +185,6 @@ The snapshot is slightly behind a mutation that is still in flight; use `try_get
 
 ```rust,no_run
 use mt5_bridge::{Mt5Client, OrderManager};
-#[cfg(feature = "async")]
 async fn example(client: &Mt5Client, mut manager: OrderManager) -> Result<(), Box<dyn std::error::Error>> {
     let mut trade_sub = client.subscribe_trade()?;
     tokio::spawn(async move {

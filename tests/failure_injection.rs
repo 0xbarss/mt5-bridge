@@ -1260,8 +1260,6 @@ fn reconcile_until_settled_waits_for_delayed_visibility_and_reports_timeouts() {
     assert!(!r2.is_settled());
     assert_eq!(mgr2.lifecycle(), LifecycleState::Degraded);
 }
-
-#[cfg(feature = "async")]
 #[tokio::test]
 async fn reconcile_until_settled_async_with_paused_time_settles_without_blocking() {
     use std::time::Duration;
@@ -1309,8 +1307,6 @@ async fn reconcile_until_settled_async_with_paused_time_settles_without_blocking
     assert_eq!(mgr2.lifecycle(), LifecycleState::Degraded);
     assert!(wall_start2.elapsed() < Duration::from_millis(200));
 }
-
-#[cfg(feature = "async")]
 #[tokio::test]
 async fn shared_order_manager_reconcile_until_settled_async_with_paused_time() {
     use std::time::Duration;

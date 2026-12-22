@@ -74,8 +74,9 @@ pub mod schema;
 pub mod session;
 pub mod sync;
 pub mod trade;
-pub mod transport;
 pub mod types;
+
+pub mod transport;
 
 #[cfg(feature = "serde_json")]
 pub mod audit;
@@ -86,11 +87,8 @@ pub mod wal;
 #[cfg(feature = "metrics")]
 pub mod telemetry;
 
-#[cfg(feature = "async")]
 pub mod gateway;
-#[cfg(feature = "async")]
 pub mod stream;
-#[cfg(feature = "async")]
 pub mod testing;
 
 #[cfg(feature = "serde_json")]
@@ -98,7 +96,6 @@ pub use audit::{AuditEvent, AuditLog, VerifyError};
 pub use backend::{
     DryRunBackend, DryRunConfig, FillModel, ReplayBackend, ReplayInput, ReplayOrder, TradingBackend,
 };
-#[cfg(feature = "async")]
 pub use client::AsyncMt5Client;
 pub use client::{
     Mt5Client, Mt5Manager, TerminalConfig, TerminalHandle, TerminalId, TerminalStatus,
@@ -106,7 +103,6 @@ pub use client::{
 pub use constants::*;
 pub use error::{classify_retcode, mt5_retcode_description, Mt5Error, Result, RetcodeClass};
 pub use ffi::PROTOCOL_VERSION;
-#[cfg(feature = "async")]
 pub use gateway::{
     BlockingExecutor, Connector, FixedConnector, GatewayConfig, Mt5Gateway, Mt5GatewayHandle,
     P1Command, P2Command, P3Command,
@@ -151,7 +147,6 @@ pub use wal::{migrate_json_to_wal, wal_to_json};
 #[cfg(feature = "wal")]
 pub use wal::{WalConfig, WalOrderStore};
 
-#[cfg(feature = "async")]
 pub use stream::{
     bar_end_time, stream_bars, stream_ticks, stream_ticks_with_config, BackpressurePolicy,
     BookSubscription, EventBus, SequenceTracker, StreamConfig, StreamError, TickSubscription,

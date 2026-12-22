@@ -3,23 +3,19 @@ use crate::ffi::*;
 use crate::market::calendar::parse_calendar_events;
 use crate::protocol::{PayloadReader, PayloadWriter};
 use crate::transport::{ConnectionConfig, PipeConnection, RequestOutcome, TransportRuntime};
-#[cfg(feature = "async")]
 use crate::transport::{
     TransportEvent, DEFAULT_EVENT_QUEUE_CAPACITY, DEFAULT_PRIORITY_EVENT_QUEUE_CAPACITY,
 };
 use crate::types::*;
 use crate::CalendarEvent;
 use std::mem::size_of;
-#[cfg(feature = "async")]
 use std::os::raw::c_int;
 use std::ptr::read_unaligned;
-#[cfg(feature = "async")]
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncRead, AsyncWrite};
-#[cfg(feature = "async")]
 use tokio::sync::{broadcast, mpsc, watch};
 use tracing::debug;
 
@@ -39,13 +35,9 @@ pub(crate) struct DirectClient {
     runtime: TransportRuntime,
     conn: Arc<PipeConnection>,
     capabilities: AtomicU32,
-    #[cfg(feature = "async")]
     event_callback: Arc<Mutex<Option<Mt5EventCallback>>>,
-    #[cfg(feature = "async")]
     raw_event_rx: Arc<tokio::sync::Mutex<mpsc::Receiver<TransportEvent>>>,
-    #[cfg(feature = "async")]
     raw_priority_rx: Arc<tokio::sync::Mutex<mpsc::Receiver<TransportEvent>>>,
-    #[cfg(feature = "async")]
     raw_drops: Arc<AtomicU64>,
 }
 
@@ -68,29 +60,19 @@ impl DirectClient {
         config: ConnectionConfig,
         auth: DirectAuth<'_>,
         _session: Arc<Mutex<crate::session::Mt5Session>>,
-        #[cfg(feature = "async")] event_bus: Arc<crate::stream::EventBus>,
-        #[cfg(feature = "async")] disconnect_tx: broadcast::Sender<()>,
+        event_bus: Arc<crate::stream::EventBus>,
+        disconnect_tx: broadcast::Sender<()>,
     ) -> Result<Self> {
         let runtime = TransportRuntime::new()?;
-        #[cfg(feature = "async")]
         let (event_tx, event_rx) = mpsc::channel(DEFAULT_EVENT_QUEUE_CAPACITY);
-        #[cfg(feature = "async")]
         let (priority_tx, priority_rx) = mpsc::channel(DEFAULT_PRIORITY_EVENT_QUEUE_CAPACITY);
-        #[cfg(not(feature = "async"))]
-        let event_tx = None;
-        #[cfg(not(feature = "async"))]
-        let priority_tx = None;
-        #[cfg(feature = "async")]
         let event_tx = Some(event_tx);
-        #[cfg(feature = "async")]
         let priority_tx = Some(priority_tx);
 
         let conn = runtime.block_on(async move {
             PipeConnection::connect_with_priority(config, event_tx, priority_tx).await
         })??;
         let conn = Arc::new(conn);
-
-        #[cfg(feature = "async")]
         let (event_callback, raw_event_rx, raw_priority_rx, raw_drops) = {
             let event_callback = Arc::new(Mutex::new(None));
             let (raw_event_tx, raw_event_rx) = mpsc::channel(DEFAULT_EVENT_QUEUE_CAPACITY);
@@ -122,13 +104,9 @@ impl DirectClient {
             runtime,
             conn,
             capabilities: AtomicU32::new(0),
-            #[cfg(feature = "async")]
             event_callback,
-            #[cfg(feature = "async")]
             raw_event_rx,
-            #[cfg(feature = "async")]
             raw_priority_rx,
-            #[cfg(feature = "async")]
             raw_drops,
         };
         client.handshake(auth)?;
@@ -140,32 +118,22 @@ impl DirectClient {
         config: ConnectionConfig,
         auth: Option<DirectAuth<'_>>,
         _session: Arc<Mutex<crate::session::Mt5Session>>,
-        #[cfg(feature = "async")] event_bus: Arc<crate::stream::EventBus>,
-        #[cfg(feature = "async")] disconnect_tx: broadcast::Sender<()>,
+        event_bus: Arc<crate::stream::EventBus>,
+        disconnect_tx: broadcast::Sender<()>,
     ) -> Result<Self>
     where
         S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
     {
         let runtime = TransportRuntime::new()?;
-        #[cfg(feature = "async")]
         let (event_tx, event_rx) = mpsc::channel(DEFAULT_EVENT_QUEUE_CAPACITY);
-        #[cfg(feature = "async")]
         let (priority_tx, priority_rx) = mpsc::channel(DEFAULT_PRIORITY_EVENT_QUEUE_CAPACITY);
-        #[cfg(not(feature = "async"))]
-        let event_tx = None;
-        #[cfg(not(feature = "async"))]
-        let priority_tx = None;
-        #[cfg(feature = "async")]
         let event_tx = Some(event_tx);
-        #[cfg(feature = "async")]
         let priority_tx = Some(priority_tx);
 
         let conn = runtime.block_on(async move {
             PipeConnection::from_stream_with_priority(stream, config, event_tx, priority_tx)
         })?;
         let conn = Arc::new(conn);
-
-        #[cfg(feature = "async")]
         let (event_callback, raw_event_rx, raw_priority_rx, raw_drops) = {
             let event_callback = Arc::new(Mutex::new(None));
             let (raw_event_tx, raw_event_rx) = mpsc::channel(DEFAULT_EVENT_QUEUE_CAPACITY);
@@ -197,13 +165,9 @@ impl DirectClient {
             runtime,
             conn,
             capabilities: AtomicU32::new(0),
-            #[cfg(feature = "async")]
             event_callback,
-            #[cfg(feature = "async")]
             raw_event_rx,
-            #[cfg(feature = "async")]
             raw_priority_rx,
-            #[cfg(feature = "async")]
             raw_drops,
         };
         if let Some(auth) = auth {
@@ -211,8 +175,6 @@ impl DirectClient {
         }
         Ok(client)
     }
-
-    #[cfg(feature = "async")]
     #[allow(clippy::too_many_arguments)]
     fn spawn_event_pump(
         runtime: &TransportRuntime,
@@ -274,8 +236,6 @@ impl DirectClient {
             }
         });
     }
-
-    #[cfg(feature = "async")]
     async fn wait_closed(rx: &mut watch::Receiver<bool>) {
         if *rx.borrow() {
             return;
@@ -286,8 +246,6 @@ impl DirectClient {
             }
         }
     }
-
-    #[cfg(feature = "async")]
     fn dispatch_event(event_bus: &crate::stream::EventBus, ev: &TransportEvent) {
         match ev.event_type {
             1 if ev.payload.len() >= size_of::<Mt5TickEvent>() => {
@@ -1600,8 +1558,6 @@ impl DirectClient {
             BridgeStats::from_raw(raw)
         }
     }
-
-    #[cfg(feature = "async")]
     pub(crate) fn control_symbol_cmd(
         &self,
         cmd: ProtocolCmd,
@@ -1624,8 +1580,6 @@ impl DirectClient {
             ))),
         }
     }
-
-    #[cfg(feature = "async")]
     pub(crate) fn control_empty_cmd(&self, cmd: ProtocolCmd, label: &str) -> Result<()> {
         match self.request(cmd, Vec::new(), CONTROL_TIMEOUT) {
             RequestOutcome::Responded { status: 1, .. } => Ok(()),
@@ -1635,8 +1589,6 @@ impl DirectClient {
             _ => Err(Mt5Error::Other(format!("{label} failed (status=0)"))),
         }
     }
-
-    #[cfg(feature = "async")]
     pub(crate) fn register_event_callback(&self, cb: Mt5EventCallback) -> Result<c_int> {
         let mut guard = self
             .event_callback
@@ -1645,8 +1597,6 @@ impl DirectClient {
         *guard = Some(cb);
         Ok(1)
     }
-
-    #[cfg(feature = "async")]
     pub(crate) fn poll_event(&self, timeout_ms: u32) -> Result<Option<(u16, Vec<u8>)>> {
         let rx = Arc::clone(&self.raw_event_rx);
         let priority_rx = Arc::clone(&self.raw_priority_rx);
@@ -1668,8 +1618,6 @@ impl DirectClient {
             }
         })
     }
-
-    #[cfg(feature = "async")]
     pub(crate) fn events_dropped_total(&self) -> u64 {
         let s = self.conn.stats();
         s.tick_drops
@@ -1678,8 +1626,6 @@ impl DirectClient {
             + s.bar_drops
             + self.raw_drops.load(Ordering::Relaxed)
     }
-
-    #[cfg(feature = "async")]
     pub(crate) fn orphan_count(&self) -> u64 {
         self.conn.orphan_count()
     }
@@ -2589,8 +2535,6 @@ mod tests {
         client.shutdown().unwrap();
         server_thread.join().unwrap();
     }
-
-    #[cfg(feature = "async")]
     #[test]
     fn time_semantics_ping_returns_raw_server_time() {
         // M51 "Different by design": ping returns raw broker server time
@@ -2667,8 +2611,6 @@ mod tests {
         let client =
             Mt5Client::from_stream(client_stream, ConnectionConfig::default(), 0, "", "", false)
                 .unwrap();
-
-        #[cfg(feature = "async")]
         {
             let mut sub = client.subscribe_ticks("EURUSD").unwrap();
             let tick = tokio::time::timeout(Duration::from_secs(2), sub.recv())

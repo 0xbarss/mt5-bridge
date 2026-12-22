@@ -34,13 +34,13 @@ cd crates/mt5-bridge-py
 
 PYO3_CROSS_PYTHON_VERSION=3.14 \
 PYO3_CROSS_PYTHON_IMPLEMENTATION=CPython \
-cargo build --release --target x86_64-pc-windows-gnu --features async
+cargo build --release --target x86_64-pc-windows-gnu
 
 cp target/x86_64-pc-windows-gnu/release/mt5_bridge_py.dll \
    ~/.wine/drive_c/Python314/mt5_bridge_py.pyd
 ```
 
-The extension enables the `async`, `serde_json`, `wal`, and `metrics` features.
+The extension enables the `json-audit`, `wal`, and `metrics` features.
 
 ## 4. Run tests under Wine
 

@@ -91,6 +91,7 @@ In MT5 → **Tools → Options**:
 ## 5. Related Documents
 
 - [Getting Started](../getting-started/install-ea.md) — EA installation, Wine setup
+- [Secret Lifecycle and Pipe ACL](../concepts/secret-lifecycle.md) — secret generation, storage, rotation, revocation, logging safety, pipe ACL (SDDL)
 - [Python crate README](../../crates/mt5-bridge-py/README.md) — Python build and install
 - [API Reference](rust-api.md) — `Mt5Client` method signatures
 - [Multi-Instance](../guides/multi-terminal.md) — multiple terminals/accounts

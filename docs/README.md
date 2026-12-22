@@ -48,6 +48,7 @@ Entry point to all `mt5-bridge` documentation. Choose the path that matches what
 | Goal | Page |
 | :--- | :--- |
 | IPC architecture, security, state machine | [Architecture](concepts/architecture.md) |
+| Pipe secret lifecycle, rotation, ACL | [Secret Lifecycle and Pipe ACL](concepts/secret-lifecycle.md) |
 | Binary wire protocol, command table, struct layouts | [Protocol Specification](reference/protocol.md) |
 | Protocol version evolution and migration | [Protocol & API Migration Guide](migration/upgrading.md) |
 | Performance benchmarks and latency | [Benchmarks](benchmarks.md) |

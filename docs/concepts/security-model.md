@@ -40,5 +40,6 @@
 ## Related Documents
 
 - [Authentication](authentication.md) — pipe secret vs broker password, login/server cross-check
+- [Secret Lifecycle and Pipe ACL](secret-lifecycle.md) — secret generation, storage, rotation, revocation, logging safety, pipe ACL (SDDL)
 - [Architecture](architecture.md) — IPC architecture, event processing model, queue overflow
 - [Protocol Specification](../reference/protocol.md) — wire protocol, command table, struct layouts

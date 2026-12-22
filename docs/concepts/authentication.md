@@ -61,5 +61,6 @@ client = mb.Client.connect_with_pipe("mt5bridge_account1", secret="secret1")
 ## Related Documents
 
 - [Security Model](security-model.md) — full threat model and security layers
+- [Secret Lifecycle and Pipe ACL](secret-lifecycle.md) — secret generation, storage, rotation, revocation, logging safety, pipe ACL (SDDL)
 - [Architecture](architecture.md) — IPC architecture overview
 - [Configuration Reference](../reference/configuration.md) — EA inputs and env vars

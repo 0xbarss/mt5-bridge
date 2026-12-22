@@ -74,6 +74,12 @@ let mut manager = OrderManager::with_store(998877, Box::new(store))?;
 manager.set_policy(SafetyPolicy::default());
 ```
 
+### WAL compaction and crash recovery
+
+`WalOrderStore` appends length-prefixed frames with per-frame CRC32 checksums and sequence numbers. Compaction writes a new snapshot to a temporary file, fsyncs it, renames it into place, and only then truncates the WAL.
+
+Snapshots record the highest WAL sequence they include along with persisted orders, position states, lifecycle operations, and trade-management rules. On recovery, WAL frames at or below the snapshot sequence are skipped, so a crash between snapshot rename and WAL truncation cannot resurrect stale records or replay state twice. A crash before the snapshot rename leaves the previous snapshot and full WAL intact; leftover temporary snapshot files are ignored and overwritten by the next compaction. If the process stops after WAL truncation, recovery starts from the committed snapshot and resumes WAL sequence numbering from its watermark.
+
 ---
 
 ## Idempotency Retention Guarantees
@@ -87,7 +93,7 @@ Idempotency keys (`client_order_id`) are retained for a bounded window so that m
 
 Retention is enforced automatically at the start of every [`submit_order`](OrderManager::submit_order) call via [`enforce_retention`](OrderManager::enforce_retention), and can also be invoked explicitly. Callers that need stronger guarantees (indefinite idempotency memory) should set `idempotency_retention_seconds` to a very large value or call `enforce_retention` less frequently, accepting unbounded growth of the tracked-order map.
 
-> **Recovery when history is incomplete:** If the durable store is missing or unreadable at startup, [`with_store_magic`](OrderManager::with_store_magic) fails rather than starting empty — this prevents forgetting in-flight orders. If the store exists but some records are corrupt, the JSON store falls back to its `.bak` copy; the WAL store uses CRC-validated frames with snapshot replacement. Lifecycle operations journaled before a crash are reconciled against restored order state via [`recover_operations`](OrderManager::recover_operations): an operation whose target order has reached `intended_after_state` is marked `Succeeded`; one still unresolved is marked `Unknown` and left to full reconciliation.
+> **Recovery when history is incomplete:** If the durable store is missing or unreadable at startup, [`with_store_magic`](OrderManager::with_store_magic) fails rather than starting empty — this prevents forgetting in-flight orders. If the store exists but some records are corrupt, the JSON store falls back to its `.bak` copy; the WAL store uses CRC-validated frames with atomic snapshot replacement and sequence-aware replay. Lifecycle operations journaled before a crash are reconciled against restored order state via [`recover_operations`](OrderManager::recover_operations): an operation whose target order has reached `intended_after_state` is marked `Succeeded`; one still unresolved is marked `Unknown` and left to full reconciliation.
 
 ---
 

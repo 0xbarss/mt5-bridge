@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **WAL compaction crash-injection tests:** Process-level tests terminate a subprocess at each compaction boundary (before snapshot write, after temporary snapshot sync, after snapshot rename, before WAL truncation, and after truncation) for automatic compaction, pruning, and full snapshot saves, then verify recovery preserves orders, position states, operations, and trade rules without loss or duplication.
 - **Pre-trade margin calculation (`order_calc_margin`):** New `CMD_ORDER_CALC_MARGIN` (37) command wrapping MT5 `OrderCalcMargin`, with EA handler `HandleOrderCalcMargin`, Rust `Mt5Client::order_calc_margin`/`AsyncMt5Client::order_calc_margin`, and Python `Client.order_calc_margin`/`AsyncClient.order_calc_margin`. Accepts market action ("buy"/"sell") and rejects non-market order types. Wire request `[u8 side][str symbol][f64 volume][f64 price]`; success response `[f64 margin]` with status `1`. Adds `TradeSide` (`Buy=0`, `Sell=1`) and `Mt5Error::OrderCalcMarginFailed`.
 - **Pre-trade check (`order_check`):** New `CMD_ORDER_CHECK` (36) command wrapping MT5 `OrderCheck`, with EA handler `HandleOrderCheck`, Rust `Mt5Client::order_check`/`AsyncMt5Client::order_check`, and Python `Client.order_check`/`AsyncClient.order_check`. Accepts market action ("buy"/"sell") and rejects non-market order types. Wire request `[u8 side][str symbol][f64 volume][f64 price]`; success response is an 84-byte `Mt5OrderCheckResult` with status `1`. Adds `OrderCheckResult` and `Mt5Error::OrderCheckFailed`.
 - **Full `order_send` request fields:** `OrderRequest` and `CMD_ORDER_SEND` now carry optional `stop_limit` (stop-limit trigger price), `type_time` (`GTC`, `DAY`, `SPECIFIED`, `SPECIFIED_DAY`), `position`, and `position_by` fields alongside `type_filling`. The wire payload appends `[u8 type_filling][f64 stop_limit][u8 type_time][u64 position][u64 position_by]` after `magic`; older clients may omit any trailing suffix and absent fields keep their defaults. The EA forwards all fields to `MqlTradeRequest`, validates filling/time wire codes, snaps and aligns `stop_limit` to the symbol tick grid, and `OrderRequest::validate_with_symbol` checks `stop_limit` tick alignment. Python `Client.order_send`, `AsyncClient.order_send`, `OrderManager.submit_order`/`retry_order`, `ReconnectingClient.submit_order`, `DryRunBackend.order_send`, and `ReplayBackend.order_send` accept `stop_limit`, `type_time`, `position`, and `position_by`; Python adds `OrderTypeTime` plus `ORDER_TIME_GTC/DAY/SPECIFIED/SPECIFIED_DAY` constants. No protocol version bump (`PROTOCOL_VERSION = 9`).
@@ -26,6 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 ### Fixed
+
+- **WAL snapshot crash consistency:** Snapshots now record the highest WAL sequence they include, and WAL replay skips frames already reflected in the snapshot so stale records cannot resurrect after a crash between snapshot rename and WAL truncation. Snapshots also persist trade-management rules so compaction and full saves retain them across restart.
 
 ## [0.8.0] - 2026-12-19
 

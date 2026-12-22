@@ -210,7 +210,7 @@ Coordinated Universal Time. `mt5-bridge` timestamps are UTC by default (`InpConv
 ## W
 
 **WAL (Write-Ahead Log)**  
-Durable journal that records order intents before wire transmission, enabling crash recovery.
+Durable journal that records order intents before wire transmission, enabling crash recovery. Binary frames are CRC-validated with torn-tail repair; compaction writes atomic snapshots containing a WAL sequence watermark and trade-management rules, so recovery restores acknowledged state without duplicate replay across snapshot replacement and WAL truncation.
 
 **Wire**  
 Binary protocol over the named pipe. `PROTOCOL_VERSION = 10`.

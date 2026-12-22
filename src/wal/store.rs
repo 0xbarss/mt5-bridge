@@ -22,6 +22,55 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 pub const FLAG_SYNC: u8 = 0x01;
+const SNAPSHOT_VERSION: u32 = 3;
+
+#[cfg(test)]
+const CRASH_EXIT_CODE: i32 = 86;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CompactionCrashPoint {
+    BeforeSnapshotWrite,
+    AfterSnapshotTempSynced,
+    AfterSnapshotRename,
+    BeforeWalTruncate,
+    AfterWalTruncate,
+}
+
+#[cfg(test)]
+mod crash_injection {
+    use super::{CompactionCrashPoint, CRASH_EXIT_CODE};
+    use std::sync::atomic::{AtomicU8, Ordering};
+
+    static POINT: AtomicU8 = AtomicU8::new(0);
+
+    fn code(point: CompactionCrashPoint) -> u8 {
+        match point {
+            CompactionCrashPoint::BeforeSnapshotWrite => 1,
+            CompactionCrashPoint::AfterSnapshotTempSynced => 2,
+            CompactionCrashPoint::AfterSnapshotRename => 3,
+            CompactionCrashPoint::BeforeWalTruncate => 4,
+            CompactionCrashPoint::AfterWalTruncate => 5,
+        }
+    }
+
+    pub(super) fn arm(point: CompactionCrashPoint) {
+        POINT.store(code(point), Ordering::SeqCst);
+    }
+
+    pub(super) fn hit(point: CompactionCrashPoint) {
+        if POINT.load(Ordering::SeqCst) == code(point) {
+            std::process::exit(CRASH_EXIT_CODE);
+        }
+    }
+}
+
+#[cfg(test)]
+fn crash_point(point: CompactionCrashPoint) {
+    crash_injection::hit(point);
+}
+
+#[cfg(not(test))]
+fn crash_point(_point: CompactionCrashPoint) {}
 
 struct SnapshotEnvelope {
     format: String,
@@ -31,6 +80,8 @@ struct SnapshotEnvelope {
     orders: Vec<TrackedOrder>,
     positions: HashMap<u64, (PositionRef, PositionState)>,
     operations: Vec<OperationRecord>,
+    trade_rules: Vec<TradeRule>,
+    wal_seq: u64,
 }
 
 impl SnapshotEnvelope {
@@ -53,6 +104,11 @@ impl SnapshotEnvelope {
         for op in &self.operations {
             op.to_bytes(&mut buf)?;
         }
+        write_u32(&mut buf, self.trade_rules.len() as u32)?;
+        for rule in &self.trade_rules {
+            rule.to_bytes(&mut buf)?;
+        }
+        buf.write_all(&self.wal_seq.to_le_bytes())?;
         Ok(buf)
     }
 
@@ -84,6 +140,17 @@ impl SnapshotEnvelope {
         } else {
             Vec::new()
         };
+        let trade_rules = if version >= 3 {
+            let rule_count = read_u32(&mut rd)? as usize;
+            let mut rules = Vec::with_capacity(rule_count);
+            for _ in 0..rule_count {
+                rules.push(TradeRule::from_bytes(&mut rd)?);
+            }
+            rules
+        } else {
+            Vec::new()
+        };
+        let wal_seq = if version >= 3 { read_u64(&mut rd)? } else { 0 };
         Ok(Self {
             format,
             version,
@@ -92,7 +159,23 @@ impl SnapshotEnvelope {
             orders,
             positions,
             operations,
+            trade_rules,
+            wal_seq,
         })
+    }
+
+    fn read_wal_seq(snap_path: &Path) -> Result<u64> {
+        if !snap_path.exists() {
+            return Ok(0);
+        }
+        let bytes = fs::read(snap_path).map_err(|e| io_err("read snapshot", snap_path, e))?;
+        let envelope = Self::from_bytes(&bytes).map_err(|e| {
+            Mt5Error::PersistenceError(format!(
+                "Snapshot '{}' is corrupt: {e}. Refusing to start with corrupt state.",
+                snap_path.display()
+            ))
+        })?;
+        Ok(envelope.wal_seq)
     }
 }
 
@@ -333,6 +416,11 @@ impl WalOrderStore {
             }
         }
 
+        let snapshot_seq = SnapshotEnvelope::read_wal_seq(&snap_path)?;
+        if snapshot_seq > seq {
+            seq = snapshot_seq;
+        }
+
         file.seek(SeekFrom::End(0))
             .map_err(|e| io_err("seek end", &path, e))?;
 
@@ -456,15 +544,20 @@ impl WalOrderStore {
         orders: &[TrackedOrder],
         positions: &HashMap<u64, (PositionRef, PositionState)>,
         operations: &[OperationRecord],
+        trade_rules: &[TradeRule],
+        wal_seq: u64,
     ) -> Result<()> {
+        crash_point(CompactionCrashPoint::BeforeSnapshotWrite);
         let envelope = SnapshotEnvelope {
             format: "mt5-bridge/snapshot".to_string(),
-            version: 2,
+            version: SNAPSHOT_VERSION,
             generation: 1,
             saved_at: chrono::Utc::now().timestamp(),
             orders: orders.to_vec(),
             positions: positions.clone(),
             operations: operations.to_vec(),
+            trade_rules: trade_rules.to_vec(),
+            wal_seq,
         };
         let bytes = envelope
             .to_bytes()
@@ -477,8 +570,10 @@ impl WalOrderStore {
                 .map_err(|e| io_err("write", &tmp_snap, e))?;
             f.sync_all().map_err(|e| io_err("fsync", &tmp_snap, e))?;
         }
+        crash_point(CompactionCrashPoint::AfterSnapshotTempSynced);
 
         fs::rename(&tmp_snap, snap_path).map_err(|e| io_err("rename snapshot", snap_path, e))?;
+        crash_point(CompactionCrashPoint::AfterSnapshotRename);
 
         #[cfg(unix)]
         {
@@ -496,16 +591,13 @@ impl WalOrderStore {
         Ok(())
     }
 
-    fn compact_inner(inner: &mut WalInner) -> Result<()> {
-        let (orders, position_states, _trade_rules, operations) =
-            Self::load_from_disk(&inner.path, &inner.snap_path)?;
-
-        Self::write_snapshot_file(&inner.snap_path, &orders, &position_states, &operations)?;
-
+    fn reset_wal_after_snapshot(inner: &mut WalInner) -> Result<()> {
+        crash_point(CompactionCrashPoint::BeforeWalTruncate);
         inner
             .file
             .set_len(WAL_HEADER_SIZE as u64)
             .map_err(|e| io_err("truncate wal", &inner.path, e))?;
+        crash_point(CompactionCrashPoint::AfterWalTruncate);
         inner
             .file
             .seek(SeekFrom::Start(WAL_HEADER_SIZE as u64))
@@ -514,6 +606,22 @@ impl WalOrderStore {
             .file
             .sync_all()
             .map_err(|e| io_err("fsync truncated wal", &inner.path, e))?;
+        Ok(())
+    }
+
+    fn compact_inner(inner: &mut WalInner) -> Result<()> {
+        let (orders, position_states, trade_rules, operations) =
+            Self::load_from_disk(&inner.path, &inner.snap_path)?;
+
+        Self::write_snapshot_file(
+            &inner.snap_path,
+            &orders,
+            &position_states,
+            &operations,
+            &trade_rules,
+            inner.seq,
+        )?;
+        Self::reset_wal_after_snapshot(inner)?;
 
         inner.entries_count = 0;
         tracing::debug!(
@@ -529,6 +637,7 @@ impl WalOrderStore {
         let mut position_states: HashMap<u64, (PositionRef, PositionState)> = HashMap::new();
         let mut trade_rules: Vec<TradeRule> = Vec::new();
         let mut operations: Vec<OperationRecord> = Vec::new();
+        let mut snapshot_seq = 0u64;
 
         if snap_path.exists() {
             let bytes = fs::read(snap_path).map_err(|e| io_err("read snapshot", snap_path, e))?;
@@ -545,6 +654,8 @@ impl WalOrderStore {
                 position_states.insert(position_id, state);
             }
             operations = envelope.operations;
+            trade_rules = envelope.trade_rules;
+            snapshot_seq = envelope.wal_seq;
         }
 
         if wal_path.exists() {
@@ -594,9 +705,11 @@ impl WalOrderStore {
                         .map_err(|e| io_err("read frame header", wal_path, e))?;
 
                     let rec_type = frame_hdr[0];
-                    let (Some(len), Some(expected_crc)) =
-                        (le_u32(&frame_hdr[10..]), le_u32(&frame_hdr[14..]))
-                    else {
+                    let (Some(frame_seq), Some(len), Some(expected_crc)) = (
+                        le_u64(&frame_hdr[2..]),
+                        le_u32(&frame_hdr[10..]),
+                        le_u32(&frame_hdr[14..]),
+                    ) else {
                         tracing::warn!(
                             wal = %wal_path.display(),
                             offset,
@@ -636,6 +749,10 @@ impl WalOrderStore {
                             wal_path.display(),
                             offset - len as u64
                         )));
+                    }
+
+                    if frame_seq <= snapshot_seq {
+                        continue;
                     }
 
                     match rec_type {
@@ -728,27 +845,17 @@ impl OrderStore for WalOrderStore {
 
     fn save(&self, orders: &[TrackedOrder]) -> Result<()> {
         let mut inner = self.inner.lock_recover();
-        let (_, current_positions, _, current_operations) =
+        let (_, current_positions, current_trade_rules, current_operations) =
             Self::load_from_disk(&inner.path, &inner.snap_path)?;
         Self::write_snapshot_file(
             &inner.snap_path,
             orders,
             &current_positions,
             &current_operations,
+            &current_trade_rules,
+            inner.seq,
         )?;
-
-        inner
-            .file
-            .set_len(WAL_HEADER_SIZE as u64)
-            .map_err(|e| io_err("truncate wal", &inner.path, e))?;
-        inner
-            .file
-            .seek(SeekFrom::Start(WAL_HEADER_SIZE as u64))
-            .map_err(|e| io_err("seek wal header", &inner.path, e))?;
-        inner
-            .file
-            .sync_all()
-            .map_err(|e| io_err("fsync wal", &inner.path, e))?;
+        Self::reset_wal_after_snapshot(&mut inner)?;
 
         inner.entries_count = 0;
         Ok(())
@@ -1018,6 +1125,44 @@ mod tests {
         let _ = fs::remove_file(&path);
         let _ = fs::remove_file(path.with_extension("snap"));
     }
+
+    #[test]
+    fn test_wal_loads_legacy_version_two_snapshot() {
+        let path = temp_wal_path("legacy_v2_snap");
+        let snap_path = path.with_extension("snap");
+        let legacy_order = test_order("cid-legacy-snap", "EURUSD");
+        let mut buf = Vec::new();
+        write_string(&mut buf, "mt5-bridge/snapshot").unwrap();
+        buf.extend_from_slice(&2u32.to_le_bytes());
+        buf.extend_from_slice(&1u64.to_le_bytes());
+        buf.extend_from_slice(&0i64.to_le_bytes());
+        write_u32(&mut buf, 1).unwrap();
+        legacy_order.to_bytes(&mut buf).unwrap();
+        write_u32(&mut buf, 0).unwrap();
+        write_u32(&mut buf, 0).unwrap();
+        fs::write(&snap_path, buf).unwrap();
+
+        let store = WalOrderStore::open(&path).unwrap();
+        let loaded = store.load().unwrap();
+        assert_eq!(loaded.len(), 1);
+        assert_eq!(loaded[0].client_order_id, "cid-legacy-snap");
+        assert_eq!(loaded[0].symbol, "EURUSD");
+        assert!(store.load_operations().unwrap().is_empty());
+
+        let new_order = test_order("cid-after-v2", "GBPUSD");
+        store.record_intent(&new_order).unwrap();
+        store.flush().unwrap();
+
+        let reopened = WalOrderStore::open(&path).unwrap();
+        let loaded_after = reopened.load().unwrap();
+        assert_eq!(loaded_after.len(), 2);
+        assert!(loaded_after
+            .iter()
+            .any(|o| o.client_order_id == "cid-after-v2"));
+
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_file(&snap_path);
+    }
 }
 
 #[cfg(test)]
@@ -1071,5 +1216,459 @@ mod operation_journal_tests {
 
         let _ = fs::remove_file(&path);
         let _ = fs::remove_file(path.with_extension("snap"));
+    }
+}
+
+#[cfg(test)]
+mod compaction_crash_tests {
+    #![allow(clippy::disallowed_methods)]
+    use super::*;
+    use crate::types::{OperationKind, OperationStatus, OrderRequest, OrderState, OrderType};
+    use std::env;
+    use std::process::Command;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    const MODES: [&str; 3] = ["auto_compact", "prune", "save"];
+    const PHASES: [(&str, CompactionCrashPoint); 5] = [
+        (
+            "before_snapshot_write",
+            CompactionCrashPoint::BeforeSnapshotWrite,
+        ),
+        (
+            "after_snapshot_temp_synced",
+            CompactionCrashPoint::AfterSnapshotTempSynced,
+        ),
+        (
+            "after_snapshot_rename",
+            CompactionCrashPoint::AfterSnapshotRename,
+        ),
+        (
+            "before_wal_truncate",
+            CompactionCrashPoint::BeforeWalTruncate,
+        ),
+        ("after_wal_truncate", CompactionCrashPoint::AfterWalTruncate),
+    ];
+
+    fn phase_by_name(name: &str) -> CompactionCrashPoint {
+        PHASES
+            .iter()
+            .find(|(phase, _)| *phase == name)
+            .map(|(_, point)| *point)
+            .unwrap_or_else(|| panic!("unknown crash phase {name}"))
+    }
+
+    fn no_compact_config() -> WalConfig {
+        WalConfig::default()
+            .with_max_entries(usize::MAX)
+            .with_max_bytes(u64::MAX)
+            .with_migrate_legacy_json(false)
+    }
+
+    fn temp_wal_dir(name: &str) -> PathBuf {
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "mt5_wal_crash_{}_{}_{}_{}",
+            name,
+            std::process::id(),
+            now,
+            seq
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn wal_path(dir: &Path) -> PathBuf {
+        dir.join("orders.wal")
+    }
+
+    fn sample_rule(
+        client_order_id: &str,
+        symbol: &str,
+        ticket: u64,
+        order_type: OrderType,
+    ) -> TradeRule {
+        TradeRule {
+            client_order_id: client_order_id.to_string(),
+            symbol: symbol.to_string(),
+            ticket,
+            order_type,
+            entry_price: 1.0850,
+            volume: 0.50,
+            stop_loss: 1.0800,
+            take_profit: 1.0900,
+            break_even_at_r: Some(1.0),
+            trailing_distance: Some(0.0010),
+            trailing_step: Some(0.0002),
+            trailing_activation: Some(1.5),
+            risk: 0.0050,
+            stops_level: 0.0,
+            last_modify_secs: 0,
+            break_even_activated: false,
+            trailing_activated: false,
+        }
+    }
+
+    fn seed_wal(path: &Path) {
+        let store = WalOrderStore::open_with_config(path, no_compact_config()).unwrap();
+
+        let req1 = OrderRequest::buy("EURUSD", 0.50)
+            .price(1.0850)
+            .stop_loss(1.0800)
+            .take_profit(1.0900);
+        let mut order1 = TrackedOrder::new(&req1, "cid-1");
+        store.record_intent(&order1).unwrap();
+        order1.state = OrderState::Filled;
+        order1.filled_volume = 0.50;
+        order1.remaining_volume = 0.0;
+        order1.order_ticket = 1001;
+        order1.deal_ticket = 2001;
+        order1.position_ticket = 3001;
+        order1.average_price = 1.08505;
+        store.record_update(&order1).unwrap();
+
+        let req2 = OrderRequest::sell("GBPUSD", 1.00).price(1.2700);
+        let mut order2 = TrackedOrder::new(&req2, "cid-2");
+        store.record_intent(&order2).unwrap();
+        order2.state = OrderState::Rejected;
+        order2.error_message = Some("Margin exceeded".to_string());
+        store.record_update(&order2).unwrap();
+
+        let req3 = OrderRequest::pending("USDJPY", OrderType::BuyLimit, 0.25, 150.0);
+        let order3 = TrackedOrder::new(&req3, "cid-3");
+        store.record_intent(&order3).unwrap();
+
+        let pos1 = PositionRef::new(9001, "EURUSD", OrderType::Buy, 0.50, 1.0850);
+        store.record_position(&pos1, PositionState::Open).unwrap();
+        store
+            .record_position(&pos1, PositionState::Closing)
+            .unwrap();
+        let pos2 = PositionRef::new(9002, "GBPUSD", OrderType::Sell, 1.00, 1.2700);
+        store.record_position(&pos2, PositionState::Open).unwrap();
+
+        let mut op1 = OperationRecord::new(
+            "op-1",
+            3001,
+            OperationKind::PartialClose,
+            OrderState::Filled,
+            OrderState::Closed,
+            1_700_000_000,
+        );
+        store.record_operation(&op1).unwrap();
+        op1.status = OperationStatus::Succeeded;
+        op1.request_fingerprint = "fp-op-1".to_string();
+        op1.reconciled = true;
+        op1.detail = "closed".to_string();
+        op1.updated_at = 1_700_000_005;
+        store.update_operation(&op1).unwrap();
+
+        let op2 = OperationRecord::new(
+            "op-2",
+            9002,
+            OperationKind::ModifySl,
+            OrderState::Filled,
+            OrderState::Filled,
+            1_700_000_010,
+        );
+        store.record_operation(&op2).unwrap();
+
+        let rule1 = sample_rule("cid-1", "EURUSD", 3001, OrderType::Buy);
+        store.record_trade_rule("EURUSD", &rule1).unwrap();
+        let mut rule1_updated = rule1;
+        rule1_updated.stop_loss = 1.0820;
+        rule1_updated.trailing_activated = true;
+        store.record_trade_rule("EURUSD", &rule1_updated).unwrap();
+
+        let mut rule2 = sample_rule("cid-3", "USDJPY", 4002, OrderType::BuyLimit);
+        rule2.entry_price = 150.0;
+        rule2.volume = 0.25;
+        rule2.stop_loss = 149.5;
+        rule2.take_profit = 151.0;
+        rule2.risk = 0.5;
+        store.record_trade_rule("USDJPY", &rule2).unwrap();
+
+        store.flush().unwrap();
+    }
+
+    fn find_order<'a>(orders: &'a [TrackedOrder], id: &str) -> &'a TrackedOrder {
+        orders
+            .iter()
+            .find(|order| order.client_order_id == id)
+            .unwrap_or_else(|| panic!("expected order {id}"))
+    }
+
+    fn assert_seed_order(order: &TrackedOrder, id: &str) {
+        match id {
+            "cid-1" => {
+                assert_eq!(order.state, OrderState::Filled);
+                assert_eq!(order.symbol, "EURUSD");
+                assert_eq!(order.order_ticket, 1001);
+                assert_eq!(order.deal_ticket, 2001);
+                assert_eq!(order.position_ticket, 3001);
+                assert!((order.filled_volume - 0.50).abs() < 1e-12);
+                assert!((order.average_price - 1.08505).abs() < 1e-12);
+            }
+            "cid-2" => {
+                assert_eq!(order.state, OrderState::Rejected);
+                assert_eq!(order.symbol, "GBPUSD");
+                assert_eq!(order.error_message.as_deref(), Some("Margin exceeded"));
+            }
+            "cid-3" => {
+                assert_eq!(order.state, OrderState::Created);
+                assert_eq!(order.symbol, "USDJPY");
+                assert_eq!(order.order_type, OrderType::BuyLimit);
+                assert!((order.requested_volume - 0.25).abs() < 1e-12);
+            }
+            other => panic!("unexpected seed order {other}"),
+        }
+    }
+
+    fn verify_artifacts(path: &Path, phase: CompactionCrashPoint) {
+        let snap = path.with_extension("snap");
+        let tmp = snap.with_extension("snap.tmp");
+        let wal_len = fs::metadata(path).unwrap().len();
+        match phase {
+            CompactionCrashPoint::BeforeSnapshotWrite => {
+                assert!(!snap.exists());
+                assert!(!tmp.exists());
+                assert!(wal_len > WAL_HEADER_SIZE as u64);
+            }
+            CompactionCrashPoint::AfterSnapshotTempSynced => {
+                assert!(!snap.exists());
+                assert!(tmp.exists());
+                assert!(wal_len > WAL_HEADER_SIZE as u64);
+            }
+            CompactionCrashPoint::AfterSnapshotRename => {
+                assert!(snap.exists());
+                assert!(!tmp.exists());
+                assert!(wal_len > WAL_HEADER_SIZE as u64);
+            }
+            CompactionCrashPoint::BeforeWalTruncate => {
+                assert!(snap.exists());
+                assert!(!tmp.exists());
+                assert!(wal_len > WAL_HEADER_SIZE as u64);
+            }
+            CompactionCrashPoint::AfterWalTruncate => {
+                assert!(snap.exists());
+                assert!(!tmp.exists());
+                assert_eq!(wal_len, WAL_HEADER_SIZE as u64);
+            }
+        }
+    }
+
+    fn verify_recovered_state(path: &Path, mode: &str, phase: CompactionCrashPoint) {
+        let recovered = WalOrderStore::open_with_config(path, no_compact_config()).unwrap();
+        let report = recovered.verify().unwrap();
+        assert!(report.valid);
+        assert_eq!(report.discarded_bytes, 0);
+
+        let orders = recovered.load().unwrap();
+        match mode {
+            "auto_compact" => {
+                assert_eq!(orders.len(), 4);
+                assert_seed_order(find_order(&orders, "cid-1"), "cid-1");
+                assert_seed_order(find_order(&orders, "cid-2"), "cid-2");
+                assert_seed_order(find_order(&orders, "cid-3"), "cid-3");
+                let triggered = find_order(&orders, "cid-trigger");
+                assert_eq!(triggered.state, OrderState::Created);
+                assert_eq!(triggered.symbol, "EURUSD");
+                assert!((triggered.requested_volume - 0.75).abs() < 1e-12);
+            }
+            "prune" => {
+                assert_eq!(orders.len(), 2);
+                assert_seed_order(find_order(&orders, "cid-1"), "cid-1");
+                assert_seed_order(find_order(&orders, "cid-3"), "cid-3");
+                assert!(orders.iter().all(|order| order.client_order_id != "cid-2"));
+            }
+            "save" => {
+                let snapshot_visible = matches!(
+                    phase,
+                    CompactionCrashPoint::AfterSnapshotRename
+                        | CompactionCrashPoint::BeforeWalTruncate
+                        | CompactionCrashPoint::AfterWalTruncate
+                );
+                if snapshot_visible {
+                    assert_eq!(orders.len(), 2);
+                    let saved1 = find_order(&orders, "cid-saved-1");
+                    assert_eq!(saved1.state, OrderState::Filled);
+                    assert_eq!(saved1.order_ticket, 8001);
+                    assert_eq!(saved1.deal_ticket, 8002);
+                    assert_eq!(saved1.position_ticket, 8003);
+                    assert!((saved1.filled_volume - 0.75).abs() < 1e-12);
+                    assert!((saved1.average_price - 1.0895).abs() < 1e-12);
+                    let saved2 = find_order(&orders, "cid-saved-2");
+                    assert_eq!(saved2.state, OrderState::Created);
+                    assert_eq!(saved2.symbol, "GBPUSD");
+                    assert_eq!(saved2.order_type, OrderType::SellLimit);
+                    assert!(orders.iter().all(|order| order.client_order_id != "cid-1"));
+                } else {
+                    assert_eq!(orders.len(), 3);
+                    assert_seed_order(find_order(&orders, "cid-1"), "cid-1");
+                    assert_seed_order(find_order(&orders, "cid-2"), "cid-2");
+                    assert_seed_order(find_order(&orders, "cid-3"), "cid-3");
+                    assert!(orders
+                        .iter()
+                        .all(|order| !order.client_order_id.starts_with("cid-saved-")));
+                }
+            }
+            other => panic!("unknown mode {other}"),
+        }
+
+        let positions = recovered.load_position_states().unwrap();
+        assert_eq!(positions.len(), 2);
+        assert_eq!(positions[&9001].0.symbol, "EURUSD");
+        assert!((positions[&9001].0.volume - 0.50).abs() < 1e-12);
+        assert_eq!(positions[&9001].1, PositionState::Closing);
+        assert_eq!(positions[&9002].0.symbol, "GBPUSD");
+        assert_eq!(positions[&9002].1, PositionState::Open);
+
+        let operations = recovered.load_operations().unwrap();
+        assert_eq!(
+            operations.len(),
+            2,
+            "operations must be recovered exactly once"
+        );
+        let op1 = operations.iter().find(|op| op.id == "op-1").unwrap();
+        assert_eq!(op1.ticket, 3001);
+        assert_eq!(op1.kind, OperationKind::PartialClose);
+        assert_eq!(op1.status, OperationStatus::Succeeded);
+        assert_eq!(op1.request_fingerprint, "fp-op-1");
+        assert_eq!(op1.before_state, OrderState::Filled);
+        assert_eq!(op1.intended_after_state, OrderState::Closed);
+        assert!(op1.reconciled);
+        assert_eq!(op1.detail, "closed");
+        assert_eq!(op1.updated_at, 1_700_000_005);
+        let op2 = operations.iter().find(|op| op.id == "op-2").unwrap();
+        assert_eq!(op2.ticket, 9002);
+        assert_eq!(op2.kind, OperationKind::ModifySl);
+        assert_eq!(op2.status, OperationStatus::Pending);
+
+        let eur_rules = recovered.load_trade_rules("EURUSD").unwrap();
+        assert_eq!(eur_rules.len(), 1);
+        let rule1 = &eur_rules[0];
+        assert_eq!(rule1.client_order_id, "cid-1");
+        assert_eq!(rule1.ticket, 3001);
+        assert!((rule1.stop_loss - 1.0820).abs() < 1e-12);
+        assert!((rule1.take_profit - 1.0900).abs() < 1e-12);
+        assert!(rule1.trailing_activated);
+        assert_eq!(rule1.break_even_at_r, Some(1.0));
+        assert_eq!(rule1.trailing_distance, Some(0.0010));
+        assert_eq!(rule1.trailing_step, Some(0.0002));
+        assert_eq!(rule1.trailing_activation, Some(1.5));
+        let jpy_rules = recovered.load_trade_rules("USDJPY").unwrap();
+        assert_eq!(jpy_rules.len(), 1);
+        assert_eq!(jpy_rules[0].client_order_id, "cid-3");
+        assert_eq!(jpy_rules[0].ticket, 4002);
+
+        let mut expected_ids: Vec<String> = orders
+            .iter()
+            .map(|order| order.client_order_id.clone())
+            .collect();
+        expected_ids.sort();
+        recovered.prune(&expected_ids).unwrap();
+        drop(recovered);
+
+        let reopened = WalOrderStore::open_with_config(path, no_compact_config()).unwrap();
+        let mut recovered_ids: Vec<String> = reopened
+            .load()
+            .unwrap()
+            .into_iter()
+            .map(|order| order.client_order_id)
+            .collect();
+        recovered_ids.sort();
+        assert_eq!(recovered_ids, expected_ids);
+        assert_eq!(reopened.load_position_states().unwrap().len(), 2);
+        assert_eq!(reopened.load_operations().unwrap().len(), 2);
+        let rules_after = reopened.load_trade_rules("EURUSD").unwrap();
+        assert_eq!(rules_after.len(), 1);
+        assert!((rules_after[0].stop_loss - 1.0820).abs() < 1e-12);
+        assert!(rules_after[0].trailing_activated);
+        assert_eq!(reopened.load_trade_rules("USDJPY").unwrap().len(), 1);
+    }
+
+    #[test]
+    fn wal_compaction_crash_child() {
+        let Ok(dir) = env::var("MT5_WAL_CRASH_DIR") else {
+            return;
+        };
+        let mode = env::var("MT5_WAL_CRASH_MODE").unwrap();
+        let phase = env::var("MT5_WAL_CRASH_PHASE").unwrap();
+        let point = phase_by_name(&phase);
+        let path = wal_path(Path::new(&dir));
+
+        seed_wal(&path);
+        crash_injection::arm(point);
+
+        match mode.as_str() {
+            "auto_compact" => {
+                let store = WalOrderStore::open_with_config(
+                    &path,
+                    WalConfig::default()
+                        .with_max_entries(1)
+                        .with_migrate_legacy_json(false),
+                )
+                .unwrap();
+                let req = OrderRequest::buy("EURUSD", 0.75).price(1.0860);
+                let order = TrackedOrder::new(&req, "cid-trigger");
+                store.record_intent(&order).unwrap();
+            }
+            "prune" => {
+                let store = WalOrderStore::open_with_config(&path, no_compact_config()).unwrap();
+                store
+                    .prune(&["cid-1".to_string(), "cid-3".to_string()])
+                    .unwrap();
+            }
+            "save" => {
+                let store = WalOrderStore::open_with_config(&path, no_compact_config()).unwrap();
+                let req_a = OrderRequest::sell("EURUSD", 0.75).price(1.0900);
+                let mut saved1 = TrackedOrder::new(&req_a, "cid-saved-1");
+                saved1.state = OrderState::Filled;
+                saved1.filled_volume = 0.75;
+                saved1.remaining_volume = 0.0;
+                saved1.order_ticket = 8001;
+                saved1.deal_ticket = 8002;
+                saved1.position_ticket = 8003;
+                saved1.average_price = 1.0895;
+                let req_b = OrderRequest::pending("GBPUSD", OrderType::SellLimit, 0.25, 1.2800);
+                let saved2 = TrackedOrder::new(&req_b, "cid-saved-2");
+                store.save(&[saved1, saved2]).unwrap();
+            }
+            other => panic!("unknown crash mode {other}"),
+        }
+
+        panic!("crash point {phase} in mode {mode} was not reached");
+    }
+
+    #[test]
+    fn wal_compaction_crash_injection_recovers_at_every_boundary() {
+        let exe = env::current_exe().unwrap();
+        for mode in MODES {
+            for (phase_name, phase) in PHASES {
+                let dir = temp_wal_dir(&format!("{mode}_{phase_name}"));
+                let path = wal_path(&dir);
+                let output = Command::new(&exe)
+                    .arg("--test-threads=1")
+                    .arg("wal_compaction_crash_child")
+                    .env("MT5_WAL_CRASH_DIR", &dir)
+                    .env("MT5_WAL_CRASH_MODE", mode)
+                    .env("MT5_WAL_CRASH_PHASE", phase_name)
+                    .output()
+                    .unwrap();
+                assert_eq!(
+                    output.status.code(),
+                    Some(CRASH_EXIT_CODE),
+                    "mode={mode} phase={phase_name} did not stop at failpoint\nstdout: {}\nstderr: {}",
+                    String::from_utf8_lossy(&output.stdout),
+                    String::from_utf8_lossy(&output.stderr)
+                );
+                verify_artifacts(&path, phase);
+                verify_recovered_state(&path, mode, phase);
+                let _ = fs::remove_dir_all(&dir);
+            }
+        }
     }
 }

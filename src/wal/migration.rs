@@ -30,7 +30,7 @@ pub fn migrate_json_to_wal(json_path: &Path, wal_path: &Path) -> Result<usize> {
     let count = orders.len();
 
     let snap_path = wal_path.with_extension("snap");
-    WalOrderStore::write_snapshot_file(&snap_path, &orders, &HashMap::new(), &[])?;
+    WalOrderStore::write_snapshot_file(&snap_path, &orders, &HashMap::new(), &[], &[], 0)?;
 
     // Create fresh WAL file
     let mut file = std::fs::OpenOptions::new()

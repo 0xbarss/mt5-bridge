@@ -98,9 +98,7 @@ struct ConnectionMetrics {
     bar_drops: AtomicU64,
     last_error: AtomicI32,
     orphans: AtomicU64,
-    last_write_start_us: AtomicU64,
-    last_write_end_us: AtomicU64,
-    last_response_at_us: AtomicU64,
+    last_request_timings: std::sync::Mutex<(u64, u64, u64)>,
 }
 
 impl ConnectionMetrics {
@@ -114,9 +112,7 @@ impl ConnectionMetrics {
             bar_drops: AtomicU64::new(0),
             last_error: AtomicI32::new(0),
             orphans: AtomicU64::new(0),
-            last_write_start_us: AtomicU64::new(0),
-            last_write_end_us: AtomicU64::new(0),
-            last_response_at_us: AtomicU64::new(0),
+            last_request_timings: std::sync::Mutex::new((0, 0, 0)),
         }
     }
 
@@ -335,20 +331,12 @@ impl PipeConnection {
     }
 
     pub fn last_request_timings(&self) -> (u64, u64, u64) {
-        (
-            self.shared
-                .metrics
-                .last_write_start_us
-                .load(Ordering::Relaxed),
-            self.shared
-                .metrics
-                .last_write_end_us
-                .load(Ordering::Relaxed),
-            self.shared
-                .metrics
-                .last_response_at_us
-                .load(Ordering::Relaxed),
-        )
+        *self
+            .shared
+            .metrics
+            .last_request_timings
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
     }
 
     pub fn stats(&self) -> Mt5Stats {
@@ -429,7 +417,7 @@ impl PipeConnection {
             TimedOut,
         }
 
-        let write_status = {
+        let (write_status, write_start_us, write_end_us) = {
             let Ok(mut writer) = tokio::time::timeout_at(deadline, self.writer.lock()).await else {
                 let mut guard = self.shared.pending.lock().await;
                 guard.remove(&req_id);
@@ -440,10 +428,7 @@ impl PipeConnection {
                 guard.remove(&req_id);
                 return RequestOutcome::NotConnected;
             }
-            self.shared
-                .metrics
-                .last_write_start_us
-                .store(self.shared.metrics.now_us(), Ordering::Relaxed);
+            let write_start_us = self.shared.metrics.now_us();
             let res = tokio::time::timeout_at(
                 deadline,
                 write_frame(
@@ -456,11 +441,8 @@ impl PipeConnection {
                 ),
             )
             .await;
-            self.shared
-                .metrics
-                .last_write_end_us
-                .store(self.shared.metrics.now_us(), Ordering::Relaxed);
-            match res {
+            let write_end_us = self.shared.metrics.now_us();
+            let status = match res {
                 Ok(Ok(())) => {
                     crate::latency_trace::record(
                         crate::latency_trace::TracePoint::T2PipeWriteDone,
@@ -471,7 +453,8 @@ impl PipeConnection {
                 }
                 Ok(Err(_)) => WriteStatus::Error,
                 Err(_) => WriteStatus::TimedOut,
-            }
+            };
+            (status, write_start_us, write_end_us)
         };
 
         match write_status {
@@ -492,10 +475,14 @@ impl PipeConnection {
 
         let outcome = match tokio::time::timeout_at(deadline, rx).await {
             Ok(Ok((status, data))) => {
-                self.shared
+                let response_at_us = self.shared.metrics.now_us();
+                *self
+                    .shared
                     .metrics
-                    .last_response_at_us
-                    .store(self.shared.metrics.now_us(), Ordering::Relaxed);
+                    .last_request_timings
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner()) =
+                    (write_start_us, write_end_us, response_at_us);
                 if status < 0 {
                     self.shared
                         .metrics

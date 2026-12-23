@@ -164,6 +164,11 @@ int   QueryPerformanceFrequency(long &lpFrequency);
 #define CAP_EXTENDED_IDEMPOTENCY 128 // Canonical full-request fingerprint on idempotent resends
 #define CAP_SPLIT_PIPE          256  // Optional MQL5 Service command pipe on <pipe>_cmd
 
+// Request-header status flag (header bytes 8-11): order_send_async is
+// fire-and-forget; the EA replies through the trade-event stream instead of
+// on the pipe and the caller correlates the fill out of band.
+#define PIPE_FLAG_ORDER_ASYNC   1
+
 #define SUPPORTED_CAPABILITIES  (CAP_ORDER_CHECK | CAP_ORDER_CALC | CAP_BATCH | CAP_BOOK_GET | CAP_KILL_SWITCH | CAP_CLOSE_BY | CAP_TRADE_FIELDS_V2 | CAP_EXTENDED_IDEMPOTENCY)
 
 #define EVENT_OPEN_SYNC        0x00100000 // SYNCHRONIZE access for OpenEventW
@@ -506,6 +511,7 @@ void PackBytes(uchar &b[], const uchar &src[], int count) {
 
 uint  g_current_cmd    = 0;
 uint  g_current_req_id = 0;
+uint  g_current_req_flags = 0;
 bool  g_tx_failed      = false;
 uint  g_write_stall_us = 1000000;
 uint  g_tx_pump_budget_us = 5000;

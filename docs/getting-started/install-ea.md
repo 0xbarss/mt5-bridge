@@ -27,26 +27,42 @@ The `mt5_bridge.mq5` Expert Advisor runs inside MetaTrader 5 as a named-pipe ser
     MT5Bridge: pipe server ready — waiting for Rust client
     ```
 
-## Optional: Command Pipe Service
+## Optional: Install the Command Pipe Service
 
 The optional MQL5 Service runs order and query commands on a second pipe (`<pipe>_cmd`) so they do not wait for the EA timer or event pump. The EA continues to serve events, subscriptions, and handshakes.
 
-1. Copy [`mql5/Services/mt5_bridge_service.mq5`](../../mql5/Services/mt5_bridge_service.mq5) into MT5's `MQL5/Services/` folder and compile it in MetaEditor (`0 errors, 0 warnings`).
-2. Service instances have no input properties window. Create `MQL5/Files/mt5_bridge_service.ini` with `key=value` lines using the shared input names:
+The Service has no input properties window in MT5, so its settings are loaded from `MQL5/Files/mt5_bridge_service.ini` (`key=value` lines using the shared input names).
 
-    ```ini
-    InpPipeName=mt5bridge
-    InpPipeSecret=your_pipe_secret
-    ```
+1. Copy [`mql5/Services/mt5_bridge_service.mq5`](../../mql5/Services/mt5_bridge_service.mq5) into MT5's `MQL5/Services/` folder.
+2. Press **F4** to open **MetaEditor**, open `mt5_bridge_service.mq5`, press **F7** (Compile). Ensure `0 errors, 0 warnings`. This produces `mt5_bridge_service.ex5` (the `#property service` directive makes it a real Service, not a script).
+3. Create `MQL5/Files/mt5_bridge_service.ini` with `key=value` lines using the shared input names:
 
-3. In the Navigator, right-click **Services → Add Service**, choose `mt5_bridge_service`, then right-click the new service instance and choose **Start**.
-4. Check the **Experts** log for:
+   ```ini
+   InpPipeName=mt5bridge
+   InpPipeSecret=your_pipe_secret
+   ```
 
-    ```text
-    MT5Bridge Service: command pipe ready at \\.\pipe\mt5bridge_cmd
-    ```
+   Missing file means compiled defaults; unknown keys or invalid values fail service startup.
+4. From the **Navigator** (Ctrl+N), expand **Services**, right-click **Services → Add Service**, choose `mt5_bridge_service`, then right-click the new service instance and choose **Start**.
+5. Check the **Experts** tab. You should see:
+
+   ```text
+   MT5Bridge Service: loaded settings from mt5_bridge_service.ini
+   MT5Bridge Service: command pipe ready at \\.\pipe\mt5bridge_cmd
+   ```
 
 The Rust client uses the command pipe automatically when the EA advertises `CAP_SPLIT_PIPE`; set `MT5_SPLIT_PIPE=0` to keep the client on a single pipe. Malformed or unknown settings in the config file fail service startup.
+
+## Async Order Submission (`order_send_async`)
+
+`Mt5Client::order_send_async(req)` submits an order fire-and-forget: it returns the pipe `request_id` immediately without waiting for the broker fill. The EA submits via MQL5 `OrderSendAsync`, so the EA thread is not blocked while the broker processes the request.
+
+- Correlate the resulting fill out of band through the trade-event stream, by `Mt5TradeResult.request_id` echoed to Rust or by `client_order_id`.
+- A missing result times out into [`Mt5Error::UnknownExecutionState`]; reconcile broker state before retrying.
+- The EA keeps the client order id marked as in flight while the request is outstanding, so a duplicate cannot be submitted. If the bounded in-flight table is full, the request is rejected definitely before sending.
+- Batch submission (`order_send_batch`) stays synchronous.
+
+See [Configuration Reference](../reference/configuration.md) for env-var details.
 
 ## Expert Advisor Input Parameters
 

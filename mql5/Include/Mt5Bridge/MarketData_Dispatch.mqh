@@ -15,6 +15,7 @@ bool DispatchRequest(long h) {
 
     g_current_cmd    = cmd;
     g_current_req_id = req_id;
+    g_current_req_flags = UnpackU32(hdr, 8);
     TraceStamp(4, req_id);
 
     if (pay_len > MAX_PAYLOAD_SIZE) {
@@ -39,7 +40,7 @@ bool DispatchRequest(long h) {
         case CMD_SHUTDOWN:          HandleShutdown(h); return true;   /* deferred disconnect */
         case CMD_RATES:             HandleCopyRates(h, payload, pay_len);         break;
         case CMD_ACCOUNT:           HandleAccount(h);                             break;
-        case CMD_ORDER_SEND:        HandleOrderSend(h, payload, pay_len);         break;
+        case CMD_ORDER_SEND:        HandleOrderSend(h, payload, pay_len, (g_current_req_flags & PIPE_FLAG_ORDER_ASYNC) != 0); break;
         case CMD_ORDER_SEND_BATCH:  HandleOrderSendBatch(h, payload, pay_len);    break;
         case CMD_ORDER_CLOSE:       HandleOrderClose(h, payload, pay_len);        break;
         case CMD_ORDER_MODIFY:      HandleOrderModify(h, payload, pay_len);       break;

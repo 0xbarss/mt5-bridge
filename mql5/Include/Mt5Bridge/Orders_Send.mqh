@@ -3,7 +3,7 @@
 //| MT5 Bridge — order send handler.                                 |
 //+------------------------------------------------------------------+
 
-void ProcessOrderSendPayload(const uchar &payload[], uint len, int &out_status, uchar &out_data[]) {
+void ProcessOrderSendPayload(const uchar &payload[], uint len, int &out_status, uchar &out_data[], bool is_async) {
     out_status = -1;
     ArrayResize(out_data, 0);
     int off = 0;
@@ -560,6 +560,35 @@ void ProcessOrderSendPayload(const uchar &payload[], uint len, int &out_status, 
 
     MqlTradeResult res = {};
     TraceStamp(5, g_current_req_id);
+    if (is_async) {
+        // OrderSendAsync returns once the request is accepted by the broker and
+        // does not block the EA thread; the fill is reported via OnTradeTransaction.
+        ulong ticket = OrderSendAsync(req, res);
+        TraceStamp(6, g_current_req_id);
+
+        // Record the client order id as in flight at send time so a duplicate
+        // cannot be submitted while the first request is outstanding.
+        string cid = "";
+        if (StringLen(comment) > 0) cid = ExtractClientOrderId(comment);
+        if (StringLen(cid) > 0 && InflightIsCidBusy(cid)) {
+            Print("MT5Bridge: async order rejected — client order id already in flight=", cid);
+            return; // fire-and-forget: no pipe response
+        }
+
+        if (ticket == 0) return; // broker rejected immediately; fire-and-forget, no result expected
+
+        string req_fp = "";
+        if (StringLen(cid) > 0) {
+            req_fp = BuildOrderFingerprint(
+                sym, otype, volume, price, sl, tp, stop_limit, comment,
+                raw_deviation, expiration, magic, filling_wire, type_time_wire,
+                position, position_by, trade_action_wire
+            );
+        }
+        InflightAdd(ticket, cid, sym, otype, volume, req_fp, (uint)g_current_req_id);
+        return; // fire-and-forget: result arrives through trade events
+    }
+
     bool ok = OrderSend(req, res);
     TraceStamp(6, g_current_req_id);
 
@@ -623,11 +652,15 @@ void ProcessOrderSendPayload(const uchar &payload[], uint len, int &out_status, 
     }
 }
 
-void HandleOrderSend(long h, const uchar &payload[], uint len) {
+void HandleOrderSend(long h, const uchar &payload[], uint len, bool is_async) {
     int status = -1;
     uchar data[];
-    ProcessOrderSendPayload(payload, len, status, data);
-    SendResponse(h, status, data, (uint)ArraySize(data));
+    ProcessOrderSendPayload(payload, len, status, data, is_async);
+    // Fire-and-forget async orders are not answered on the pipe: the outcome
+    // is reported through the trade-event stream (OnTradeTransaction).
+    if (!is_async) {
+        SendResponse(h, status, data, (uint)ArraySize(data));
+    }
 }
 
 void HandleOrderSendBatch(long h, const uchar &payload[], uint len) {
@@ -666,7 +699,7 @@ void HandleOrderSendBatch(long h, const uchar &payload[], uint len) {
 
         int entry_status = -1;
         uchar entry_data[];
-        ProcessOrderSendPayload(entry_buf, (uint)entry_len, entry_status, entry_data);
+        ProcessOrderSendPayload(entry_buf, (uint)entry_len, entry_status, entry_data, false);
 
         // Ensure cached idempotent replay entries (40 bytes) are padded to the
         // 104-byte Mt5TradeResult wire size so the client decodes every entry uniformly.
@@ -684,4 +717,72 @@ void HandleOrderSendBatch(long h, const uchar &payload[], uint len) {
     }
 
     SendOkData(h, resp, (uint)ArraySize(resp));
+}
+
+//+------------------------------------------------------------------+
+//| Bounded in-flight table for asynchronous order submission.       |
+//| Keys async orders by the MT5 order ticket so the EA can detect   |
+//| duplicate client order ids while a request is outstanding and    |
+//| clear the entry once the terminal reaches a terminal state.      |
+//| Table full -> definite rejection before sending.                 |
+//+------------------------------------------------------------------+
+#define ORDER_INFLIGHT_CAPACITY 128
+
+struct OrderInFlightEntry {
+    ulong   order_ticket; // MT5 order ticket; 0 == empty slot
+    string  cid;          // client order id wire token (empty if none)
+    string  symbol;
+    int     otype;
+    double  volume;
+    string  fingerprint;
+    uint    pipe_req_id;  // pipe request id that submitted the order
+    datetime send_time;
+};
+
+OrderInFlightEntry g_order_inflight[ORDER_INFLIGHT_CAPACITY];
+
+int InflightFindByOrderTicket(ulong order_ticket) {
+    if (order_ticket == 0) return -1;
+    for (int i = 0; i < ORDER_INFLIGHT_CAPACITY; i++) {
+        if (g_order_inflight[i].order_ticket == order_ticket) return i;
+    }
+    return -1;
+}
+
+bool InflightIsCidBusy(const string cid) {
+    if (StringLen(cid) == 0) return false;
+    for (int i = 0; i < ORDER_INFLIGHT_CAPACITY; i++) {
+        if (g_order_inflight[i].order_ticket != 0 && g_order_inflight[i].cid == cid) return true;
+    }
+    return false;
+}
+
+int InflightAdd(ulong order_ticket, const string cid, const string symbol, int otype,
+                double volume, const string fingerprint, uint pipe_req_id) {
+    if (order_ticket == 0 || InflightFindByOrderTicket(order_ticket) >= 0) return -1;
+    int slot = -1;
+    for (int i = 0; i < ORDER_INFLIGHT_CAPACITY; i++) {
+        if (g_order_inflight[i].order_ticket == 0) { slot = i; break; }
+    }
+    if (slot < 0) return -1; // table full: definite rejection before sending
+    g_order_inflight[slot].order_ticket = order_ticket;
+    g_order_inflight[slot].cid = cid;
+    g_order_inflight[slot].symbol = symbol;
+    g_order_inflight[slot].otype = otype;
+    g_order_inflight[slot].volume = volume;
+    g_order_inflight[slot].fingerprint = fingerprint;
+    g_order_inflight[slot].pipe_req_id = pipe_req_id;
+    g_order_inflight[slot].send_time = TimeCurrent();
+    return slot;
+}
+
+void InflightRemoveByOrderTicket(ulong order_ticket) {
+    if (order_ticket == 0) return;
+    for (int i = 0; i < ORDER_INFLIGHT_CAPACITY; i++) {
+        if (g_order_inflight[i].order_ticket == order_ticket) {
+            g_order_inflight[i].order_ticket = 0;
+            g_order_inflight[i].cid = "";
+            return;
+        }
+    }
 }

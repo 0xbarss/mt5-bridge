@@ -14,6 +14,18 @@ impl Mt5Client {
         self.direct.order_send(req)
     }
 
+    /// Submit a trading order asynchronously.
+    ///
+    /// Returns the pipe `request_id` immediately once the request is transmitted
+    /// to the MT5 bridge, without waiting for the broker fill. The EA submits
+    /// via `OrderSendAsync`, so the EA thread is not blocked while the broker
+    /// processes the request. Correlate the resulting fill out of band through
+    /// the trade-event stream (for example by `client_order_id`).
+    pub fn order_send_async(&self, req: &OrderRequest) -> Result<u64> {
+        req.validate()?;
+        self.direct.order_send_async(req)
+    }
+
     /// Submit multiple trading orders in a single pipe round-trip.
     ///
     /// Returns one [`TradeResult`] per request in positional order. When the

@@ -82,7 +82,7 @@ Error codes (`status < 0`):
 | `2` | `CMD_SHUTDOWN` | Req → Resp | Clean disconnect and pipe teardown. |
 | `3` | `CMD_RATES` | Req → Resp | Historical OHLCV query: symbol, timeframe, from UTC, to UTC, max bars. |
 | `4` | `CMD_ACCOUNT` | Req → Resp | Query full account info: settings, balances, margin, and broker details (151-byte fixed prefix + 4 length-prefixed strings). |
-| `5` | `CMD_ORDER_SEND` | Req → Resp | Send market or pending trade order with idempotency cache. Payload: `[str symbol][i32 type][f64 volume][f64 price][f64 sl][f64 tp][str comment][u32 deviation][i64 expiration][u64 magic]` followed by optional trailing fields `[u8 type_filling][f64 stop_limit][u8 type_time][u64 position][u64 position_by][u8 trade_action]`. `type_filling` is `0`=auto/EA default, `1`=FOK, `2`=IOC, `3`=RETURN. `type_time` is `0`=auto (GTC, or SPECIFIED when `expiration > 0`), `1`=GTC, `2`=DAY, `3`=SPECIFIED, `4`=SPECIFIED_DAY. `trade_action` is `0`=DEAL (default), `1`=CLOSE_BY (requires `position` and `position_by`). Older clients may omit any trailing suffix; absent fields keep their defaults. |
+| `5` | `CMD_ORDER_SEND` | Req → Resp | Send market or pending trade order with idempotency cache. Payload: `[str symbol][i32 type][f64 volume][f64 price][f64 sl][f64 tp][str comment][u32 deviation][i64 expiration][u64 magic]` followed by optional trailing fields `[u8 type_filling][f64 stop_limit][u8 type_time][u64 position][u64 position_by][u8 trade_action]`. `type_filling` is `0`=auto/EA default, `1`=FOK, `2`=IOC, `3`=RETURN. `type_time` is `0`=auto (GTC, or SPECIFIED when `expiration > 0`), `1`=GTC, `2`=DAY, `3`=SPECIFIED, `4`=SPECIFIED_DAY. `trade_action` is `0`=DEAL (default), `1`=CLOSE_BY (requires `position` and `position_by`). Older clients may omit any trailing suffix; absent fields keep their defaults. Header status bit `0x1` (`PIPE_FLAG_ORDER_ASYNC`) marks a fire-and-forget submission: the EA replies through the trade-event stream instead of on the pipe, and the caller correlates the fill out of band (for example by `client_order_id`). |
 | `6` | `CMD_ORDER_CLOSE` | Req → Resp | Close position or delete pending order by ticket ID. |
 | `7` | `CMD_ORDER_MODIFY` | Req → Resp | Modify SL and TP levels on an open ticket. |
 | `8` | `CMD_SYM_TICK` | Req → Resp | Query current bid/ask quote tick for a symbol. |
@@ -136,6 +136,16 @@ The EA advertises supported optional features as a `uint32` bitmask in the trail
 | 6 | `64` | `CAP_TRADE_FIELDS_V2` | Extended `CMD_ORDER_SEND` trailing fields |
 | 7 | `128` | `CAP_EXTENDED_IDEMPOTENCY` | Canonical full-request fingerprint on idempotent resends |
 | 8 | `256` | `CAP_SPLIT_PIPE` | Optional MQL5 Service command pipe on `<pipe>_cmd`; base supported mask remains `255` |
+
+---
+
+### Async order submission (`order_send_async`)
+
+`CMD_ORDER_SEND` supports fire-and-forget submission by setting header status bit `0x1` (`PIPE_FLAG_ORDER_ASYNC`). The EA submits via MQL5 `OrderSendAsync` and returns the pipe `request_id` immediately, without awaiting the broker fill. The EA thread is not blocked while the broker processes the request.
+
+The broker outcome is reported through the trade-event stream (`TRADE_TRANSACTION_REQUEST` / `TRADE_TRANSACTION_DEAL_ADD` / `TRADE_TRANSACTION_ORDER_ADD`) and correlated out of band — by `Mt5TradeResult.request_id` echoed to Rust, or by `client_order_id`. The EA keys the bounded in-flight table by order ticket and records the client order id as busy at send time, so a duplicate cannot be submitted while a request is outstanding. If the table is full, the request is rejected definitely before sending. A missing result times out into `UnknownExecutionState` and the caller must reconcile broker state before retrying.
+
+This does **not** make the broker faster; it frees the EA thread. Pipe frame formats are unchanged and `PROTOCOL_VERSION = 10` is preserved.
 
 ---
 

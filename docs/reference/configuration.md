@@ -52,6 +52,14 @@ Read automatically by the Rust and Python clients. Use these instead of hardcodi
 | `MT5_PIPE_NAME` | string | `"mt5bridge"` | Custom named pipe name for multi-instance deployments. Must match the EA's `InpPipeName`. |
 | `MT5_SPLIT_PIPE` | string | enabled | Set to `0`/`false` to disable the command-pipe client path and use only the main pipe. When enabled, the client uses `<pipe>_cmd` only if the EA advertises `CAP_SPLIT_PIPE` and falls back to the main pipe otherwise. |
 
+### Async order submission
+
+`Mt5Client::order_send_async(req)` submits [`CMD_ORDER_SEND`] with the `PIPE_FLAG_ORDER_ASYNC` header flag and returns the pipe `request_id` immediately, without awaiting the broker fill. The EA submits via MQL5 `OrderSendAsync`, so the EA thread is not blocked while the broker processes the request.
+
+Correlate the resulting fill out of band through the trade-event stream (by `Mt5TradeResult.request_id` echoed to Rust, or by `client_order_id`). A missing result times out into [`Mt5Error::UnknownExecutionState`]; reconcile broker state before retrying. This does not make the broker faster — it frees the EA thread. Pipe frame formats are unchanged and `PROTOCOL_VERSION = 10` is preserved.
+
+> **Example (Rust):** `let req_id = client.order_send_async(&req)?;`
+
 > **Example (Rust):** `let client = Mt5Client::connect_with_secret(&std::env::var("MT5_PIPE_SECRET")?);`
 >
 > **Example (Python):** `client = mb.Client.connect_with_secret(os.environ["MT5_PIPE_SECRET"])`

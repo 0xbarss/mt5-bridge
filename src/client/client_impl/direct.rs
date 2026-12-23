@@ -712,6 +712,27 @@ impl DirectClient {
         Ok(trade_result)
     }
 
+    /// Fire-and-forget order submission.
+    ///
+    /// Sends [`CMD_ORDER_SEND`] with [`PIPE_FLAG_ORDER_ASYNC`] and returns the
+    /// pipe `request_id` immediately, without waiting for the broker fill. The
+    /// EA submits via `OrderSendAsync` so the EA thread is not blocked while
+    /// the broker processes the request; the outcome is reported through the
+    /// trade-event stream and must be correlated out of band (for example by
+    /// `client_order_id`).
+    pub(crate) fn order_send_async(&self, req: &OrderRequest) -> Result<u64> {
+        crate::latency_trace::record(crate::latency_trace::TracePoint::T0OrderSendStart, 0, 0);
+        let payload = Self::encode_order_send_payload(req);
+
+        let conn = self.connection_for(ProtocolCmd::OrderSend);
+        let req_id = self.runtime.block_on(async move {
+            conn.send_request_nowait(ProtocolCmd::OrderSend, PIPE_FLAG_ORDER_ASYNC, &payload)
+                .await
+        })??;
+
+        Ok(req_id as u64)
+    }
+
     pub(crate) fn order_send_batch(&self, requests: &[OrderRequest]) -> Result<Vec<TradeResult>> {
         if requests.is_empty() {
             return Ok(Vec::new());

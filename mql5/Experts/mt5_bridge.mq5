@@ -423,6 +423,16 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
                  trans.volume, trans.price_sl, trans.price_tp,
                  trans.symbol, cmt,
                  deal_entry, deal_type, deal_magic, deal_position_id, deal_reason);
+
+    // Clear in-flight async orders once the terminal reaches a terminal state so
+    // the client order id can be reused and the bounded in-flight table stays drained.
+    if (trans.order > 0 &&
+        (trans.type == TRADE_TRANSACTION_DEAL_ADD ||
+         trans.type == TRADE_TRANSACTION_ORDER_ADD ||
+         trans.type == TRADE_TRANSACTION_ORDER_DELETE)) {
+        InflightRemoveByOrderTicket(trans.order);
+    }
+
     if (g_client != INVALID_HANDLE && IsAuthenticated()) {
         FlushTradeQueue();
     }

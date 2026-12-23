@@ -100,6 +100,9 @@ name = "03_fetch_rates"
 name = "05_order_send"
 
 [[example]]
+name = "16_order_send_async"
+
+[[example]]
 name = "06_pending_order"
 
 [[example]]

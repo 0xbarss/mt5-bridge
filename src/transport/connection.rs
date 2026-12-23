@@ -10,8 +10,7 @@ use tokio::io::{split, AsyncRead, AsyncWrite};
 use tokio::sync::{mpsc, oneshot, watch, Mutex};
 use tokio::task::JoinHandle;
 
-#[cfg(windows)]
-use crate::error::Result;
+use crate::error::{Mt5Error, Result};
 #[cfg(windows)]
 use crate::transport::named_pipe::connect_named_pipe;
 #[cfg(windows)]
@@ -608,12 +607,70 @@ impl PipeConnection {
         );
         outcome
     }
+
+    /// Send a request frame without awaiting a correlated response.
+    ///
+    /// Allocates a pipe `request_id`, writes the frame, and returns the id.
+    /// No [`PendingEntry`] is recorded, so any reply from the peer is treated
+    /// as an orphan by the reader task. The caller correlates the outcome
+    /// out of band (for example through the trade-event stream).
+    pub async fn send_request_nowait(
+        &self,
+        cmd: ProtocolCmd,
+        status: i32,
+        payload: &[u8],
+    ) -> Result<u32> {
+        if !self.is_alive() {
+            self.shared
+                .metrics
+                .last_error
+                .store(MT5_ERR_PIPE_DISCONNECTED, Ordering::Relaxed);
+            return Err(Mt5Error::TransmissionFailed(
+                "Bridge pipe is disconnected".to_string(),
+            ));
+        }
+
+        self.shared
+            .metrics
+            .requests_total
+            .fetch_add(1, Ordering::Relaxed);
+
+        let mut req_id = self.shared.next_req_id.fetch_add(1, Ordering::Relaxed);
+        if req_id == 0 {
+            req_id = self.shared.next_req_id.fetch_add(1, Ordering::Relaxed);
+        }
+
+        let mut writer = self.writer.lock().await;
+        if !self.is_alive() {
+            return Err(Mt5Error::TransmissionFailed(
+                "Bridge pipe is disconnected".to_string(),
+            ));
+        }
+
+        write_frame(
+            &mut *writer,
+            PacketKind::Request,
+            cmd as u16,
+            status,
+            req_id,
+            payload,
+        )
+        .await?;
+
+        #[cfg(windows)]
+        if let Some(ev) = &self.wake_event {
+            ev.signal();
+        }
+
+        Ok(req_id)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     #![allow(clippy::disallowed_methods)]
     use super::*;
+    use crate::ffi::PIPE_FLAG_ORDER_ASYNC;
     use crate::protocol::{read_frame, write_frame};
 
     #[tokio::test]
@@ -701,6 +758,36 @@ mod tests {
             .await;
         assert_eq!(out, RequestOutcome::UnknownExecution);
         server_task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn send_request_nowait_writes_frame_and_returns_id_without_pending() {
+        let (client_stream, mut server_stream) = tokio::io::duplex(4096);
+        let conn = PipeConnection::from_stream(client_stream, ConnectionConfig::default(), None);
+
+        let server_task = tokio::spawn(async move {
+            let req = read_frame(&mut server_stream).await.unwrap();
+            assert_eq!(req.header.kind, PacketKind::Request as u8);
+            let id = req.header.id;
+            let status = req.header.status;
+            assert_eq!(id, ProtocolCmd::OrderSend as u16);
+            assert_eq!(status, PIPE_FLAG_ORDER_ASYNC);
+            assert_eq!(req.payload, b"order");
+            req.header.request_id
+        });
+
+        let req_id = conn
+            .send_request_nowait(ProtocolCmd::OrderSend, PIPE_FLAG_ORDER_ASYNC, b"order")
+            .await
+            .unwrap();
+        assert_ne!(req_id, 0);
+        let server_id = server_task.await.unwrap();
+        assert_eq!(server_id, req_id);
+        // No PendingEntry is recorded, so nothing is awaiting a reply.
+        assert_eq!(conn.orphan_count(), 0);
+
+        conn.kill().await;
+        assert!(!conn.is_alive());
     }
 
     #[tokio::test]

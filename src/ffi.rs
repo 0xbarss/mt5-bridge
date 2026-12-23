@@ -668,6 +668,12 @@ pub const SUPPORTED_CAPABILITIES: u32 = CAP_ORDER_CHECK
     | CAP_TRADE_FIELDS_V2
     | CAP_EXTENDED_IDEMPOTENCY;
 
+/// Request-header status flag: the order is fire-and-forget
+/// (`Mt5Client::order_send_async`). The EA replies through the
+/// trade-event stream instead of on the pipe, so the caller must
+/// correlate the fill out of band (for example by `client_order_id`).
+pub const PIPE_FLAG_ORDER_ASYNC: i32 = 1 << 0;
+
 /// Hard cap on entries accepted by a single `CMD_ORDER_SEND_BATCH` request.
 pub const MAX_BATCH_ORDERS: usize = 64;
 

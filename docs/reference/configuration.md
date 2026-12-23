@@ -30,7 +30,7 @@ Set these in the EA inputs when attaching to a chart in MT5. All values can be o
 | `InpMaxRequestsPerTimer` | `int` | `64` | Max requests serviced per timer tick. |
 | `InpMaxTimerBudgetUs` | `uint` | `5000` | Max execution budget per timer tick in µs. |
 
-> **Security:** `InpPipeSecret` is the bridge authentication token, not your broker account password. Never hardcode it in client code — read it from `MT5_PIPE_SECRET` or a secrets manager, and pass it to the service via MT5 global variable (`GlobalVariableSet("MT5_BRIDGE_PIPE_SECRET", ...)`).
+> **Security:** `InpPipeSecret` is the bridge authentication token, not your broker account password. Never hardcode it in client code — read it from `MT5_PIPE_SECRET` or a secrets manager, and pass it to the service via MT5 global variable (`GlobalVariableSet("MT5_BRIDGE_PIPE_SECRET_" + secret, 1.0)`).
 
 ### Optional Service settings (`MQL5/Files/mt5_bridge_service.ini`)
 
@@ -81,7 +81,7 @@ Set these in your `Cargo.toml`:
 
 ```toml
 [dependencies]
-mt5-bridge = { version = "0.8", features = ["json-audit", "wal"] }
+mt5-bridge = { version = "0.9", features = ["json-audit", "wal"] }
 ```
 
 | Feature | Default? | Description |

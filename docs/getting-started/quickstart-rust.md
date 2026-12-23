@@ -14,14 +14,14 @@ cargo add mt5-bridge
 
 ```toml
 [dependencies]
-mt5-bridge = "0.8"
+mt5-bridge = "0.9"
 tokio = { version = "1.0", features = ["full"] }
 ```
 
 Enable features as needed:
 
 ```toml
-mt5-bridge = { version = "0.8", features = ["json-audit", "wal"] }
+mt5-bridge = { version = "0.9", features = ["json-audit", "wal"] }
 ```
 
 See [Configuration Reference](../reference/configuration.md) for the full feature table.

@@ -1,150 +1,107 @@
+<div align="center">
+
 # mt5-bridge-py
 
 [![PyPI](https://img.shields.io/pypi/v/mt5-bridge-py.svg)](https://pypi.org/project/mt5-bridge-py/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](../../LICENSE)
-[![Author](https://img.shields.io/badge/author-0xbarss-purple.svg)](https://github.com/0xbarss)
-[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Wine-lightgrey.svg)]()
 [![Python](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org)
-[![Rust](https://img.shields.io/badge/rust-1.81%2B-orange.svg)](https://www.rust-lang.org)
-[![MetaTrader 5](https://img.shields.io/badge/MetaTrader-5-green.svg)](https://www.metatrader5.com)
+[![Platform: Windows \| Wine](https://img.shields.io/badge/platform-Windows%20%7C%20Wine-lightgrey.svg)]()
 
-Python bindings (PyO3) for **mt5-bridge** — a fast, lightweight, unofficial native API bridge for MetaTrader 5.
+</div>
 
-`mt5-bridge-py` exposes the Rust `mt5-bridge` client to Python through a synchronous `Client`, an asynchronous `AsyncClient` (Tokio-backed), and a multi-terminal `Mt5Manager`. It communicates directly with the `mt5_bridge.mq5` Expert Advisor inside MT5 over Windows Named Pipes — no `mt5_bridge.dll` required.
+**Python bindings for mt5-bridge - control MetaTrader 5 directly from Python.**
+
+`mt5-bridge-py` gives you synchronous and asynchronous Python clients that talk to MetaTrader 5 over a local Windows Named Pipe. No web sockets, no REST gateways, no network exposure. Just a direct local connection to the `mt5_bridge.mq5` Expert Advisor running inside MT5.
 
 ---
 
-## Prerequisites
+## Highlights
 
-1. **MetaTrader 5 Terminal** running (Windows natively, or under Wine on Linux).
-2. The **`mt5_bridge.mq5` Expert Advisor** compiled and attached to a chart in MT5:
-   - Copy `mql5/Experts/mt5_bridge.mq5` to MT5's `MQL5/Experts/` folder.
-   - Copy `mql5/Include/Mt5Bridge/` to MT5's `MQL5/Include/` folder.
-   - Compile in MetaEditor (F7) — expect `0 errors, 0 warnings`.
-   - Enable **"Allow algorithmic trading"** and **"Allow DLL imports"** (Tools → Options → Expert Advisors).
-   - Click the green **"Algo Trading"** button in the MT5 toolbar.
-   - Drag `mt5_bridge` from the Navigator onto any active chart.
-   - The **Experts** tab should show: `MT5Bridge: pipe server ready — waiting for Rust client`.
-3. Set the EA input `InpPipeSecret` to match the secret you pass from Python (default used in examples: `"test"`).
+| Feature | Description |
+| :--- | :--- |
+| Sync & Async Client | Synchronous `Client` and Tokio-backed `AsyncClient` from the same code. |
+| Multi-Terminal | `Mt5Manager` connects to several MT5 terminals at once. |
+| Market Data | Live ticks, market depth, trades, closed bars, and historical bars/ticks. |
+| Trading | Place, modify, and close orders with safe retries and idempotent requests. |
+| Safety | Built-in kill switch, order retry protection, and pipe secret authentication. |
 
-## Installation
+---
 
-### From PyPI
+## What You Can Build
 
-```bash
-pip install mt5-bridge-py
-```
+- **Algorithmic trading systems**: place, modify, and close orders from Python.
+- **Multi-account trading**: manage several MT5 terminals from one process.
+- **Market-data collectors**: stream live prices, quotes, and market depth.
+- **Automated execution**: route trading signals directly to MT5 with safe retries.
+- **Quantitative research**: fetch historical bars, ticks, and deal history for analysis.
+- **Trading monitors**: observe positions, orders, and account state in real time.
 
-PyPI currently provides Windows wheels only; it does not provide a native Linux wheel.
+### Is mt5-bridge-py right for you?
 
-### From source (maturin)
+mt5-bridge-py is for developers who want to integrate MetaTrader 5 into Python without being limited to the official Python package.
 
-```bash
-pip install maturin
-maturin develop --release
-```
+- **Python developers**: Integrate MT5 into Python workflows with Rust-powered bindings.
+- **Quantitative researchers**: Access market data and trading from your own research infrastructure.
+- **Algo traders**: Build automated execution systems and consume real-time market events.
+- **Infrastructure engineers**: Connect multiple MT5 terminals and build custom trading infrastructure.
+- **Data collectors**: Stream live prices, market depth, trades, and closed bars.
+- **Historical analysts**: Fetch historical bars, ticks, and deal history for backtesting.
 
-### From source (cross-compile for Wine on Linux)
+### When mt5-bridge-py might not be the right fit
 
-```bash
-cd crates/mt5-bridge-py
-
-PYO3_CROSS_PYTHON_VERSION=3.14 \
-PYO3_CROSS_PYTHON_IMPLEMENTATION=CPython \
-cargo build --release --target x86_64-pc-windows-gnu --features async,json-audit,wal,json-journal,metrics,testing
-
-cp target/x86_64-pc-windows-gnu/release/mt5_bridge_py.dll \
-   ~/.wine/drive_c/Python314/mt5_bridge_py.pyd
-```
-
-Or use `maturin` with a native Windows Python interpreter.
+- You want a ready-to-use trading bot or strategy rather than an integration library.
+- You need a fully cross-platform solution without Windows dependencies.
+- You only need basic MT5 access and the official Python package already meets your requirements.
+- You don't want to run and maintain a MetaTrader 5 terminal and its Expert Advisor.
+- You need sub-millisecond execution for high-frequency trading - the local pipe inside MT5 adds delay compared to talking directly to the broker.
 
 ---
 
 ## Quick Start
 
+### 1. Install
+
+```bash
+pip install mt5-bridge-py
+```
+
+PyPI provides Windows wheels. For Linux, use Wine or cross-compile from source - see [Installation](../../docs/getting-started/wine-linux.md) for details.
+
+### 2. Connect
+
 ```python
 import os
 import mt5_bridge_py as mb
 
-# Connect using only the pipe secret token (recommended).
-# Read the secret from the environment — never hardcode it:
 client = mb.Client.connect_with_secret(os.environ["MT5_PIPE_SECRET"])
-
-# Account overview
-acct = client.account_info()
-print(f"Account: {acct.login} ({acct.name}) on {acct.server} — {acct.company}")
-print(f"Balance: {acct.balance:.2f} {acct.currency}")
-
-# Latest tick
-tick = client.symbol_tick("EURUSD")
-print(f"EURUSD: {tick.bid:.5f} / {tick.ask:.5f} (spread {tick.spread():.5f})")
-
-# Historical bars (last 24h, M15)
-import time
-now = int(time.time())
-bars = client.copy_bars("EURUSD", "M15", now - 86400, now)
-print(f"Fetched {len(bars)} bars")
-
+account = client.account_info()
+print(f"Balance: {account.balance:.2f} {account.currency}")
 client.shutdown()
 ```
 
-> **Pipe authentication, not broker login:** The Expert Advisor attaches to an already logged-in MT5 terminal. Never pass your live broker account password — pass the shared `InpPipeSecret` token instead, or use `connect_with_secret(secret)`.
+Before connecting, make sure the Expert Advisor is compiled and attached to a chart in MT5. Full setup: [Getting Started](../../docs/getting-started/install-ea.md).
 
 ---
 
 ## Documentation
 
-Full API reference and guides live in [`docs/`](../../docs):
-
-| Document | Contents |
+| Topic | Documentation |
 | :--- | :--- |
-| [Python API](docs/reference/python-api.md) | Sync `Client`, async `AsyncClient`, data classes, event streaming, full test suite |
-| [Quick Start — Python](docs/getting-started/quickstart-python.md) | First connect, tick, bar, order from Python |
-| [Market Data](docs/guides/market-data.md) | Symbols, ticks, bars, rates, calendar |
-| [Placing Orders](docs/guides/placing-orders.md) | Market orders, pending orders, modify, close |
-| [Streaming](docs/guides/streaming.md) | Push vs polling, backpressure, Python event streaming |
-| [MetaTrader5 Migration](docs/migration/from-metatrader5.md) | Migrating from the official `MetaTrader5` package |
-| [Errors & Return Codes](docs/reference/errors-and-retcodes.md) | `Mt5Error` variants, retry guidance, retcode table |
-| [CHANGELOG](CHANGELOG.md) | Release notes and upgrade notes |
+| Python API | [API Reference](../../docs/reference/python-api.md) |
+| Quick Start | [Quick Start - Python](../../docs/getting-started/quickstart-python.md) |
+| Market Data | [Market Data](../../docs/guides/market-data.md) |
+| Placing Orders | [Placing Orders](../../docs/guides/placing-orders.md) |
+| Streaming | [Streaming](../../docs/guides/streaming.md) |
+| MetaTrader5 Migration | [Migration Guide](../../docs/migration/from-metatrader5.md) |
+| Errors & Return Codes | [Errors & Return Codes](../../docs/reference/errors-and-retcodes.md) |
+| Changelog | [CHANGELOG](../../CHANGELOG.md) |
 
 ---
 
-## Testing
+## License & Contributing
 
-Run under Wine Python against live MT5:
+Licensed under the [MIT License](../../LICENSE).
 
-```bash
-# Sync client end-to-end suite
-MT5_PIPE_SECRET=test wine python.exe crates/mt5-bridge-py/tests/test_all_features.py
+Contributions are welcome. See [CONTRIBUTING.md](../../CONTRIBUTING.md) for guidelines. Report issues at [github.com/0xbarss/mt5-bridge/issues](https://github.com/0xbarss/mt5-bridge/issues).
 
-# Async-only test suite
-MT5_PIPE_SECRET=test wine python.exe crates/mt5-bridge-py/tests/test_async_only.py
-
-# Module import smoke test
-wine python.exe crates/mt5-bridge-py/tests/test_import.py
-```
-
-Rust-side quality gates:
-
-```bash
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets --all-features -- -D warnings
-cargo test --all-features -p mt5-bridge
-```
-
----
-
-## Author & Contributions
-
-Created and maintained by [**0xbarss**](https://github.com/0xbarss).
-
-Contributions, bug reports, and feature suggestions are welcome! Please check out [**CONTRIBUTING.md**](../../CONTRIBUTING.md) for development guidelines, testing instructions, and commit conventions before submitting pull requests. Feel free to open an issue or pull request at [**github.com/0xbarss/mt5-bridge**](https://github.com/0xbarss/mt5-bridge).
-
----
-
-## License & Disclaimer
-
-This project is licensed under the **[MIT License](../../LICENSE)**.
-
-> **Disclaimer**: This is an **unofficial** open-source project and is not affiliated, associated, authorized, endorsed by, or in any way officially connected with MetaQuotes Ltd. or MetaTrader 5. Trading foreign exchange, CFDs, and cryptocurrencies carries a high level of risk. Always test your code on a Demo account before running live strategies.
+Build trading infrastructure that talks directly to MetaTrader 5.

@@ -127,8 +127,8 @@ bool ApplyServiceConfigValue(const string key, const string val, string &err) {
         return true;
     }
     if (key == "InpPipeSecret") {
-        InpPipeSecret = val;
-        return true;
+        err = SERVICE_CONFIG_FILE + ": " + key + " must not be set in ini file; pass via MT5 global variable from the EA";
+        return false;
     }
     if (key == "InpPipeSDDL") {
         InpPipeSDDL = val;

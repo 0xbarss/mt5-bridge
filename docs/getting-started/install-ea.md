@@ -85,7 +85,7 @@ Set these in the EA inputs when attaching to a chart:
 | `InpMaxTimerBudgetUs` | `uint` | `5000` | Max execution budget per timer tick (µs) |
 | `InpAutoSelectSymbols` | `bool` | `true` | Auto-select queried symbols into Market Watch |
 
-> **Security:** `InpPipeSecret` is the bridge authentication token, not your broker account password. Read it from `MT5_PIPE_SECRET` at runtime — never hardcode it. See [Configuration Reference](../reference/configuration.md).
+> **Security:** `InpPipeSecret` is the bridge authentication token, not your broker account password. Set it in the EA input parameters (not hardcoded). The EA passes it to the service via MT5 global variable — no secret ever touches disk. See [Configuration Reference](../reference/configuration.md).
 
 ## Next Steps
 

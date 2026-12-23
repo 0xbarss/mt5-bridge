@@ -148,6 +148,15 @@ void HandleCopyTicksFrom(long h, const uchar &payload[], uint len) {
     if (send_ticks > count) {
         send_ticks = count;
     }
+
+    // Cap single-frame response below Wine's ~64KB named pipe write buffer limit
+    // (~1260 ticks @ 52 B/tick). status -2 signals the client to bisect into smaller chunks.
+    if (filled > 1200) {
+        uchar e[1];
+        SendResponse(h, -2, e, 0);
+        return;
+    }
+
     SendTicksResponse(h, ticks, send_ticks);
 }
 void HandleCopyTicksRange(long h, const uchar &payload[], uint len) {
@@ -197,9 +206,10 @@ void HandleCopyTicksRange(long h, const uchar &payload[], uint len) {
         return;
     }
 
-    // Cap single-frame response below MAX_PAYLOAD_SIZE (16 MiB / 52 B ~= 319k ticks);
-    // status -2 signals the client to bisect the time range into smaller chunks.
-    if (filled > 350000) {
+    // Cap single-frame response below Wine's ~64KB named pipe write buffer limit
+    // (~1260 ticks @ 52 B/tick). status -2 signals the client to bisect the time
+    // range into smaller chunks (client-side copy_ticks_range bisection).
+    if (filled > 1200) {
         uchar e[1];
         SendResponse(h, -2, e, 0);
         return;

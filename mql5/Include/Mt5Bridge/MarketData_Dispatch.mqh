@@ -50,6 +50,7 @@ bool DispatchRequest(long h) {
         case CMD_DEALS_GET:         HandleDealsGet(h, payload, pay_len);         break;
         case CMD_HISTORY_ORDERS_TOTAL: HandleHistoryOrdersTotal(h, payload, pay_len); break;
         case CMD_HISTORY_ORDERS_GET: HandleHistoryOrdersGet(h, payload, pay_len);   break;
+#ifndef MT5BRIDGE_SERVICE
         case CMD_SUBSCRIBE_TICKS:   HandleSubscribeTicks(h, payload, pay_len);   break;
         case CMD_UNSUBSCRIBE_TICKS: HandleUnsubscribeTicks(h, payload, pay_len); break;
         case CMD_SUBSCRIBE_TRADE:   HandleSubscribeTrade(h);                     break;
@@ -58,6 +59,7 @@ bool DispatchRequest(long h) {
         case CMD_UNSUBSCRIBE_BOOK:  HandleUnsubscribeBook(h, payload, pay_len);  break;
         case CMD_SUBSCRIBE_BARS:    HandleSubscribeBars(h, payload, pay_len);    break;
         case CMD_UNSUBSCRIBE_BARS:  HandleUnsubscribeBars(h, payload, pay_len);  break;
+#endif
         case CMD_PING:              HandlePing(h);                               break;
         case CMD_SYMBOLS_TOTAL:     HandleSymbolsTotal(h);                       break;
         case CMD_SYMBOLS_GET:       HandleSymbolsGet(h, payload, pay_len);       break;

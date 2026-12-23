@@ -655,6 +655,8 @@ pub const CAP_CLOSE_BY: u32 = 1 << 5;
 pub const CAP_TRADE_FIELDS_V2: u32 = 1 << 6;
 /// EA validates the canonical full-request fingerprint on cached idempotent resends.
 pub const CAP_EXTENDED_IDEMPOTENCY: u32 = 1 << 7;
+/// EA advertises an optional MQL5 Service command pipe at `<pipe>_cmd`.
+pub const CAP_SPLIT_PIPE: u32 = 1 << 8;
 
 /// Bitmask of capabilities this bridge build can advertise.
 pub const SUPPORTED_CAPABILITIES: u32 = CAP_ORDER_CHECK

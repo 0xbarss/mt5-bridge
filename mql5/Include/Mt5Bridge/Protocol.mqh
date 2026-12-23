@@ -56,8 +56,9 @@ long  LocalFree(long hMem);
 // Named event used to ask an already-running bridge instance to release the
 // pipe so a freshly started instance (e.g. from the headless startup config)
 // can take over with its new inputs.
-long  CreateEventW(long lpEventAttributes, int bManualReset,
+long  CreateEventW(SECURITY_ATTRIBUTES &lpEventAttributes, int bManualReset,
                    int bInitialState, string lpName);
+long  OpenEventW(uint dwDesiredAccess, int bInheritHandle, string lpName);
 bool  SetEvent(long hEvent);
 bool  ResetEvent(long hEvent);
 uint  WaitForSingleObject(long hHandle, uint dwMilliseconds);
@@ -161,8 +162,55 @@ int   QueryPerformanceFrequency(long &lpFrequency);
 #define CAP_CLOSE_BY            32  // CMD_ORDER_CLOSE_BY (42) / position_by
 #define CAP_TRADE_FIELDS_V2     64  // Extended order_send trailing fields
 #define CAP_EXTENDED_IDEMPOTENCY 128 // Canonical full-request fingerprint on idempotent resends
+#define CAP_SPLIT_PIPE          256  // Optional MQL5 Service command pipe on <pipe>_cmd
 
 #define SUPPORTED_CAPABILITIES  (CAP_ORDER_CHECK | CAP_ORDER_CALC | CAP_BATCH | CAP_BOOK_GET | CAP_KILL_SWITCH | CAP_CLOSE_BY | CAP_TRADE_FIELDS_V2 | CAP_EXTENDED_IDEMPOTENCY)
+
+#define EVENT_OPEN_SYNC        0x00100000 // SYNCHRONIZE access for OpenEventW
+
+string CommandPipeName() { return InpPipeName + "_cmd"; }
+string WakeEventName()   { return "mt5bridge_cmd_event_" + InpPipeName; }
+
+// Create a named Win32 event, optionally protected by an SDDL descriptor.
+long CreateNamedEvent(const bool manual_reset, const bool initial_state,
+                      const string name, const string sddl) {
+    SECURITY_ATTRIBUTES sa;
+    sa.nLength = sizeof(SECURITY_ATTRIBUTES);
+    sa._padding = 0;
+    sa.lpSecurityDescriptor = 0;
+    sa.bInheritHandle = 0;
+    sa._padding2 = 0;
+
+    long pSD = 0;
+    uint sdSize = 0;
+    if (StringLen(sddl) > 0) {
+        if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, 1 /* SDDL_REVISION_1 */, pSD, sdSize) || pSD == 0) {
+            Print("MT5Bridge: FATAL — ConvertStringSecurityDescriptor failed for event; failing closed");
+            return 0;
+        }
+        sa.lpSecurityDescriptor = pSD;
+    }
+
+    long h = CreateEventW(sa, manual_reset ? 1 : 0, initial_state ? 1 : 0, name);
+    if (pSD != 0) LocalFree(pSD);
+    return h;
+}
+
+// The split command pipe is available when the service has created its wake event.
+bool SplitPipeAvailable() {
+    long h = OpenEventW(EVENT_OPEN_SYNC, 0, WakeEventName());
+    if (h == 0) return false;
+    CloseHandle(h);
+    return true;
+}
+
+uint AdvertisedCapabilities() {
+    uint caps = SUPPORTED_CAPABILITIES;
+#ifndef MT5BRIDGE_SERVICE
+    if (SplitPipeAvailable()) caps |= CAP_SPLIT_PIPE;
+#endif
+    return caps;
+}
 
 enum ENUM_SERVER_TIME_CONVENTION {
     SERVER_TIME_FIXED = 0,

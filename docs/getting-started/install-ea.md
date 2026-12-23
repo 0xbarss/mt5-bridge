@@ -27,6 +27,27 @@ The `mt5_bridge.mq5` Expert Advisor runs inside MetaTrader 5 as a named-pipe ser
     MT5Bridge: pipe server ready — waiting for Rust client
     ```
 
+## Optional: Command Pipe Service
+
+The optional MQL5 Service runs order and query commands on a second pipe (`<pipe>_cmd`) so they do not wait for the EA timer or event pump. The EA continues to serve events, subscriptions, and handshakes.
+
+1. Copy [`mql5/Services/mt5_bridge_service.mq5`](../../mql5/Services/mt5_bridge_service.mq5) into MT5's `MQL5/Services/` folder and compile it in MetaEditor (`0 errors, 0 warnings`).
+2. Service instances have no input properties window. Create `MQL5/Files/mt5_bridge_service.ini` with `key=value` lines using the shared input names:
+
+    ```ini
+    InpPipeName=mt5bridge
+    InpPipeSecret=your_pipe_secret
+    ```
+
+3. In the Navigator, right-click **Services → Add Service**, choose `mt5_bridge_service`, then right-click the new service instance and choose **Start**.
+4. Check the **Experts** log for:
+
+    ```text
+    MT5Bridge Service: command pipe ready at \\.\pipe\mt5bridge_cmd
+    ```
+
+The Rust client uses the command pipe automatically when the EA advertises `CAP_SPLIT_PIPE`; set `MT5_SPLIT_PIPE=0` to keep the client on a single pipe. Malformed or unknown settings in the config file fail service startup.
+
 ## Expert Advisor Input Parameters
 
 Set these in the EA inputs when attaching to a chart:

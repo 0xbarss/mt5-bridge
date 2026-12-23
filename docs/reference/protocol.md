@@ -135,6 +135,7 @@ The EA advertises supported optional features as a `uint32` bitmask in the trail
 | 5 | `32` | `CAP_CLOSE_BY` | `CMD_ORDER_CLOSE_BY` (42) / `position_by` |
 | 6 | `64` | `CAP_TRADE_FIELDS_V2` | Extended `CMD_ORDER_SEND` trailing fields |
 | 7 | `128` | `CAP_EXTENDED_IDEMPOTENCY` | Canonical full-request fingerprint on idempotent resends |
+| 8 | `256` | `CAP_SPLIT_PIPE` | Optional MQL5 Service command pipe on `<pipe>_cmd`; base supported mask remains `255` |
 
 ---
 

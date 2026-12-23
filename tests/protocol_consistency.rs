@@ -813,11 +813,14 @@ fn rust_ea_default_magic_matches_ea_input() {
     let ea = ea_source();
     let value = ea
         .lines()
-        .find(|l| l.contains("InpMagicNumber") && l.trim_start().starts_with("input"))
+        .find(|l| {
+            l.contains("InpMagicNumber")
+                && (l.trim_start().starts_with("input") || l.trim_start().starts_with("MT5_INPUT"))
+        })
         .and_then(|l| l.split('=').nth(1))
         .and_then(|s| s.split(';').next())
         .and_then(|s| s.trim().parse::<u64>().ok())
-        .expect("failed to extract InpMagicNumber default from mt5_bridge.mq5");
+        .expect("failed to extract InpMagicNumber default from shared MQL5 inputs");
     assert_eq!(value, mt5_bridge::constants::EA_DEFAULT_MAGIC);
 }
 
@@ -826,10 +829,13 @@ fn rust_ea_enforce_magic_defaults_to_true() {
     let ea = ea_source();
     let value = ea
         .lines()
-        .find(|l| l.contains("InpEnforceMagicNumber") && l.trim_start().starts_with("input"))
+        .find(|l| {
+            l.contains("InpEnforceMagicNumber")
+                && (l.trim_start().starts_with("input") || l.trim_start().starts_with("MT5_INPUT"))
+        })
         .and_then(|l| l.split('=').nth(1))
         .and_then(|s| s.split(';').next())
         .map(|s| s.trim())
-        .expect("failed to extract InpEnforceMagicNumber default from mt5_bridge.mq5");
+        .expect("failed to extract InpEnforceMagicNumber default from shared MQL5 inputs");
     assert_eq!(value, "true");
 }

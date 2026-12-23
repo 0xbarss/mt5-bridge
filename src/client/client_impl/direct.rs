@@ -34,6 +34,8 @@ pub(crate) struct DirectAuth<'a> {
 pub(crate) struct DirectClient {
     runtime: TransportRuntime,
     conn: Arc<PipeConnection>,
+    /// Optional service command-pipe connection negotiated during the handshake.
+    cmd_conn: Option<Arc<PipeConnection>>,
     capabilities: AtomicU32,
     event_callback: Arc<Mutex<Option<Mt5EventCallback>>>,
     raw_event_rx: Arc<tokio::sync::Mutex<mpsc::Receiver<TransportEvent>>>,
@@ -52,6 +54,68 @@ enum TradeOp<'a> {
     Modify {
         ticket: u64,
     },
+}
+
+fn command_pipe_handles(cmd: ProtocolCmd) -> bool {
+    !matches!(
+        cmd,
+        ProtocolCmd::Init
+            | ProtocolCmd::Shutdown
+            | ProtocolCmd::SubscribeTicks
+            | ProtocolCmd::UnsubscribeTicks
+            | ProtocolCmd::SubscribeTrade
+            | ProtocolCmd::UnsubscribeTrade
+            | ProtocolCmd::SubscribeBook
+            | ProtocolCmd::UnsubscribeBook
+            | ProtocolCmd::SubscribeBars
+            | ProtocolCmd::UnsubscribeBars
+            | ProtocolCmd::Stats
+            | ProtocolCmd::TerminalInfo
+            | ProtocolCmd::Version
+    )
+}
+
+fn perform_handshake(
+    conn: &Arc<PipeConnection>,
+    auth: &DirectAuth<'_>,
+    runtime: &TransportRuntime,
+) -> Result<u32> {
+    let env_secret;
+    let auth_token = if auth.password.is_empty() {
+        env_secret = std::env::var("MT5_PIPE_SECRET").unwrap_or_default();
+        env_secret.as_str()
+    } else {
+        auth.password
+    };
+
+    let mut writer = PayloadWriter::new();
+    writer.push_i64(auth.login);
+    writer.push_str(auth_token);
+    writer.push_str(auth.server);
+    writer.push_u32(PROTOCOL_VERSION);
+    let payload = writer.into_bytes();
+
+    let conn = Arc::clone(conn);
+    let outcome = runtime
+        .block_on(async move {
+            conn.request(ProtocolCmd::Init, &payload, CONTROL_TIMEOUT)
+                .await
+        })
+        .unwrap_or(RequestOutcome::UnknownExecution);
+    match outcome {
+        RequestOutcome::Responded { status: 1, payload } => {
+            if payload.len() < 4 {
+                return Ok(0);
+            }
+            let capabilities = u32::from_le_bytes([payload[0], payload[1], payload[2], payload[3]]);
+            if (capabilities & CAP_KILL_SWITCH) == 0 {
+                return Err(Mt5Error::InitFailed(-1));
+            }
+            Ok(capabilities)
+        }
+        RequestOutcome::Responded { status, .. } => Err(Mt5Error::InitFailed(status)),
+        _ => Err(Mt5Error::InitFailed(0)),
+    }
 }
 
 impl DirectClient {
@@ -100,9 +164,10 @@ impl DirectClient {
             )
         };
 
-        let client = Self {
+        let mut client = Self {
             runtime,
             conn,
+            cmd_conn: None,
             capabilities: AtomicU32::new(0),
             event_callback,
             raw_event_rx,
@@ -161,9 +226,10 @@ impl DirectClient {
             )
         };
 
-        let client = Self {
+        let mut client = Self {
             runtime,
             conn,
+            cmd_conn: None,
             capabilities: AtomicU32::new(0),
             event_callback,
             raw_event_rx,
@@ -284,61 +350,103 @@ impl DirectClient {
         }
     }
 
-    fn request(&self, cmd: ProtocolCmd, payload: Vec<u8>, timeout: Duration) -> RequestOutcome {
-        let conn = Arc::clone(&self.conn);
+    fn request_on_conn(
+        &self,
+        conn: &Arc<PipeConnection>,
+        cmd: ProtocolCmd,
+        payload: Vec<u8>,
+        timeout: Duration,
+    ) -> RequestOutcome {
+        let conn = Arc::clone(conn);
         self.runtime
             .block_on(async move { conn.request(cmd, &payload, timeout).await })
             .unwrap_or(RequestOutcome::UnknownExecution)
     }
 
-    fn handshake(&self, auth: DirectAuth<'_>) -> Result<()> {
-        let env_secret;
-        let auth_token = if auth.password.is_empty() {
-            env_secret = std::env::var("MT5_PIPE_SECRET").unwrap_or_default();
-            env_secret.as_str()
-        } else {
-            auth.password
-        };
+    fn request(&self, cmd: ProtocolCmd, payload: Vec<u8>, timeout: Duration) -> RequestOutcome {
+        let conn = self.connection_for(cmd);
+        self.request_on_conn(&conn, cmd, payload, timeout)
+    }
 
-        let mut writer = PayloadWriter::new();
-        writer.push_i64(auth.login);
-        writer.push_str(auth_token);
-        writer.push_str(auth.server);
-        writer.push_u32(PROTOCOL_VERSION);
-
-        match self.request(ProtocolCmd::Init, writer.into_bytes(), CONTROL_TIMEOUT) {
-            RequestOutcome::Responded { status: 1, payload } => {
-                // Read the advertised capability bitmask from the trailing u32.
-                if payload.len() >= 4 {
-                    let capabilities =
-                        u32::from_le_bytes([payload[0], payload[1], payload[2], payload[3]]);
-                    if (capabilities & CAP_KILL_SWITCH) == 0 {
-                        self.kill_connection();
-                        return Err(Mt5Error::InitFailed(-1));
-                    }
-                    self.capabilities.store(capabilities, Ordering::Release);
-                }
-                Ok(())
-            }
-            RequestOutcome::Responded { status, .. } => {
-                self.kill_connection();
-                Err(Mt5Error::InitFailed(status))
-            }
-            _ => {
-                self.kill_connection();
-                Err(Mt5Error::InitFailed(0))
+    fn connection_for(&self, cmd: ProtocolCmd) -> Arc<PipeConnection> {
+        if let Some(cmd_conn) = &self.cmd_conn {
+            if command_pipe_handles(cmd) {
+                return Arc::clone(cmd_conn);
             }
         }
+        Arc::clone(&self.conn)
+    }
+
+    fn handshake(&mut self, auth: DirectAuth<'_>) -> Result<()> {
+        match perform_handshake(&self.conn, &auth, &self.runtime) {
+            Ok(capabilities) => self.capabilities.store(capabilities, Ordering::Release),
+            Err(err) => {
+                self.kill_connection();
+                return Err(err);
+            }
+        }
+
+        #[cfg(windows)]
+        if self.conn.config().split_pipe
+            && (self.capabilities.load(Ordering::Acquire) & CAP_SPLIT_PIPE) != 0
+        {
+            if let Err(err) = self.connect_command_pipe(&auth) {
+                tracing::debug!(error = %err, "command pipe unavailable; using single pipe");
+                self.capabilities
+                    .fetch_and(!CAP_SPLIT_PIPE, Ordering::AcqRel);
+            }
+        }
+        Ok(())
+    }
+
+    #[cfg(windows)]
+    fn connect_command_pipe(&mut self, auth: &DirectAuth<'_>) -> Result<()> {
+        let base_name = self.conn.config().pipe_name.clone();
+        let cmd_name = crate::transport::command_pipe_name(&base_name)?;
+        let wake_name = crate::transport::wake_event_name(&base_name);
+        let cmd_config = ConnectionConfig {
+            pipe_name: cmd_name,
+            connect_retries: 2,
+            connect_retry_delay: Duration::from_millis(50),
+            ..self.conn.config().clone()
+        };
+        let cmd_conn = self.runtime.block_on(async move {
+            PipeConnection::connect_with_priority_and_wake(cmd_config, None, None, Some(&wake_name))
+                .await
+        })??;
+        let cmd_conn = Arc::new(cmd_conn);
+        if let Err(err) = perform_handshake(&cmd_conn, auth, &self.runtime) {
+            let conn = Arc::clone(&cmd_conn);
+            let _ = self.runtime.block_on(async move { conn.kill().await });
+            return Err(err);
+        }
+        self.cmd_conn = Some(cmd_conn);
+        tracing::debug!(pipe = %base_name, "connected split command pipe");
+        Ok(())
     }
 
     fn kill_connection(&self) {
         let conn = Arc::clone(&self.conn);
         let _ = self.runtime.block_on(async move { conn.kill().await });
+        if let Some(cmd_conn) = &self.cmd_conn {
+            let cmd_conn = Arc::clone(cmd_conn);
+            let _ = self.runtime.block_on(async move { cmd_conn.kill().await });
+        }
     }
 
     pub(crate) fn shutdown(&self) -> Result<()> {
         if self.conn.is_alive() {
             let _ = self.request(ProtocolCmd::Shutdown, Vec::new(), SHUTDOWN_TIMEOUT);
+        }
+        if let Some(cmd_conn) = &self.cmd_conn {
+            if cmd_conn.is_alive() {
+                let _ = self.request_on_conn(
+                    cmd_conn,
+                    ProtocolCmd::Shutdown,
+                    Vec::new(),
+                    SHUTDOWN_TIMEOUT,
+                );
+            }
         }
         self.kill_connection();
         Ok(())
@@ -3718,5 +3826,289 @@ mod tests {
         assert_eq!(client.positions().unwrap().len(), 2);
 
         client.shutdown().unwrap();
+    }
+
+    #[test]
+    fn command_pipe_routing_matrix() {
+        for cmd in [
+            ProtocolCmd::Init,
+            ProtocolCmd::Shutdown,
+            ProtocolCmd::SubscribeTicks,
+            ProtocolCmd::UnsubscribeTicks,
+            ProtocolCmd::SubscribeTrade,
+            ProtocolCmd::UnsubscribeTrade,
+            ProtocolCmd::SubscribeBook,
+            ProtocolCmd::UnsubscribeBook,
+            ProtocolCmd::SubscribeBars,
+            ProtocolCmd::UnsubscribeBars,
+            ProtocolCmd::Stats,
+            ProtocolCmd::TerminalInfo,
+            ProtocolCmd::Version,
+        ] {
+            assert!(
+                !command_pipe_handles(cmd),
+                "{cmd:?} must stay on the EA event pipe"
+            );
+        }
+        for cmd in [
+            ProtocolCmd::Ping,
+            ProtocolCmd::Account,
+            ProtocolCmd::OrderSend,
+            ProtocolCmd::OrderSendBatch,
+            ProtocolCmd::OrderClose,
+            ProtocolCmd::OrderCloseBy,
+            ProtocolCmd::OrderModify,
+            ProtocolCmd::OrderCheck,
+            ProtocolCmd::OrderCalcMargin,
+            ProtocolCmd::OrderCalcProfit,
+            ProtocolCmd::Rates,
+            ProtocolCmd::RatesFrom,
+            ProtocolCmd::RatesFromPos,
+            ProtocolCmd::SymTick,
+            ProtocolCmd::SymInfo,
+            ProtocolCmd::PositionsGet,
+            ProtocolCmd::OrdersGet,
+            ProtocolCmd::DealsGet,
+            ProtocolCmd::SymbolsTotal,
+            ProtocolCmd::SymbolsGet,
+            ProtocolCmd::SymbolSelect,
+            ProtocolCmd::CalendarEvents,
+            ProtocolCmd::CalendarCountries,
+            ProtocolCmd::HistoryOrdersTotal,
+            ProtocolCmd::HistoryOrdersGet,
+            ProtocolCmd::BookGet,
+            ProtocolCmd::KillSwitch,
+            ProtocolCmd::TicksFrom,
+            ProtocolCmd::TicksRange,
+        ] {
+            assert!(
+                command_pipe_handles(cmd),
+                "{cmd:?} must use the service command pipe"
+            );
+        }
+    }
+
+    #[test]
+    fn split_pipe_routes_queries_and_shutdown_across_both_pipes() {
+        let (main_client, mut main_server) = tokio::io::duplex(64 * 1024);
+        let (cmd_client, mut cmd_server) = tokio::io::duplex(64 * 1024);
+        let main_seen = Arc::new(Mutex::new(Vec::new()));
+        let cmd_seen = Arc::new(Mutex::new(Vec::new()));
+
+        let main_seen_srv = Arc::clone(&main_seen);
+        let main_thread = std::thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            rt.block_on(async move {
+                loop {
+                    let frame = match read_frame(&mut main_server).await {
+                        Ok(f) => f,
+                        Err(_) => break,
+                    };
+                    let cmd_id = frame.header.id;
+                    let req_id = frame.header.request_id;
+                    main_seen_srv.lock().unwrap().push(cmd_id);
+                    match cmd_id {
+                        x if x == ProtocolCmd::Init as u16 => {
+                            let caps = (SUPPORTED_CAPABILITIES | CAP_SPLIT_PIPE).to_le_bytes();
+                            write_frame(
+                                &mut main_server,
+                                PacketKind::Response,
+                                cmd_id,
+                                1,
+                                req_id,
+                                &caps,
+                            )
+                            .await
+                            .unwrap();
+                        }
+                        x if x == ProtocolCmd::Version as u16 => {
+                            let mut payload = Vec::new();
+                            payload.extend_from_slice(&1234i32.to_le_bytes());
+                            payload.extend_from_slice(&5678i32.to_le_bytes());
+                            let date = b"Dec 23 2026";
+                            payload.extend_from_slice(&(date.len() as u32).to_le_bytes());
+                            payload.extend_from_slice(date);
+                            write_frame(
+                                &mut main_server,
+                                PacketKind::Response,
+                                cmd_id,
+                                1,
+                                req_id,
+                                &payload,
+                            )
+                            .await
+                            .unwrap();
+                        }
+                        x if x == ProtocolCmd::Shutdown as u16 => {
+                            write_frame(
+                                &mut main_server,
+                                PacketKind::Response,
+                                cmd_id,
+                                1,
+                                req_id,
+                                &[],
+                            )
+                            .await
+                            .unwrap();
+                            break;
+                        }
+                        _ => {
+                            write_frame(
+                                &mut main_server,
+                                PacketKind::Response,
+                                cmd_id,
+                                -1,
+                                req_id,
+                                &[],
+                            )
+                            .await
+                            .unwrap();
+                        }
+                    }
+                }
+            });
+        });
+
+        let cmd_seen_srv = Arc::clone(&cmd_seen);
+        let cmd_thread = std::thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            rt.block_on(async move {
+                loop {
+                    let frame = match read_frame(&mut cmd_server).await {
+                        Ok(f) => f,
+                        Err(_) => break,
+                    };
+                    let cmd_id = frame.header.id;
+                    let req_id = frame.header.request_id;
+                    cmd_seen_srv.lock().unwrap().push(cmd_id);
+                    match cmd_id {
+                        x if x == ProtocolCmd::Init as u16 => {
+                            let caps = SUPPORTED_CAPABILITIES.to_le_bytes();
+                            write_frame(
+                                &mut cmd_server,
+                                PacketKind::Response,
+                                cmd_id,
+                                1,
+                                req_id,
+                                &caps,
+                            )
+                            .await
+                            .unwrap();
+                        }
+                        x if x == ProtocolCmd::Ping as u16 => {
+                            let mut payload = Vec::new();
+                            payload.extend_from_slice(&1_700_000_000i64.to_le_bytes());
+                            payload.extend_from_slice(&42_000u64.to_le_bytes());
+                            payload.extend_from_slice(&PROTOCOL_VERSION.to_le_bytes());
+                            write_frame(
+                                &mut cmd_server,
+                                PacketKind::Response,
+                                cmd_id,
+                                1,
+                                req_id,
+                                &payload,
+                            )
+                            .await
+                            .unwrap();
+                        }
+                        x if x == ProtocolCmd::Shutdown as u16 => {
+                            write_frame(
+                                &mut cmd_server,
+                                PacketKind::Response,
+                                cmd_id,
+                                1,
+                                req_id,
+                                &[],
+                            )
+                            .await
+                            .unwrap();
+                            break;
+                        }
+                        _ => {
+                            write_frame(
+                                &mut cmd_server,
+                                PacketKind::Response,
+                                cmd_id,
+                                -1,
+                                req_id,
+                                &[],
+                            )
+                            .await
+                            .unwrap();
+                        }
+                    }
+                }
+            });
+        });
+
+        let mut client = Mt5Client::from_stream(
+            main_client,
+            ConnectionConfig::default(),
+            12345,
+            "secret",
+            "Demo-Server",
+            true,
+        )
+        .unwrap();
+
+        let cmd_conn = Arc::new(
+            client
+                .direct
+                .runtime
+                .block_on(async move {
+                    PipeConnection::from_stream_with_priority(
+                        cmd_client,
+                        ConnectionConfig::default(),
+                        None,
+                        None,
+                    )
+                })
+                .unwrap(),
+        );
+        perform_handshake(
+            &cmd_conn,
+            &DirectAuth {
+                login: 12345,
+                password: "secret",
+                server: "Demo-Server",
+            },
+            &client.direct.runtime,
+        )
+        .unwrap();
+        client.direct.cmd_conn = Some(cmd_conn);
+
+        let ping = client.ping().unwrap();
+        assert_eq!(ping.protocol, PROTOCOL_VERSION);
+        let version = client.version().unwrap();
+        assert_eq!(version.build, 1234);
+        assert_eq!(version.mql_build, 5678);
+        assert_eq!(version.release_date, "Dec 23 2026");
+
+        client.shutdown().unwrap();
+        main_thread.join().unwrap();
+        cmd_thread.join().unwrap();
+
+        assert_eq!(
+            *main_seen.lock().unwrap(),
+            vec![
+                ProtocolCmd::Init as u16,
+                ProtocolCmd::Version as u16,
+                ProtocolCmd::Shutdown as u16,
+            ]
+        );
+        assert_eq!(
+            *cmd_seen.lock().unwrap(),
+            vec![
+                ProtocolCmd::Init as u16,
+                ProtocolCmd::Ping as u16,
+                ProtocolCmd::Shutdown as u16,
+            ]
+        );
     }
 }

@@ -20,6 +20,7 @@
 
 
 #include "../Include/Mt5Bridge/Protocol.mqh"
+#include "../Include/Mt5Bridge/Inputs.mqh"
 #include "../Include/Mt5Bridge/Auth.mqh"
 #include "../Include/Mt5Bridge/Takeover.mqh"
 #include "../Include/Mt5Bridge/Orders_Cache.mqh"
@@ -40,38 +41,6 @@
 #include "../Include/Mt5Bridge/MarketData_Calendar.mqh"
 #include "../Include/Mt5Bridge/MarketData_Dispatch.mqh"
 #include "../Include/Mt5Bridge/Queues.mqh"
-
-//---- EA input
-input int    InpMagicNumber          = 20240101;    // Magic number for bridge orders
-input string InpPipeName             = "mt5bridge"; // Custom Named Pipe Name
-input string InpPipeSecret           = "";          // Shared secret for client authentication (required by default)
-input bool   InpRequireSecret        = true;        // Require non-empty InpPipeSecret on initialization (set false to opt out)
-input bool   InpEnforceMagicNumber   = true;       // Reject close/modify/send for magic not matching InpMagicNumber
-input string InpPipeSDDL             = "D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;OW)"; // SDDL security descriptor restricting access to owner, local system & admins
-input bool   InpConvertToUTC         = true;        // Convert history timestamps to UTC (set false for raw broker time)
-input ENUM_SERVER_TIME_CONVENTION InpServerTimeConvention = SERVER_TIME_NEW_YORK_DST; // Broker server clock convention when converting to UTC
-input int    InpServerUtcOffsetHours = 2;           // Fixed server UTC offset (-14..14), used with SERVER_TIME_FIXED
-input int    InpTimerIntervalMs      = 1;           // Timer polling interval in milliseconds (default 1ms on tuned VPS)
-input int    InpMaxRequestsPerTimer  = 64;          // Max pipe requests serviced per timer tick (prevents UI starvation)
-input uint   InpMaxTimerBudgetUs     = 5000;        // Max execution budget per timer tick in microseconds (5000us = 5ms)
-input bool   InpAutoSelectSymbols    = true;        // Automatically select queried/traded symbols into Market Watch
-input long   InpConfigGeneration     = 0;           // Monotonic config version; a higher value takes over an older running instance
-input int    InpTakeoverTimeoutMs    = 5000;        // Max wait for the existing instance to release the pipe (ms)
-input bool   InpCloseStaleCharts     = false;       // Close every other chart after taking over (headless: one chart only)
-input bool   InpEnableKillSwitch     = false;       // Emergency kill switch: immediately block all outgoing orders
-input bool   InpKillSwitchAutoTrip   = false;       // Auto-trip kill switch on risk breach (daily loss / drawdown)
-input double InpKillSwitchMaxDailyLoss = 0.0;       // Max daily loss (deposit currency) before auto-trip (0 = disabled)
-input double InpKillSwitchMaxDrawdownPct = 0.0;     // Max drawdown %% from day-start equity before auto-trip (0 = disabled)
-input bool   InpRequireStopLoss      = true;        // Reject orders without a stop loss (set false to opt out)
-input bool   InpRequireLiveAck       = true;        // Require explicit acknowledgement when running on a live (real) account
-input bool   InpLiveAckAcknowledged  = false;       // Set true to acknowledge live account trading
-input double InpMaxVolumePerOrder    = 10.0;        // Max volume allowed for a single order (0 = unlimited)
-input uint   InpMaxDeviation         = 100;         // Max allowed slippage deviation in points (0 = unlimited)
-input bool   InpLatencyTrace         = false;       // Enable QPC latency trace ring (flushed on deinit)
-input bool   InpUseTimeBeginPeriod   = false;       // Request 1ms Windows timer resolution via timeBeginPeriod(1)
-input uint   InpHotPollUs            = 0;           // Optional hot-poll window (us) after serving a request (0 = disabled)
-input bool   InpServicePipeInEvents  = true;        // Service pipe requests from OnTick, OnBookEvent, and OnTradeTransaction
-input uint   InpWriteStallUs         = 1000000;     // Max stalled write duration (us) before resetting a dead reader (1000000 = 1s)
 
 bool g_servicing_pipe = false;
 uchar g_book_batch[];
@@ -123,7 +92,7 @@ int OnInit() {
     }
 
     g_pipe_path = "\\\\.\\pipe\\" + InpPipeName;
-    g_takeover_event = CreateEventW(0, 1 /* manual reset */, 0, TakeoverEventName());
+    g_takeover_event = CreateNamedEvent(true, false, TakeoverEventName(), "");
     if (g_takeover_event == 0)
         Print("MT5Bridge: WARNING — could not create takeover event; existing-instance refresh disabled");
 

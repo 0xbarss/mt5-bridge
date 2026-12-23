@@ -190,9 +190,11 @@ class Bridge(Adapter):
         if not secret:
             raise RuntimeError("MT5_PIPE_SECRET environment variable is required")
         # Retry on "Pipe busy" — the MQL5 EA needs time to recreate the
-        # named pipe instance after a previous client disconnects.
+        # named pipe instance after a previous client disconnects. Under
+        # Wine this can take tens of seconds, so be patient.
+        time.sleep(3.0)
         last_err: str | None = None
-        for _ in range(15):
+        for _ in range(60):
             try:
                 self.c = mb.Client.connect_with_secret(secret)
                 return
@@ -279,7 +281,7 @@ class Bridge(Adapter):
         if self.c is not None:
             self.c.shutdown()
             # Give the MQL5 EA time to detect disconnect and recreate the pipe.
-            time.sleep(0.2)
+            time.sleep(1.0)
             self.c = None
 
 

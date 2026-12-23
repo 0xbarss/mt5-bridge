@@ -1,13 +1,17 @@
-"""Orchestrator: run scenarios for both libraries in ABBA order.
+"""Orchestrator: run all scenarios for both libraries in ABBA order.
+
+Each worker.py invocation connects once, runs every scenario for one
+library with a single client connection, then disconnects. This avoids
+named-pipe reconnect churn ("Pipe busy" under Wine).
 
 Usage::
 
     python run.py [--scenario s02|s03|s06|s10|all] [--rounds R] [--n N] \
         [--warmup W] [--symbol SYM] [--out results/<dir>]
 
-Launches `worker.py` as separate processes (process isolation per fairness rule
-#3), interleaves official/bridge in ABBA order for R rounds, saves each
-worker's JSON plus an `env.json` manifest.
+Launches `worker.py` as separate processes (process isolation per fairness
+rule #3), interleaves official/bridge in ABBA order for R rounds, saves
+each worker's JSON plus an `env.json` manifest.
 """
 
 from __future__ import annotations
@@ -47,11 +51,11 @@ def env_manifest() -> dict:
     }
 
 
-def run_worker(lib: str, scenario: str, n: int, warmup: int, symbol: str) -> dict:
+def run_worker(lib: str, scenarios: list[str], n: int, warmup: int, symbol: str) -> list[dict]:
     cmd = [
         sys.executable, WORKER,
         "--lib", lib,
-        "--scenario", scenario,
+        "--scenarios", ",".join(scenarios),
         "--n", str(n),
         "--warmup", str(warmup),
         "--symbol", symbol,
@@ -59,17 +63,14 @@ def run_worker(lib: str, scenario: str, n: int, warmup: int, symbol: str) -> dic
     proc = subprocess.run(cmd, capture_output=True, text=True)
     if proc.returncode != 0:
         raise RuntimeError(
-            f"worker failed ({lib}/{scenario}): {proc.stderr.strip()}"
+            f"worker failed ({lib}): {proc.stderr.strip()}"
         )
-    # Last non-empty line is the JSON payload.
-    last = None
+    records = []
     for line in proc.stdout.splitlines():
         line = line.strip()
         if line:
-            last = line
-    if last is None:
-        raise RuntimeError(f"worker produced no output ({lib}/{scenario})")
-    return json.loads(last)
+            records.append(json.loads(line))
+    return records
 
 
 def main() -> int:
@@ -111,18 +112,18 @@ def main() -> int:
     env["symbol"] = a.symbol
     (out_dir / "env.json").write_text(json.dumps(env, indent=2))
 
-    # ABBA interleaving: round r, scenario s, order ABBA if r even else BAAB.
+    # ABBA interleaving at round level: each worker runs all scenarios for
+    # one lib with one connection. Round 0: official then bridge; round 1:
+    # bridge then official; alternating to cancel clock drift.
     records = []
-    round_idx = 0
     for r in range(a.rounds):
-        for s in scenarios:
-            order = ["official", "bridge"] if (r % 2 == 0) else ["bridge", "official"]
-            for lib in order:
-                rec = run_worker(lib, s, a.n, a.warmup, a.symbol)
+        order = ["official", "bridge"] if (r % 2 == 0) else ["bridge", "official"]
+        for lib in order:
+            recs = run_worker(lib, scenarios, a.n, a.warmup, a.symbol)
+            for rec in recs:
                 rec["round"] = r
                 rec["order_index"] = len(records)
                 records.append(rec)
-                round_idx += 1
 
     # Write raw results as JSONL (one line per run).
     # Append mode so multiple `run.py` invocations (e.g. per-scenario) accumulate.

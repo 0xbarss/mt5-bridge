@@ -1,11 +1,14 @@
-"""Worker: run one scenario for one library in a single process.
+"""Worker: run all scenarios for one library in a single process with one
+client connection. Connects once, runs every scenario against the shared
+connection, then disconnects. This avoids named-pipe reconnect churn
+("Pipe busy" under Wine).
 
 Usage::
 
-    python worker.py --lib official|bridge --scenario s02|s03|s06|s10 \
+    python worker.py --lib official|bridge --scenarios all \
         [--n N] [--warmup W] [--symbol SYM]
 
-Writes one JSON object to stdout with keys: lib, scenario, env, result.
+Writes one JSON object per scenario to stdout.
 """
 
 from __future__ import annotations
@@ -32,45 +35,52 @@ def env_snapshot() -> dict:
 
 
 def main() -> int:
-    p = argparse.ArgumentParser(description="Run one benchmark scenario for one library")
+    p = argparse.ArgumentParser(
+        description="Run all scenarios for one library with one client connection"
+    )
     p.add_argument("--lib", choices=["official", "bridge"], required=True)
-    p.add_argument("--scenario", choices=sorted(SCENARIOS), required=True)
+    p.add_argument(
+        "--scenarios", default="all",
+        help=f"Comma-separated scenario ids, or 'all'",
+    )
     p.add_argument("--n", type=int, default=10_000)
     p.add_argument("--warmup", type=int, default=1_000)
     p.add_argument("--symbol", default="EURUSD")
     a = p.parse_args()
 
+    if a.scenarios == "all":
+        scenario_ids = list(SCENARIOS.keys())
+    else:
+        scenario_ids = [s.strip() for s in a.scenarios.split(",")]
+
     cls = ADAPTERS[a.lib]
     lib = cls()
-    scenario_cls = SCENARIOS[a.scenario]
-    # Scenarios that accept a symbol constructor arg.
-    symbol_scenarios = ("s02", "s03", "s04", "s06", "s07", "s08", "s10", "s11", "s12")
-    if a.scenario in symbol_scenarios:
-        scenario = scenario_cls(symbol=a.symbol)
-    else:
-        scenario = scenario_cls()
-
-    # s01 manages its own connect() inside run() (cold-start measurement);
-    # all other scenarios expect the adapter to be pre-connected.
-    if a.scenario != "s01":
-        lib.connect()
+    lib.connect()
     try:
-        result = scenario.run(lib, n=a.n, warmup=a.warmup)
-    finally:
-        if a.scenario != "s01":
-            lib.shutdown()
-        else:
-            # s01 calls shutdown() inside run() after measuring.
-            pass
+        for scenario_id in scenario_ids:
+            scenario_cls = SCENARIOS[scenario_id]
+            symbol_scenarios = (
+                "s02", "s03", "s04", "s06", "s07", "s08", "s10", "s11", "s12",
+            )
+            if scenario_id in symbol_scenarios:
+                scenario = scenario_cls(symbol=a.symbol)
+            else:
+                scenario = scenario_cls()
 
-    out = {
-        "lib": a.lib,
-        "scenario": a.scenario,
-        "env": env_snapshot(),
-        "result": result,
-    }
-    json.dump(out, sys.stdout)
-    print()  # newline
+            result = scenario.run(lib, n=a.n, warmup=a.warmup)
+
+            out = {
+                "lib": a.lib,
+                "scenario": scenario_id,
+                "env": env_snapshot(),
+                "result": result,
+            }
+            json.dump(out, sys.stdout)
+            print()
+            sys.stdout.flush()
+    finally:
+        lib.shutdown()
+
     return 0
 
 

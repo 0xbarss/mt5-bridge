@@ -3,10 +3,10 @@
 //| MT5 Bridge — history orders/deals handlers.                      |
 //+------------------------------------------------------------------+
 
-// Packed deal record size (matches Rust Mt5Deal: 196 bytes).
-#define DEAL_PACKED_SIZE  196
+// Packed deal record size (matches Rust Mt5Deal: 204 bytes).
+#define DEAL_PACKED_SIZE  204
 // Cap single-frame response below Wine's ~64KB named pipe write buffer limit
-// (~280 deals @ 196 B/deal). status -2 signals the client to bisect the time
+// (~313 deals @ 204 B/deal). status -2 signals the client to bisect the time
 // range into smaller chunks.
 #define DEAL_LIST_CAPACITY   280
 

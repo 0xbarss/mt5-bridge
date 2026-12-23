@@ -51,7 +51,7 @@ Entry point to all `mt5-bridge` documentation. Choose the path that matches what
 | Pipe secret lifecycle, rotation, ACL | [Secret Lifecycle and Pipe ACL](concepts/secret-lifecycle.md) |
 | Binary wire protocol, command table, struct layouts | [Protocol Specification](reference/protocol.md) |
 | Protocol version evolution and migration | [Protocol & API Migration Guide](migration/upgrading.md) |
-| Performance benchmarks and latency | [Benchmarks](benchmarks.md) |
+| Performance benchmarks and latency | [Benchmarks](benchmarks/README.md) |
 
 ## I have a problem
 
@@ -71,7 +71,7 @@ Entry point to all `mt5-bridge` documentation. Choose the path that matches what
 | [Architecture](concepts/architecture.md) | IPC architecture, security model, trade execution state machine |
 | [Trading](guides/placing-orders.md) | Market orders, pending orders, error handling, `OrderManager` reconciliation |
 | [Streaming](guides/streaming.md) | Push vs polling streams, backpressure policies, Python event streaming |
-| [Benchmarks](benchmarks.md) | Latency, throughput, fanout, jitter stats |
+| [Benchmarks](benchmarks/README.md) | Latency, throughput, fanout, jitter stats |
 | [Multi-Instance](guides/multi-terminal.md) | Running multiple MT5 terminals/accounts concurrently |
 | [Troubleshooting](troubleshooting.md) | Common issues & fixes |
 | [Examples](examples.md) | Consolidated code examples (1–15 + Python) |

@@ -1,6 +1,6 @@
 # Rust API Reference
 
-Comprehensive reference for public structs, enums, methods, and functions in `mt5-bridge`.
+Comprehensive reference for public structs, enums, methods, and functions in `mt5-bridge` (version 0.9.0).
 
 ## Getting Started
 

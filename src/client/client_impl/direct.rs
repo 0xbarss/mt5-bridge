@@ -21,7 +21,7 @@ use tracing::debug;
 
 const QUERY_LIST_CAPACITY: usize = 4096;
 /// Max deals per page — keeps each response frame under Wine's ~64KB pipe buffer
-/// (~280 deals @ 196 B/deal).
+/// (~280 deals @ 204 B/deal).
 const DEAL_LIST_CAPACITY: usize = 280;
 const CONTROL_TIMEOUT: Duration = Duration::from_secs(5);
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(2);

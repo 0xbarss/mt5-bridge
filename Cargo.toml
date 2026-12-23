@@ -5,7 +5,7 @@ resolver = "2"
 
 [package]
 name = "mt5-bridge"
-version = "0.8.0"
+version = "0.9.0"
 edition = "2021"
 rust-version = "1.81"
 authors = ["0xbarss <https://github.com/0xbarss>"]

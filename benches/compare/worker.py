@@ -43,16 +43,25 @@ def main() -> int:
     cls = ADAPTERS[a.lib]
     lib = cls()
     scenario_cls = SCENARIOS[a.scenario]
-    if a.scenario in ("s02", "s03", "s04", "s05", "s06", "s07", "s08", "s09", "s10", "s11", "s12"):
+    # Scenarios that accept a symbol constructor arg.
+    symbol_scenarios = ("s02", "s03", "s04", "s06", "s07", "s08", "s10", "s11", "s12")
+    if a.scenario in symbol_scenarios:
         scenario = scenario_cls(symbol=a.symbol)
     else:
         scenario = scenario_cls()
 
-    lib.connect()
+    # s01 manages its own connect() inside run() (cold-start measurement);
+    # all other scenarios expect the adapter to be pre-connected.
+    if a.scenario != "s01":
+        lib.connect()
     try:
         result = scenario.run(lib, n=a.n, warmup=a.warmup)
     finally:
-        lib.shutdown()
+        if a.scenario != "s01":
+            lib.shutdown()
+        else:
+            # s01 calls shutdown() inside run() after measuring.
+            pass
 
     out = {
         "lib": a.lib,

@@ -189,7 +189,19 @@ class Bridge(Adapter):
         secret = os.environ.get("MT5_PIPE_SECRET")
         if not secret:
             raise RuntimeError("MT5_PIPE_SECRET environment variable is required")
-        self.c = mb.Client.connect_with_secret(secret)
+        # Retry on "Pipe busy" — the MQL5 EA needs time to recreate the
+        # named pipe instance after a previous client disconnects.
+        last_err: str | None = None
+        for _ in range(15):
+            try:
+                self.c = mb.Client.connect_with_secret(secret)
+                return
+            except mb.Mt5Error as exc:
+                last_err = str(exc)
+                if "Pipe busy" not in last_err:
+                    raise
+                time.sleep(1.0)
+        raise RuntimeError(f"failed to connect to bridge pipe: {last_err}")
 
     def account_info(self) -> Any:
         return self.c.account_info()  # type: ignore[no-any-return]
@@ -266,6 +278,9 @@ class Bridge(Adapter):
     def shutdown(self) -> None:
         if self.c is not None:
             self.c.shutdown()
+            # Give the MQL5 EA time to detect disconnect and recreate the pipe.
+            time.sleep(0.2)
+            self.c = None
 
 
 ADAPTERS = {"official": Official, "bridge": Bridge}

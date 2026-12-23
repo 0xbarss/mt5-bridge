@@ -83,11 +83,19 @@ def aggregate(records: list[dict]) -> dict[str, Any]:
                     if "latency_ns" in sub:
                         all_latencies.extend(sub["latency_ns"])
                     if "wall_ns" in sub:
-                        wall_ns_list.extend(sub["wall_ns"])
+                        wn = sub["wall_ns"]
+                        if isinstance(wn, list):
+                            wall_ns_list.extend(wn)
+                        else:
+                            wall_ns_list.append(wn)
                     if "calls_per_s" in sub:
                         calls_per_s_list.append(sub["calls_per_s"])
             if "wall_ns" in r:
-                wall_ns_list.extend(r["wall_ns"])
+                wn = r["wall_ns"]
+                if isinstance(wn, list):
+                    wall_ns_list.extend(wn)
+                else:
+                    wall_ns_list.append(wn)
             if "calls_per_s" in r:
                 calls_per_s_list.append(r["calls_per_s"])
 

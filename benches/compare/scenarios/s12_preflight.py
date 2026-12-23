@@ -90,7 +90,7 @@ class S12Preflight:
             "symbol": self.symbol,
             "n": n,
             "warmup": warmup,
-            "cases": [c["label"] for c in cases],
+            "cases": [c[0] for c in cases],
             "rejected_count": rejected_count,
             "total_count": len(results),
             "latency_ns": latencies,

@@ -71,6 +71,7 @@ input bool   InpLatencyTrace         = false;       // Enable QPC latency trace 
 input bool   InpUseTimeBeginPeriod   = false;       // Request 1ms Windows timer resolution via timeBeginPeriod(1)
 input uint   InpHotPollUs            = 0;           // Optional hot-poll window (us) after serving a request (0 = disabled)
 input bool   InpServicePipeInEvents  = true;        // Service pipe requests from OnTick, OnBookEvent, and OnTradeTransaction
+input uint   InpWriteStallUs         = 1000000;     // Max stalled write duration (us) before resetting a dead reader (1000000 = 1s)
 
 bool g_servicing_pipe = false;
 uchar g_book_batch[];
@@ -99,7 +100,10 @@ int OnInit() {
     }
 
     // Initialize the runtime kill switch from InpEnableKillSwitch.
+    g_write_stall_us    = (InpWriteStallUs > 0) ? InpWriteStallUs : 1000000;
+    g_tx_pump_budget_us = (InpMaxTimerBudgetUs > 0) ? InpMaxTimerBudgetUs : 5000;
     KillSwitchInit();
+    InitCidIndex();
     TraceInit(InpLatencyTrace);
     if (InpUseTimeBeginPeriod) {
         timeBeginPeriod(1);
@@ -341,7 +345,13 @@ void OnTimer() {
         return;
     }
 
-    // 1. Service a bounded number of requests per timer tick to prevent starving MT5's event loop.
+    // 1. Flush any partially written or queued outbound frames first.
+    if (!TxPump(g_client, InpMaxTimerBudgetUs)) {
+        ResetPipeServer("outbound pump failed");
+        return;
+    }
+
+    // 2. Service a bounded number of requests per timer tick to prevent starving MT5's event loop.
     if (ServicePipe(InpMaxTimerBudgetUs, InpMaxRequestsPerTimer) < 0) return;
 
     if (!g_closing && IsAuthenticated()) {
@@ -358,6 +368,11 @@ void OnTimer() {
 // Low-latency event-driven tick handler (protocol v5+ push model)
 void OnTick() {
     if (!g_running || g_client == INVALID_HANDLE) return;
+
+    if (!TxPump(g_client, InpMaxTimerBudgetUs)) {
+        ResetPipeServer("outbound pump failed");
+        return;
+    }
 
     if (InpServicePipeInEvents) {
         if (ServicePipe(InpMaxTimerBudgetUs, InpMaxRequestsPerTimer) < 0) return;
@@ -388,6 +403,10 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
                         const MqlTradeResult &result) {
     if (!g_running || !g_trade_subscription)
         return;
+
+    if (g_client != INVALID_HANDLE && !TxPump(g_client, InpMaxTimerBudgetUs)) {
+        ResetPipeServer("outbound pump failed");
+    }
 
     bool has_deal = (trans.deal > 0 && HistoryDealSelect(trans.deal));
     string cmt = request.comment;
@@ -448,6 +467,11 @@ void OnBookEvent(const string &symbol) {
     if (!g_running || g_client == INVALID_HANDLE)
         return;
 
+    if (!TxPump(g_client, InpMaxTimerBudgetUs)) {
+        ResetPipeServer("outbound pump failed");
+        return;
+    }
+
     if (InpServicePipeInEvents) {
         if (ServicePipe(InpMaxTimerBudgetUs, InpMaxRequestsPerTimer) < 0) return;
     }
@@ -499,8 +523,8 @@ void OnBookEvent(const string &symbol) {
             for (int k = 8; k < 16; k++) g_book_batch[off + k] = 0;
             ArrayCopy(g_book_batch, payload, off + 16, 0, 72);
         }
-        if (!PipeWriteExact(g_client, g_book_batch, (uint)total_bytes)) {
-            g_tx_failed = true;
+        TxEnqueueBookBatch(symbol, g_book_batch, total_bytes);
+        if (!TxPump(g_client, InpMaxTimerBudgetUs)) {
             ResetPipeServer("failed to write book batch to pipe");
         }
     }

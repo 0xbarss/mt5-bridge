@@ -133,6 +133,7 @@ void ResetPipeServer(const string reason) {
     g_closing    = false;
     g_closing_deadline_us = 0;
     g_tx_failed  = false;
+    TxReset(false);
     g_tick_seq   = 0;
     g_book_seq   = 0;
     g_bar_seq    = 0;

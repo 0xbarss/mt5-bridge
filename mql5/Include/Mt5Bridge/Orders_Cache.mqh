@@ -104,6 +104,166 @@ int FindCachedOrderIndex(const string cid) {
     return -1;
 }
 
+//---- Incremental client_order_id history index (avoids 25h HistorySelect on every new order)
+#define CID_INDEX_CAP 4096
+#define CID_INDEX_MAX_LOAD 2048
+
+struct CidIndexEntry {
+    string cid;
+    ulong  ticket;
+    bool   used;
+};
+
+CidIndexEntry g_cid_index[CID_INDEX_CAP];
+int      g_cid_index_count = 0;
+datetime g_cid_watermark   = 0;
+bool     g_cid_index_valid = false;
+
+uint CidHash(const string s) {
+    uint h = 2166136261;
+    int len = StringLen(s);
+    for (int i = 0; i < len; i++) {
+        h ^= (uint)StringGetCharacter(s, i);
+        h *= 16777619;
+    }
+    return h;
+}
+
+bool CidIndexPut(const string cid, const ulong ticket) {
+    if (StringLen(cid) == 0 || ticket == 0) return true;
+    uint mask = (uint)(CID_INDEX_CAP - 1);
+    uint idx = CidHash(cid) & mask;
+    for (int probe = 0; probe < CID_INDEX_CAP; probe++) {
+        uint slot = (idx + (uint)probe) & mask;
+        if (!g_cid_index[slot].used) {
+            if (g_cid_index_count >= CID_INDEX_MAX_LOAD) return false;
+            g_cid_index[slot].cid    = cid;
+            g_cid_index[slot].ticket = ticket;
+            g_cid_index[slot].used   = true;
+            g_cid_index_count++;
+            return true;
+        }
+        if (g_cid_index[slot].cid == cid) {
+            // Keep the latest ticket for this cid (ignores already-indexed tickets).
+            if (ticket > g_cid_index[slot].ticket) {
+                g_cid_index[slot].ticket = ticket;
+            }
+            return true;
+        }
+    }
+    return false;
+}
+
+ulong CidIndexGet(const string cid) {
+    if (StringLen(cid) == 0) return 0;
+    uint mask = (uint)(CID_INDEX_CAP - 1);
+    uint idx = CidHash(cid) & mask;
+    for (int probe = 0; probe < CID_INDEX_CAP; probe++) {
+        uint slot = (idx + (uint)probe) & mask;
+        if (!g_cid_index[slot].used) return 0;
+        if (g_cid_index[slot].cid == cid) return g_cid_index[slot].ticket;
+    }
+    return 0;
+}
+
+void RefreshCidIndex() {
+    if (!g_cid_index_valid) return;
+    datetime now = TimeCurrent();
+    datetime to = now + 60;
+    datetime from = (g_cid_watermark > 3600) ? (g_cid_watermark - 3600) : 0;
+    if (!HistorySelect(from, to)) {
+        g_cid_index_valid = false;
+        return;
+    }
+    int total = HistoryOrdersTotal();
+    for (int i = 0; i < total; i++) {
+        ulong t = HistoryOrderGetTicket(i);
+        if (t == 0) continue;
+        string cid = ExtractClientOrderId(HistoryOrderGetString(t, ORDER_COMMENT));
+        if (StringLen(cid) > 0) {
+            if (!CidIndexPut(cid, t)) {
+                g_cid_index_valid = false;
+                return;
+            }
+        }
+    }
+    g_cid_watermark = now;
+}
+
+void InitCidIndex() {
+    for (int i = 0; i < CID_INDEX_CAP; i++) {
+        g_cid_index[i].used   = false;
+        g_cid_index[i].ticket = 0;
+    }
+    g_cid_index_count = 0;
+    datetime now = TimeCurrent();
+    g_cid_watermark   = (now > 86400) ? (now - 86400) : 0;
+    g_cid_index_valid = true;
+    RefreshCidIndex();
+}
+
+bool MatchHistoricalTicket(const ulong ticket, const string cid, const string req_symbol, int req_otype,
+                           double req_volume, double req_sl, double req_tp,
+                           uint &retcode, ulong &deal, ulong &order,
+                           ulong &position, double &vol, double &price) {
+    if (ticket == 0) return false;
+
+    string cmt = HistoryOrderGetString(ticket, ORDER_COMMENT);
+    if (ExtractClientOrderId(cmt) != cid) return false;
+    if (HistoryOrderGetString(ticket, ORDER_SYMBOL) != req_symbol) return false;
+    if ((int)HistoryOrderGetInteger(ticket, ORDER_TYPE) != req_otype) return false;
+
+    double requested = HistoryOrderGetDouble(ticket, ORDER_VOLUME_INITIAL);
+    if (MathAbs(requested - req_volume) > 1e-9) return false;
+    double hist_sl = HistoryOrderGetDouble(ticket, ORDER_SL);
+    if (MathAbs(hist_sl - req_sl) > 1e-8) return false;
+    double hist_tp = HistoryOrderGetDouble(ticket, ORDER_TP);
+    if (MathAbs(hist_tp - req_tp) > 1e-8) return false;
+
+    int state = (int)HistoryOrderGetInteger(ticket, ORDER_STATE);
+    if (state == ORDER_STATE_PLACED) {
+        // The original pending order is still live. Returning its ticket is
+        // safer than placing a second order with the same idempotency key.
+        retcode = TRADE_RETCODE_PLACED;
+        deal = 0;
+        order = ticket;
+        position = ticket;
+        vol = 0.0;
+        price = 0.0;
+        return true;
+    }
+    if (state != ORDER_STATE_FILLED && state != ORDER_STATE_PARTIAL) return false;
+
+    double filled = 0.0;
+    double notional = 0.0;
+    ulong last_deal = 0;
+    ulong pos_id = 0;
+    int deals = HistoryDealsTotal();
+    for (int j = 0; j < deals; j++) {
+        ulong dticket = HistoryDealGetTicket(j);
+        if (dticket == 0) continue;
+        if ((ulong)HistoryDealGetInteger(dticket, DEAL_ORDER) != ticket) continue;
+
+        double dv = HistoryDealGetDouble(dticket, DEAL_VOLUME);
+        if (dv <= 0.0) continue;
+        filled += dv;
+        notional += dv * HistoryDealGetDouble(dticket, DEAL_PRICE);
+        last_deal = dticket;
+
+        ulong pid = (ulong)HistoryDealGetInteger(dticket, DEAL_POSITION_ID);
+        if (pid > 0) pos_id = pid;
+    }
+    if (filled <= 0.0 || last_deal == 0) return false;
+
+    retcode = TRADE_RETCODE_DONE;
+    deal = last_deal;
+    order = ticket;
+    position = (pos_id > 0) ? pos_id : ticket;
+    vol = filled;
+    price = notional / filled;
+    return true;
+}
+
 // Recover an execution from terminal history when the in-memory cache was lost
 // (for example, the terminal restarted between the send and the client's retry).
 // The cid token is part of the order comment, which persists in account history,
@@ -114,69 +274,55 @@ bool FindHistoricalExecution(const string cid, const string req_symbol, int req_
                              ulong &position, double &vol, double &price) {
     if (StringLen(cid) == 0 || StringLen(req_symbol) == 0) return false;
 
+    // 1. Check active pending orders (still in OrdersTotal, not yet in history).
+    int active_total = OrdersTotal();
+    for (int i = active_total - 1; i >= 0; i--) {
+        ulong ticket = OrderGetTicket(i);
+        if (ticket == 0) continue;
+        if (ExtractClientOrderId(OrderGetString(ORDER_COMMENT)) != cid) continue;
+        if (OrderGetString(ORDER_SYMBOL) != req_symbol) continue;
+        if ((int)OrderGetInteger(ORDER_TYPE) != req_otype) continue;
+        if (MathAbs(OrderGetDouble(ORDER_VOLUME_INITIAL) - req_volume) > 1e-9) continue;
+        if (MathAbs(OrderGetDouble(ORDER_SL) - req_sl) > 1e-8) continue;
+        if (MathAbs(OrderGetDouble(ORDER_TP) - req_tp) > 1e-8) continue;
+
+        retcode = TRADE_RETCODE_PLACED;
+        deal = 0;
+        order = ticket;
+        position = ticket;
+        vol = 0.0;
+        price = 0.0;
+        return true;
+    }
+
+    // 2. Fast incremental history index lookup.
     datetime to = TimeCurrent() + 60;
     datetime from = to - 86400 - 3600;
+    if (g_cid_index_valid) {
+        RefreshCidIndex();
+        if (g_cid_index_valid) {
+            ulong indexed_ticket = CidIndexGet(cid);
+            if (indexed_ticket == 0) {
+                return false;
+            }
+            if (HistorySelect(from, to) &&
+                MatchHistoricalTicket(indexed_ticket, cid, req_symbol, req_otype, req_volume,
+                                      req_sl, req_tp, retcode, deal, order, position, vol, price)) {
+                return true;
+            }
+        }
+    }
+
+    // 3. Fallback full scan when the incremental index is invalid or a hit changed state.
     if (!HistorySelect(from, to)) return false;
 
     int total = HistoryOrdersTotal();
     for (int i = total - 1; i >= 0; i--) {
         ulong ticket = HistoryOrderGetTicket(i);
-        if (ticket == 0) continue;
-
-        string cmt = HistoryOrderGetString(ticket, ORDER_COMMENT);
-        if (ExtractClientOrderId(cmt) != cid) continue;
-        if (HistoryOrderGetString(ticket, ORDER_SYMBOL) != req_symbol) continue;
-        if ((int)HistoryOrderGetInteger(ticket, ORDER_TYPE) != req_otype) continue;
-
-        double requested = HistoryOrderGetDouble(ticket, ORDER_VOLUME_INITIAL);
-        if (MathAbs(requested - req_volume) > 1e-9) continue;
-        double hist_sl = HistoryOrderGetDouble(ticket, ORDER_SL);
-        if (MathAbs(hist_sl - req_sl) > 1e-8) continue;
-        double hist_tp = HistoryOrderGetDouble(ticket, ORDER_TP);
-        if (MathAbs(hist_tp - req_tp) > 1e-8) continue;
-
-        int state = (int)HistoryOrderGetInteger(ticket, ORDER_STATE);
-        if (state == ORDER_STATE_PLACED) {
-            // The original pending order is still live. Returning its ticket is
-            // safer than placing a second order with the same idempotency key.
-            retcode = TRADE_RETCODE_PLACED;
-            deal = 0;
-            order = ticket;
-            position = ticket;
-            vol = 0.0;
-            price = 0.0;
+        if (MatchHistoricalTicket(ticket, cid, req_symbol, req_otype, req_volume,
+                                  req_sl, req_tp, retcode, deal, order, position, vol, price)) {
             return true;
         }
-        if (state != ORDER_STATE_FILLED && state != ORDER_STATE_PARTIAL) continue;
-
-        double filled = 0.0;
-        double notional = 0.0;
-        ulong last_deal = 0;
-        ulong pos_id = 0;
-        int deals = HistoryDealsTotal();
-        for (int j = 0; j < deals; j++) {
-            ulong dticket = HistoryDealGetTicket(j);
-            if (dticket == 0) continue;
-            if ((ulong)HistoryDealGetInteger(dticket, DEAL_ORDER) != ticket) continue;
-
-            double dv = HistoryDealGetDouble(dticket, DEAL_VOLUME);
-            if (dv <= 0.0) continue;
-            filled += dv;
-            notional += dv * HistoryDealGetDouble(dticket, DEAL_PRICE);
-            last_deal = dticket;
-
-            ulong pid = (ulong)HistoryDealGetInteger(dticket, DEAL_POSITION_ID);
-            if (pid > 0) pos_id = pid;
-        }
-        if (filled <= 0.0 || last_deal == 0) continue;
-
-        retcode = TRADE_RETCODE_DONE;
-        deal = last_deal;
-        order = ticket;
-        position = (pos_id > 0) ? pos_id : ticket;
-        vol = filled;
-        price = notional / filled;
-        return true;
     }
     return false;
 }

@@ -459,10 +459,328 @@ void PackBytes(uchar &b[], const uchar &src[], int count) {
 uint  g_current_cmd    = 0;
 uint  g_current_req_id = 0;
 bool  g_tx_failed      = false;
+uint  g_write_stall_us = 1000000;
+uint  g_tx_pump_budget_us = 5000;
 ulong g_tick_seq       = 0;
 ulong g_trade_seq      = 0;
 ulong g_book_seq       = 0;
 ulong g_bar_seq        = 0;
+
+//---- Non-blocking outbound frame queue (TxPump)
+#define TX_RESP_CAP       64
+#define TX_RESP_MAX_BYTES 16777216
+#define TX_TRADE_CAP      256
+#define TX_BAR_CAP        256
+#define TX_BOOK_SLOTS     64
+#define TX_TICK_SLOTS     128
+
+struct TxFrame {
+    uchar data[];
+    int   len;
+    uint  req_id;
+    bool  is_response;
+};
+
+struct TxSlot {
+    string symbol;
+    uchar  data[];
+    int    len;
+    bool   used;
+};
+
+TxFrame g_tx_resp_q[TX_RESP_CAP];
+int     g_tx_resp_head  = 0;
+int     g_tx_resp_tail  = 0;
+int     g_tx_resp_count = 0;
+uint    g_tx_resp_bytes = 0;
+
+TxFrame g_tx_trade_q[TX_TRADE_CAP];
+int     g_tx_trade_head  = 0;
+int     g_tx_trade_tail  = 0;
+int     g_tx_trade_count = 0;
+
+TxFrame g_tx_bar_q[TX_BAR_CAP];
+int     g_tx_bar_head  = 0;
+int     g_tx_bar_tail  = 0;
+int     g_tx_bar_count = 0;
+
+TxSlot  g_tx_book_slots[TX_BOOK_SLOTS];
+int     g_tx_book_rr = 0;
+
+TxSlot  g_tx_tick_slots[TX_TICK_SLOTS];
+int     g_tx_tick_rr = 0;
+
+uchar   g_tx_active[];
+uchar   g_tx_chunk[];
+int     g_tx_len = 0;
+int     g_tx_off = 0;
+ulong   g_tx_progress_us = 0;
+uint    g_tx_active_req_id = 0;
+bool    g_tx_active_is_resp = false;
+
+ulong   g_tx_bar_drops      = 0;
+ulong   g_tx_book_conflated = 0;
+ulong   g_tx_book_drops     = 0;
+ulong   g_tx_tick_conflated = 0;
+ulong   g_tx_tick_drops     = 0;
+
+void TxReset(const bool clear_trades) {
+    g_tx_len = 0;
+    g_tx_off = 0;
+    g_tx_progress_us = 0;
+    g_tx_active_req_id = 0;
+    g_tx_active_is_resp = false;
+
+    g_tx_resp_head  = 0;
+    g_tx_resp_tail  = 0;
+    g_tx_resp_count = 0;
+    g_tx_resp_bytes = 0;
+
+    if (clear_trades) {
+        g_tx_trade_head  = 0;
+        g_tx_trade_tail  = 0;
+        g_tx_trade_count = 0;
+    }
+
+    g_tx_bar_head  = 0;
+    g_tx_bar_tail  = 0;
+    g_tx_bar_count = 0;
+
+    for (int i = 0; i < TX_BOOK_SLOTS; i++) {
+        g_tx_book_slots[i].used = false;
+        g_tx_book_slots[i].len = 0;
+    }
+    for (int i = 0; i < TX_TICK_SLOTS; i++) {
+        g_tx_tick_slots[i].used = false;
+        g_tx_tick_slots[i].len = 0;
+    }
+}
+
+void TxPackFrame(uchar &dst[], uchar kind, ushort id, int status, uint req_id, const uchar &data[], uint data_len) {
+    uint total_len = 16 + data_len;
+    if (ArraySize(dst) < (int)total_len) {
+        ArrayResize(dst, (int)total_len);
+    }
+    dst[0]  = (uchar)(data_len & 0xFF);
+    dst[1]  = (uchar)((data_len >> 8)  & 0xFF);
+    dst[2]  = (uchar)((data_len >> 16) & 0xFF);
+    dst[3]  = (uchar)((data_len >> 24) & 0xFF);
+    dst[4]  = kind;
+    dst[5]  = 0;
+    dst[6]  = (uchar)(id & 0xFF);
+    dst[7]  = (uchar)((id >> 8) & 0xFF);
+    uint st = (uint)status;
+    dst[8]  = (uchar)(st & 0xFF);
+    dst[9]  = (uchar)((st >> 8)  & 0xFF);
+    dst[10] = (uchar)((st >> 16) & 0xFF);
+    dst[11] = (uchar)((st >> 24) & 0xFF);
+    dst[12] = (uchar)(req_id & 0xFF);
+    dst[13] = (uchar)((req_id >> 8)  & 0xFF);
+    dst[14] = (uchar)((req_id >> 16) & 0xFF);
+    dst[15] = (uchar)((req_id >> 24) & 0xFF);
+    if (data_len > 0) {
+        ArrayCopy(dst, data, 16, 0, data_len);
+    }
+}
+
+string TxExtractSymbol32(const uchar &data[]) {
+    int n = 0;
+    int lim = MathMin(32, ArraySize(data));
+    while (n < lim && data[n] != 0) n++;
+    if (n <= 0) return "";
+    return CharArrayToString(data, 0, n, CP_ACP);
+}
+
+bool TxEnqueueResponse(uchar kind, ushort id, int status, uint req_id, const uchar &data[], uint data_len) {
+    uint total_len = 16 + data_len;
+    if (g_tx_resp_count >= TX_RESP_CAP || (g_tx_resp_bytes + total_len) > TX_RESP_MAX_BYTES) {
+        g_tx_failed = true;
+        return false;
+    }
+    TxPackFrame(g_tx_resp_q[g_tx_resp_head].data, kind, id, status, req_id, data, data_len);
+    g_tx_resp_q[g_tx_resp_head].len         = (int)total_len;
+    g_tx_resp_q[g_tx_resp_head].req_id      = req_id;
+    g_tx_resp_q[g_tx_resp_head].is_response = (kind == (uchar)PKT_RESPONSE);
+    g_tx_resp_head = (g_tx_resp_head + 1) % TX_RESP_CAP;
+    g_tx_resp_count++;
+    g_tx_resp_bytes += total_len;
+    return true;
+}
+
+bool TxEnqueueTrade(const uchar &data[], uint data_len) {
+    if (g_tx_trade_count >= TX_TRADE_CAP) {
+        g_tx_failed = true;
+        return false;
+    }
+    TxPackFrame(g_tx_trade_q[g_tx_trade_head].data, (uchar)PKT_EVENT, (ushort)EVENT_TRADE, 0, 0, data, data_len);
+    g_tx_trade_q[g_tx_trade_head].len         = (int)(16 + data_len);
+    g_tx_trade_q[g_tx_trade_head].req_id      = 0;
+    g_tx_trade_q[g_tx_trade_head].is_response = false;
+    g_tx_trade_head = (g_tx_trade_head + 1) % TX_TRADE_CAP;
+    g_tx_trade_count++;
+    return true;
+}
+
+bool TxEnqueueBar(const uchar &data[], uint data_len) {
+    if (g_tx_bar_count >= TX_BAR_CAP) {
+        g_tx_bar_drops++;
+        return true;
+    }
+    TxPackFrame(g_tx_bar_q[g_tx_bar_head].data, (uchar)PKT_EVENT, (ushort)EVENT_BAR, 0, 0, data, data_len);
+    g_tx_bar_q[g_tx_bar_head].len         = (int)(16 + data_len);
+    g_tx_bar_q[g_tx_bar_head].req_id      = 0;
+    g_tx_bar_q[g_tx_bar_head].is_response = false;
+    g_tx_bar_head = (g_tx_bar_head + 1) % TX_BAR_CAP;
+    g_tx_bar_count++;
+    return true;
+}
+
+bool TxEnqueueSlot(TxSlot &slots[], const int cap, const string symbol, const uchar &buf[], int total_bytes, ulong &conflated_cnt, ulong &drop_cnt) {
+    int free_idx = -1;
+    for (int i = 0; i < cap; i++) {
+        if (slots[i].used) {
+            if (slots[i].symbol == symbol) {
+                if (ArraySize(slots[i].data) < total_bytes) {
+                    ArrayResize(slots[i].data, total_bytes);
+                }
+                ArrayCopy(slots[i].data, buf, 0, 0, total_bytes);
+                slots[i].len = total_bytes;
+                conflated_cnt++;
+                return true;
+            }
+        } else if (free_idx < 0) {
+            free_idx = i;
+        }
+    }
+    if (free_idx >= 0) {
+        slots[free_idx].symbol = symbol;
+        if (ArraySize(slots[free_idx].data) < total_bytes) {
+            ArrayResize(slots[free_idx].data, total_bytes);
+        }
+        ArrayCopy(slots[free_idx].data, buf, 0, 0, total_bytes);
+        slots[free_idx].len  = total_bytes;
+        slots[free_idx].used = true;
+        return true;
+    }
+    drop_cnt++;
+    return true;
+}
+
+bool TxEnqueueBookBatch(const string symbol, const uchar &batch_buf[], int total_bytes) {
+    return TxEnqueueSlot(g_tx_book_slots, TX_BOOK_SLOTS, symbol, batch_buf, total_bytes, g_tx_book_conflated, g_tx_book_drops);
+}
+
+bool TxEnqueueTick(const string symbol, const uchar &data[], uint data_len) {
+    uchar tmp[];
+    TxPackFrame(tmp, (uchar)PKT_EVENT, (ushort)EVENT_TICK, 0, 0, data, data_len);
+    return TxEnqueueSlot(g_tx_tick_slots, TX_TICK_SLOTS, symbol, tmp, (int)(16 + data_len), g_tx_tick_conflated, g_tx_tick_drops);
+}
+
+bool TxLoadSlot(TxSlot &slots[], const int cap, int &rr_idx) {
+    for (int n = 0; n < cap; n++) {
+        int idx = (rr_idx + n) % cap;
+        if (slots[idx].used) {
+            int len = slots[idx].len;
+            ArraySwap(g_tx_active, slots[idx].data);
+            g_tx_len = len;
+            g_tx_off = 0;
+            g_tx_active_req_id  = 0;
+            g_tx_active_is_resp = false;
+            g_tx_progress_us    = GetMicrosecondCount();
+            slots[idx].used = false;
+            slots[idx].len  = 0;
+            rr_idx = (idx + 1) % cap;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool TxLoadNextByPriority() {
+    if (g_tx_resp_count > 0) {
+        int len = g_tx_resp_q[g_tx_resp_tail].len;
+        ArraySwap(g_tx_active, g_tx_resp_q[g_tx_resp_tail].data);
+        g_tx_len = len;
+        g_tx_off = 0;
+        g_tx_active_req_id  = g_tx_resp_q[g_tx_resp_tail].req_id;
+        g_tx_active_is_resp = g_tx_resp_q[g_tx_resp_tail].is_response;
+        g_tx_progress_us    = GetMicrosecondCount();
+        g_tx_resp_tail = (g_tx_resp_tail + 1) % TX_RESP_CAP;
+        g_tx_resp_count--;
+        g_tx_resp_bytes -= (uint)len;
+        return true;
+    }
+    if (g_tx_trade_count > 0) {
+        int len = g_tx_trade_q[g_tx_trade_tail].len;
+        ArraySwap(g_tx_active, g_tx_trade_q[g_tx_trade_tail].data);
+        g_tx_len = len;
+        g_tx_off = 0;
+        g_tx_active_req_id  = 0;
+        g_tx_active_is_resp = false;
+        g_tx_progress_us    = GetMicrosecondCount();
+        g_tx_trade_tail = (g_tx_trade_tail + 1) % TX_TRADE_CAP;
+        g_tx_trade_count--;
+        return true;
+    }
+    if (g_tx_bar_count > 0) {
+        int len = g_tx_bar_q[g_tx_bar_tail].len;
+        ArraySwap(g_tx_active, g_tx_bar_q[g_tx_bar_tail].data);
+        g_tx_len = len;
+        g_tx_off = 0;
+        g_tx_active_req_id  = 0;
+        g_tx_active_is_resp = false;
+        g_tx_progress_us    = GetMicrosecondCount();
+        g_tx_bar_tail = (g_tx_bar_tail + 1) % TX_BAR_CAP;
+        g_tx_bar_count--;
+        return true;
+    }
+    if (TxLoadSlot(g_tx_book_slots, TX_BOOK_SLOTS, g_tx_book_rr)) return true;
+    if (TxLoadSlot(g_tx_tick_slots, TX_TICK_SLOTS, g_tx_tick_rr)) return true;
+    return false;
+}
+
+bool TxPump(const long h, const uint budget_us) {
+    if (h == INVALID_HANDLE) return true;
+    ulong start = GetMicrosecondCount();
+    while (true) {
+        if (g_tx_off >= g_tx_len) {
+            if (!TxLoadNextByPriority()) return true;
+        }
+        int remain = g_tx_len - g_tx_off;
+        int want   = (remain > 65536) ? 65536 : remain;
+        uint wr = 0;
+        bool ok = false;
+        if (g_tx_off == 0 && want == g_tx_len) {
+            ok = WriteFile(h, g_tx_active, (uint)want, wr, 0);
+        } else {
+            if (ArraySize(g_tx_chunk) < want) {
+                ArrayResize(g_tx_chunk, want, 65536);
+            }
+            ArrayCopy(g_tx_chunk, g_tx_active, 0, g_tx_off, want);
+            ok = WriteFile(h, g_tx_chunk, (uint)want, wr, 0);
+        }
+        if (!ok) {
+            g_tx_failed = true;
+            return false;
+        }
+        if (wr == 0) {
+            if (GetMicrosecondCount() - g_tx_progress_us >= g_write_stall_us) {
+                g_tx_failed = true;
+                Print("MT5Bridge: TxPump write stalled on pipe=", h, ", pipe congested or client unresponsive");
+                return false;
+            }
+            return true;
+        }
+        g_tx_off += (int)wr;
+        g_tx_progress_us = GetMicrosecondCount();
+        if (g_tx_off >= g_tx_len && g_tx_active_is_resp) {
+            TraceStamp(8, g_tx_active_req_id);
+            g_tx_active_is_resp = false;
+        }
+        if (GetMicrosecondCount() - start >= budget_us) break;
+    }
+    return true;
+}
 
 //---- Preallocated QPC latency trace ring (flushed in OnDeinit, zero Print in hot path)
 #define TRACE_RING_CAP 16384
@@ -514,57 +832,33 @@ void TraceFlushToFile() {
 }
 
 bool SendFrame(long h, uchar kind, ushort id, int status, uint req_id, const uchar &data[], uint data_len) {
-    uint total_len = 16 + data_len;
-    if (ArraySize(g_tx_frame) < (int)total_len) {
-        ArrayResize(g_tx_frame, (int)total_len);
-    }
-
-    // length (4 bytes)
-    g_tx_frame[0] = (uchar)(data_len & 0xFF);
-    g_tx_frame[1] = (uchar)((data_len >> 8)  & 0xFF);
-    g_tx_frame[2] = (uchar)((data_len >> 16) & 0xFF);
-    g_tx_frame[3] = (uchar)((data_len >> 24) & 0xFF);
-    // kind (1 byte)
-    g_tx_frame[4] = kind;
-    // _pad (1 byte) = 0
-    g_tx_frame[5] = 0;
-    // id (2 bytes)
-    g_tx_frame[6] = (uchar)(id & 0xFF);
-    g_tx_frame[7] = (uchar)((id >> 8) & 0xFF);
-    // status (4 bytes)
-    uint st = (uint)status;
-    g_tx_frame[8]  = (uchar)(st & 0xFF);
-    g_tx_frame[9]  = (uchar)((st >> 8)  & 0xFF);
-    g_tx_frame[10] = (uchar)((st >> 16) & 0xFF);
-    g_tx_frame[11] = (uchar)((st >> 24) & 0xFF);
-    // request_id (4 bytes)
-    g_tx_frame[12] = (uchar)(req_id & 0xFF);
-    g_tx_frame[13] = (uchar)((req_id >> 8)  & 0xFF);
-    g_tx_frame[14] = (uchar)((req_id >> 16) & 0xFF);
-    g_tx_frame[15] = (uchar)((req_id >> 24) & 0xFF);
-
-    if (data_len > 0) {
-        ArrayCopy(g_tx_frame, data, 16, 0, data_len);
-    }
-
-    if (!PipeWriteExact(h, g_tx_frame, total_len)) {
-        g_tx_failed = true;
+    if (!TxEnqueueResponse(kind, id, status, req_id, data, data_len)) {
         return false;
     }
-    return true;
+    return TxPump(h, g_tx_pump_budget_us);
 }
 
 bool SendResponse(long h, int status, const uchar &data[], uint data_len) {
     TraceStamp(7, g_current_req_id);
-    if (!SendFrame(h, (uchar)PKT_RESPONSE, (ushort)g_current_cmd, status, g_current_req_id, data, data_len)) {
+    if (!TxEnqueueResponse((uchar)PKT_RESPONSE, (ushort)g_current_cmd, status, g_current_req_id, data, data_len)) {
         return false;
     }
-    TraceStamp(8, g_current_req_id);
-    return true;
+    return TxPump(h, g_tx_pump_budget_us);
 }
 
 bool SendEvent(long h, uint event_type, const uchar &data[], uint data_len) {
-    return SendFrame(h, (uchar)PKT_EVENT, (ushort)event_type, 0, 0, data, data_len);
+    bool queued = false;
+    if (event_type == EVENT_TRADE) {
+        queued = TxEnqueueTrade(data, data_len);
+    } else if (event_type == EVENT_BAR) {
+        queued = TxEnqueueBar(data, data_len);
+    } else if (event_type == EVENT_TICK) {
+        queued = TxEnqueueTick(TxExtractSymbol32(data), data, data_len);
+    } else {
+        queued = TxEnqueueResponse((uchar)PKT_EVENT, (ushort)event_type, 0, 0, data, data_len);
+    }
+    if (!queued) return false;
+    return TxPump(h, g_tx_pump_budget_us);
 }
 
 bool SendOk(long h) {

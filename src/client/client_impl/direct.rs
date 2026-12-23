@@ -689,6 +689,7 @@ impl DirectClient {
 
     pub(crate) fn order_send(&self, req: &OrderRequest) -> Result<TradeResult> {
         crate::latency_trace::record(crate::latency_trace::TracePoint::T0OrderSendStart, 0, 0);
+        req.validate()?;
         let payload = Self::encode_order_send_payload(req);
 
         let timeout = self.conn.config().order_timeout;

@@ -119,6 +119,24 @@ impl PartialEq<StrategyMagic> for u64 {
 /// - Strategy ownership: enforces strategy magic number on all close, modify, and query actions.
 /// - An Unknown-execution submission gate and write-ahead journaling (see the module docs).
 ///
+/// Result of preparing an idempotent order submission before broker transmission.
+#[derive(Debug, Clone)]
+pub struct PreparedSubmit {
+    pub client_order_id: String,
+    pub request: OrderRequest,
+}
+
+/// Outcome of [`OrderManager::prepare_submit`].
+#[derive(Debug, Clone)]
+pub enum PrepareSubmitOutcome {
+    /// An order with the same `client_order_id` was already tracked.
+    Existing(TrackedOrder),
+    /// The write-ahead `Submitting` record is durable and ready for transmission.
+    Prepared(PreparedSubmit),
+}
+
+/// Thread-safe-by-design single-owner order lifecycle and reconciliation manager.
+///
 /// See the [module-level concurrency contract](crate::reconciliation#concurrency-contract): this type is
 /// single-owner; use [`SharedOrderManager`](crate::reconciliation::SharedOrderManager) to share it between threads.
 pub struct OrderManager {
@@ -127,6 +145,8 @@ pub struct OrderManager {
     orders: BTreeMap<String, TrackedOrder>,
     /// wire token → full `client_order_id`; detects hash collisions between distinct IDs.
     wire_index: HashMap<String, String>,
+    /// `client_order_id`s currently executing `order_send` without the manager lock.
+    in_flight_submits: HashSet<String>,
     policy: SafetyPolicy,
     store: Option<Box<dyn OrderStore>>,
     /// Optional observer notified of every lifecycle event this manager emits.
@@ -143,6 +163,7 @@ impl OrderManager {
             lifecycle: LifecycleState::Starting,
             orders: BTreeMap::new(),
             wire_index: HashMap::new(),
+            in_flight_submits: HashSet::new(),
             policy: SafetyPolicy::default(),
             store: None,
             observer: None,
@@ -707,6 +728,11 @@ impl OrderManager {
             .collect()
     }
 
+    /// Unknown-order blocking scope configured on this manager.
+    pub fn unknown_block_scope(&self) -> UnknownBlockScope {
+        self.policy.unknown_block_scope
+    }
+
     /// Submit a trading order with idempotency protection and lifecycle state tracking.
     ///
     /// Sequence (all under the caller's exclusive `&mut self` — see the concurrency contract):
@@ -724,8 +750,18 @@ impl OrderManager {
     pub fn submit_order<B: TradingBackend + ?Sized>(
         &mut self,
         client: &B,
-        mut req: OrderRequest,
+        req: OrderRequest,
     ) -> Result<TrackedOrder> {
+        let prepared = match self.prepare_submit(req)? {
+            PrepareSubmitOutcome::Existing(existing) => return Ok(existing),
+            PrepareSubmitOutcome::Prepared(prepared) => prepared,
+        };
+        let outcome = client.order_send(&prepared.request);
+        self.commit_submit(prepared, outcome)
+    }
+
+    /// Validate, check idempotency and blockers, and persist the write-ahead `Submitting` record.
+    pub fn prepare_submit(&mut self, mut req: OrderRequest) -> Result<PrepareSubmitOutcome> {
         req.validate()?;
         if self.policy.require_stop_loss {
             req.validate_for_submit()?;
@@ -742,7 +778,7 @@ impl OrderManager {
                 state = ?existing.state,
                 "Idempotency guard: order with client_order_id already exists; returning tracked state"
             );
-            return Ok(existing);
+            return Ok(PrepareSubmitOutcome::Existing(existing));
         }
 
         let blockers = self.blocking_orders(&req.symbol);
@@ -778,82 +814,130 @@ impl OrderManager {
             error!(client_order_id = %cid, error = %e, "Write-ahead journal failed; order NOT transmitted");
             return Err(e);
         }
+        self.in_flight_submits.insert(cid.clone());
         self.emit(OrderEvent::Submitting {
             client_order_id: cid.clone(),
             request: req.clone(),
         });
 
-        // Transmit to MT5 bridge
-        let outcome = client.order_send(&req);
+        Ok(PrepareSubmitOutcome::Prepared(PreparedSubmit {
+            client_order_id: cid,
+            request: req,
+        }))
+    }
+
+    /// Merge the broker `order_send` outcome into the current tracked record and persist it.
+    pub fn commit_submit(
+        &mut self,
+        prepared: PreparedSubmit,
+        outcome: Result<TradeResult>,
+    ) -> Result<TrackedOrder> {
+        let cid = prepared.client_order_id;
+        self.in_flight_submits.remove(&cid);
+        let mut tracked = self.orders.get(&cid).cloned().unwrap_or_else(|| {
+            let mut t = TrackedOrder::new(&prepared.request, &cid);
+            t.mark_submitting();
+            t
+        });
+        let already_progressed = tracked.state != OrderState::Submitting;
+
         let result = match outcome {
             Ok(trade_res) => {
-                tracked.update_from_trade_result(&trade_res);
-                info!(
-                    client_order_id = %cid,
-                    state = ?tracked.state,
-                    order = tracked.order_ticket,
-                    deal = tracked.deal_ticket,
-                    price = tracked.average_price,
-                    "Order executed and tracked successfully"
-                );
-                match tracked.state {
-                    OrderState::Filled => self.emit(OrderEvent::Filled {
-                        client_order_id: cid.clone(),
-                        deal_ticket: tracked.deal_ticket,
-                        price: tracked.average_price,
-                    }),
-                    OrderState::PartiallyFilled => self.emit(OrderEvent::PartialFill {
-                        client_order_id: cid.clone(),
-                        filled: tracked.filled_volume,
-                        remaining: tracked.remaining_volume,
-                    }),
-                    OrderState::Accepted => self.emit(OrderEvent::Accepted {
-                        client_order_id: cid.clone(),
-                        order_ticket: tracked.order_ticket,
-                    }),
-                    OrderState::Rejected => self.emit(OrderEvent::Rejected {
-                        client_order_id: cid.clone(),
-                        reason: tracked
-                            .error_message
-                            .clone()
-                            .unwrap_or_else(|| trade_res.description().to_string()),
-                    }),
-                    _ => {}
+                if already_progressed {
+                    if tracked.order_ticket == 0 && trade_res.order > 0 {
+                        tracked.order_ticket = trade_res.order;
+                    }
+                    if tracked.deal_ticket == 0 && trade_res.deal > 0 {
+                        tracked.deal_ticket = trade_res.deal;
+                    }
+                    if tracked.position_ticket == 0 && trade_res.position > 0 {
+                        tracked.position_ticket = trade_res.position;
+                    }
+                    if tracked.average_price == 0.0 && trade_res.price > 0.0 {
+                        tracked.average_price = trade_res.price;
+                    }
+                    tracked.updated_at = time::OffsetDateTime::now_utc().unix_timestamp();
+                } else {
+                    tracked.update_from_trade_result(&trade_res);
+                    info!(
+                        client_order_id = %cid,
+                        state = ?tracked.state,
+                        order = tracked.order_ticket,
+                        deal = tracked.deal_ticket,
+                        price = tracked.average_price,
+                        "Order executed and tracked successfully"
+                    );
+                    match tracked.state {
+                        OrderState::Filled => self.emit(OrderEvent::Filled {
+                            client_order_id: cid.clone(),
+                            deal_ticket: tracked.deal_ticket,
+                            price: tracked.average_price,
+                        }),
+                        OrderState::PartiallyFilled => self.emit(OrderEvent::PartialFill {
+                            client_order_id: cid.clone(),
+                            filled: tracked.filled_volume,
+                            remaining: tracked.remaining_volume,
+                        }),
+                        OrderState::Accepted => self.emit(OrderEvent::Accepted {
+                            client_order_id: cid.clone(),
+                            order_ticket: tracked.order_ticket,
+                        }),
+                        OrderState::Rejected => self.emit(OrderEvent::Rejected {
+                            client_order_id: cid.clone(),
+                            reason: tracked
+                                .error_message
+                                .clone()
+                                .unwrap_or_else(|| trade_res.description().to_string()),
+                        }),
+                        _ => {}
+                    }
                 }
                 Ok(())
             }
             Err(e) => {
-                let (new_state, evidence, desc) = classify_send_error(&e);
-                match new_state {
-                    OrderState::Unknown => {
-                        tracked.mark_unknown(&desc);
-                        self.lifecycle = LifecycleState::Degraded;
-                        warn!(
-                            client_order_id = %cid,
-                            "Order execution outcome is UNKNOWN! Reconcile against broker before retrying."
-                        );
-                        self.emit(OrderEvent::Unknown {
-                            client_order_id: cid.clone(),
-                            description: desc.clone(),
-                        });
-                        Err(Mt5Error::UnknownExecutionState {
-                            symbol: req.symbol.clone(),
-                            client_order_id: Some(cid.clone()),
-                            description: desc,
-                        })
+                if already_progressed
+                    && matches!(
+                        tracked.state,
+                        OrderState::Filled
+                            | OrderState::PartiallyFilled
+                            | OrderState::Accepted
+                            | OrderState::Closed
+                    )
+                {
+                    Ok(())
+                } else {
+                    let (new_state, evidence, desc) = classify_send_error(&e);
+                    match new_state {
+                        OrderState::Unknown => {
+                            tracked.mark_unknown(&desc);
+                            self.lifecycle = LifecycleState::Degraded;
+                            warn!(
+                                client_order_id = %cid,
+                                "Order execution outcome is UNKNOWN! Reconcile against broker before retrying."
+                            );
+                            self.emit(OrderEvent::Unknown {
+                                client_order_id: cid.clone(),
+                                description: desc.clone(),
+                            });
+                            Err(Mt5Error::UnknownExecutionState {
+                                symbol: prepared.request.symbol.clone(),
+                                client_order_id: Some(cid.clone()),
+                                description: desc,
+                            })
+                        }
+                        OrderState::Rejected => {
+                            tracked.state = OrderState::Rejected;
+                            tracked.rejection = evidence;
+                            tracked.error_message = Some(desc.clone());
+                            tracked.updated_at = time::OffsetDateTime::now_utc().unix_timestamp();
+                            self.emit(OrderEvent::Rejected {
+                                client_order_id: cid.clone(),
+                                reason: desc,
+                            });
+                            Err(e)
+                        }
+                        _ => Err(e),
                     }
-                    OrderState::Rejected => {
-                        tracked.state = OrderState::Rejected;
-                        tracked.rejection = evidence;
-                        tracked.error_message = Some(desc.clone());
-                        tracked.updated_at = time::OffsetDateTime::now_utc().unix_timestamp();
-                        self.emit(OrderEvent::Rejected {
-                            client_order_id: cid.clone(),
-                            reason: desc,
-                        });
-                        Err(e)
-                    }
-                    _ => Err(e),
                 }
             }
         };
@@ -883,46 +967,48 @@ impl OrderManager {
         &mut self,
         client: &B,
     ) -> Result<ReconciliationReport> {
-        self.lifecycle = LifecycleState::Reconciling;
         let now = time::OffsetDateTime::now_utc().unix_timestamp();
-
-        let snapshot = match self.fetch_snapshot(client, now) {
-            Ok(s) => s,
-            Err(e) => {
-                self.lifecycle = LifecycleState::Degraded;
-                return Err(e);
-            }
-        };
-        let report = self.reconcile_snapshot_at(snapshot, now);
-        if let Err(e) = self.persist() {
-            self.lifecycle = LifecycleState::Degraded;
-            error!(error = %e, "Failed to journal reconciliation results");
-            return Err(e);
-        }
-        Ok(report)
+        let oldest_unresolved = self.prepare_reconcile();
+        let snapshot_res = Self::fetch_snapshot_for_magic(
+            client,
+            self.strategy_magic.get(),
+            oldest_unresolved,
+            now,
+        );
+        self.commit_reconcile(snapshot_res, now)
     }
 
-    fn fetch_snapshot<B: TradingBackend + ?Sized>(
-        &self,
+    /// Remove a `client_order_id` from the in-flight set (e.g. if the caller panicked during `order_send`).
+    pub fn cancel_in_flight(&mut self, cid: &str) {
+        self.in_flight_submits.remove(cid);
+    }
+
+    /// Enter `Reconciling` state and return the earliest unresolved order timestamp (excluding
+    /// orders whose `order_send` is still in flight).
+    pub fn prepare_reconcile(&self) -> Option<i64> {
+        self.orders
+            .values()
+            .filter(|o| o.is_unresolved() && !self.in_flight_submits.contains(&o.client_order_id))
+            .map(|o| o.created_at)
+            .min()
+    }
+
+    /// Fetch a broker snapshot without holding any manager lock.
+    pub fn fetch_snapshot_for_magic<B: TradingBackend + ?Sized>(
         client: &B,
+        strategy_magic: u64,
+        oldest_unresolved: Option<i64>,
         now: i64,
     ) -> Result<BrokerSnapshot> {
-        let positions = client.positions_filtered(Some(self.strategy_magic.get()), None)?;
-        let pending_orders =
-            client.pending_orders_filtered(Some(self.strategy_magic.get()), None)?;
+        let positions = client.positions_filtered(Some(strategy_magic), None)?;
+        let pending_orders = client.pending_orders_filtered(Some(strategy_magic), None)?;
 
-        let oldest_unresolved = self
-            .orders
-            .values()
-            .filter(|o| o.is_unresolved())
-            .map(|o| o.created_at)
-            .min();
         let deals = match oldest_unresolved {
             None => None,
             Some(oldest) => {
                 let from = oldest - DEAL_WINDOW_SLACK_SECS;
                 let to = now + DEAL_WINDOW_SLACK_SECS;
-                match client.deals_filtered(from, to, Some(self.strategy_magic.get()), None) {
+                match client.deals_filtered(from, to, Some(strategy_magic), None) {
                     Ok(d) => Some(d),
                     Err(e) => {
                         warn!(error = %e, "Deal history unavailable for reconciliation; absent orders will stay Unknown");
@@ -936,6 +1022,28 @@ impl OrderManager {
             pending_orders,
             deals,
         })
+    }
+
+    /// Apply a fetched broker snapshot under the manager lock and persist updated records.
+    pub fn commit_reconcile(
+        &mut self,
+        snapshot_res: Result<BrokerSnapshot>,
+        now: i64,
+    ) -> Result<ReconciliationReport> {
+        let snapshot = match snapshot_res {
+            Ok(s) => s,
+            Err(e) => {
+                self.lifecycle = LifecycleState::Degraded;
+                return Err(e);
+            }
+        };
+        let report = self.reconcile_snapshot_at(snapshot, now);
+        if let Err(e) = self.persist() {
+            self.lifecycle = LifecycleState::Degraded;
+            error!(error = %e, "Failed to journal reconciliation results");
+            return Err(e);
+        }
+        Ok(report)
     }
 
     /// Call [`reconcile`](Self::reconcile) every `interval` until no order is unresolved or
@@ -1064,9 +1172,14 @@ impl OrderManager {
             .collect();
 
         let policy = self.policy.clone();
+        let in_flight = &self.in_flight_submits;
 
         for tracked in self.orders.values_mut() {
             if !tracked.is_unresolved() {
+                continue;
+            }
+            if in_flight.contains(&tracked.client_order_id) {
+                unresolved_orders.push(tracked.clone());
                 continue;
             }
             let cid = tracked.client_order_id.clone();

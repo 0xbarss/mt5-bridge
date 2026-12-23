@@ -1643,8 +1643,8 @@ fn shared_manager_reads_do_not_wait_for_a_slow_broker_call() {
         snapshot.get_order("READ-1").map(|o| o.state),
         Some(OrderState::Filled)
     );
-    // `try_get_order` is explicitly non-blocking: the lock is busy, so it reports "unknown".
-    assert!(shared.try_get_order("READ-1").is_none());
+    // Broker I/O no longer holds the manager lock, so `try_get_order` succeeds immediately.
+    assert!(shared.try_get_order("READ-1").is_some());
     let elapsed = started.elapsed();
 
     let _ = release_tx.send(());

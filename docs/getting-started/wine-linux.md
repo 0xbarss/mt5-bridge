@@ -34,7 +34,7 @@ cd crates/mt5-bridge-py
 
 PYO3_CROSS_PYTHON_VERSION=3.14 \
 PYO3_CROSS_PYTHON_IMPLEMENTATION=CPython \
-cargo build --release --target x86_64-pc-windows-gnu
+cargo build --release --target x86_64-pc-windows-gnu --features async,json-audit,wal,json-journal,metrics,testing
 
 cp target/x86_64-pc-windows-gnu/release/mt5_bridge_py.dll \
    ~/.wine/drive_c/Python314/mt5_bridge_py.pyd

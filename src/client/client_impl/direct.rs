@@ -20,6 +20,9 @@ use tokio::sync::{broadcast, mpsc, watch};
 use tracing::debug;
 
 const QUERY_LIST_CAPACITY: usize = 4096;
+/// Max deals per page — keeps each response frame under Wine's ~64KB pipe buffer
+/// (~280 deals @ 196 B/deal).
+const DEAL_LIST_CAPACITY: usize = 280;
 const CONTROL_TIMEOUT: Duration = Duration::from_secs(5);
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -1460,7 +1463,7 @@ impl DirectClient {
         symbol: Option<&str>,
         ticket: Option<u64>,
         position: Option<u64>,
-    ) -> Result<Vec<Deal>> {
+    ) -> std::result::Result<Vec<Deal>, i32> {
         let timeout = self.conn.config().query_timeout;
         let mut deals = Vec::new();
         let mut offset = 0usize;
@@ -1473,8 +1476,8 @@ impl DirectClient {
             writer.push_str(symbol.unwrap_or(""));
             writer.push_u64(ticket.unwrap_or(0));
             writer.push_u64(position.unwrap_or(0));
-            writer.push_i32(i32::try_from(offset).map_err(|_| Mt5Error::DealsFailed(-1))?);
-            writer.push_i32(QUERY_LIST_CAPACITY as i32);
+            writer.push_i32(i32::try_from(offset).map_err(|_| -1)?);
+            writer.push_i32(DEAL_LIST_CAPACITY as i32);
 
             let (status, payload) =
                 match self.request(ProtocolCmd::DealsGet, writer.into_bytes(), timeout) {
@@ -1482,19 +1485,19 @@ impl DirectClient {
                         (status, payload)
                     }
                     RequestOutcome::Responded { status, .. } => {
-                        return Err(Mt5Error::DealsFailed(status))
+                        return Err(status)
                     }
-                    _ => return Err(Mt5Error::DealsFailed(-1)),
+                    _ => return Err(-1),
                 };
 
             let total = status as usize;
-            let page: Vec<Deal> = Self::decode_structs::<Mt5Deal>(&payload, QUERY_LIST_CAPACITY)
+            let page: Vec<Deal> = Self::decode_structs::<Mt5Deal>(&payload, DEAL_LIST_CAPACITY)
                 .into_iter()
                 .map(Deal::from_raw)
                 .collect();
 
             if page.is_empty() && deals.len() < total {
-                return Err(Mt5Error::DealsFailed(-1));
+                return Err(-1);
             }
 
             deals.extend(page);
@@ -2165,7 +2168,7 @@ mod tests {
                                     0,
                                     0,
                                     0,
-                                    QUERY_LIST_CAPACITY as i32
+                                    DEAL_LIST_CAPACITY as i32
                                 )
                             );
                             let mut deal = Mt5Deal {

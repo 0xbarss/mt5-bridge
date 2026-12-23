@@ -736,25 +736,27 @@ fn ea_deals_request_layout_matches_rust_wire_order() {
     );
 
     // EA response field order == Mt5Deal field order.
+    // HandleDealsGet uses inline byte packing (no Pack* helpers) to avoid O(n^2)
+    // ArrayResize; verify field order matches Rust Mt5Deal layout.
     let packs: Vec<usize> = [
-        "PackU64(data, ticket)",
-        "DEAL_ORDER",
-        "DEAL_POSITION_ID",
-        "PackI64(data, deal_time)",
-        "PackI64(data, deal_time_msc)",
-        "PackI32(data, (int)deal_type)",
-        "PackI32(data, (int)deal_entry)",
-        "PackU64(data, deal_magic)",
-        "DEAL_VOLUME",
-        "DEAL_PRICE",
-        "DEAL_COMMISSION",
-        "DEAL_SWAP",
-        "DEAL_PROFIT",
-        "DEAL_FEE",
-        "PackI32(data, (int)deal_reason)",
-        "PackFixedString32(data, sym)",
-        "DEAL_COMMENT",
-        "DEAL_EXTERNAL_ID",
+        "// Pack U64 ticket",
+        "// Pack U64 order",
+        "// Pack U64 position_id",
+        "long v = deal_time;",
+        "v = deal_time_msc;",
+        "// Pack I32 deal_type",
+        "// Pack I32 deal_entry",
+        "// Pack U64 magic",
+        "// Pack F64 volume",
+        "// Pack F64 price",
+        "// Pack F64 commission",
+        "// Pack F64 swap",
+        "// Pack F64 profit",
+        "// Pack F64 fee",
+        "// Pack I32 deal_reason",
+        "StringToCharArray(sym, data, str_offset, 31);",
+        "StringToCharArray(comment, data, str_offset + 32, 31);",
+        "StringToCharArray(external_id, data, str_offset + 64, 31);",
     ]
     .iter()
     .map(|k| h.rfind(k).unwrap_or_else(|| panic!("EA missing {k}")))

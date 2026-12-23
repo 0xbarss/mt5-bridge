@@ -32,3 +32,6 @@ docs/*
 !docs/**/
 !docs/**/*.md
 docs/design/
+
+# Benchmark Results
+benches/compare/results/*

@@ -1,7 +1,7 @@
 """S7 — History range: copy_rates_range for increasing M1 windows.
 
 Measures wall time and completeness (bars returned vs expected) for
-1 day, 1 week, and 1 month of M1 bars. Market hours only, so expected
+1 hour, 1 day, and 1 week of M1 bars. Market hours only, so expected
 counts are approximate.
 """
 
@@ -13,26 +13,26 @@ from typing import Any
 
 class S7HistoryRange:
     name = "s07"
-    description = "History range: copy_rates_range 1d/1w/1mo M1 bars"
+    description = "History range: copy_rates_range 1h/1d/1w M1 bars"
 
     def __init__(self, symbol: str = "EURUSD", timeframe: int = 16385) -> None:
         self.symbol = symbol
         self.timeframe = timeframe
 
-    # (label, lookback days) pairs.
+    # (label, lookback days) pairs; fractions allowed (1/24 = 1 hour).
     WINDOWS = [
+        ("1h", 1 / 24),
         ("1d", 1),
         ("1w", 7),
-        ("1mo", 30),
     ]
 
-    def run(self, adapter: Any, n: int = 3, warmup: int = 1) -> dict:
+    def run(self, adapter: Any, n: int = 2, warmup: int = 1) -> dict:
         import time
 
         results = []
         now = datetime.now(timezone.utc)
-        for label, days in self.WINDOWS:
-            date_from = now - timedelta(days=days)
+        for label, lookback in self.WINDOWS:
+            date_from = now - timedelta(days=lookback)
             date_to = now
 
             def _fn(df=date_from, dt=date_to):
@@ -50,11 +50,11 @@ class S7HistoryRange:
                 wall_ns.append(time.perf_counter_ns() - t0)
                 bar_counts.append(len(bars) if bars is not None else 0)
 
-            expected_bars = days * 24 * 60  # M1 bars per calendar day (approx)
+            expected_bars = lookback * 24 * 60  # M1 bars per calendar day (approx)
             results.append(
                 {
                     "label": label,
-                    "days": days,
+                    "lookback": lookback,
                     "n": n,
                     "expected_bars_approx": expected_bars,
                     "wall_ns": wall_ns,

@@ -16,8 +16,8 @@ class S9DealHistory:
 
     # (label, lookback days) pairs.
     WINDOWS = [
-        ("1k", 7),   # ~7 days should capture roughly 1k deals
-        ("10k", 60),  # ~60 days should capture roughly 10k deals
+        ("1k", 3),   # ~3 days should capture roughly 1k deals
+        ("10k", 14),  # ~14 days lookback for larger deal history
     ]
 
     def run(self, adapter: Any, n: int = 3, warmup: int = 1) -> dict:

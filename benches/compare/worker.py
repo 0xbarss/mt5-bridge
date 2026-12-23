@@ -34,14 +34,31 @@ def env_snapshot() -> dict:
     }
 
 
+# Per-scenario caps for (n, warmup) so passing a large --n (e.g. 2000 or
+# 10000 for s02/s03 tight RPC loops) does not blow up historical, threading, or
+# order-roundtrip scenarios. Scenarios not listed here use --n / --warmup as-is.
+SCENARIO_CAPS: dict[str, tuple[int, int]] = {
+    "s01": (200, 20),
+    "s04": (200, 20),
+    "s05": (200, 20),
+    "s06": (25, 3),
+    "s07": (3, 1),
+    "s08": (3, 1),
+    "s09": (3, 1),
+    "s10": (500, 50),
+    "s11": (25, 3),
+    "s12": (25, 3),
+}
+
+
 def main() -> int:
     p = argparse.ArgumentParser(
         description="Run all scenarios for one library with one client connection"
     )
     p.add_argument("--lib", choices=["official", "bridge"], required=True)
     p.add_argument(
-        "--scenarios", default="all",
-        help=f"Comma-separated scenario ids, or 'all'",
+        "--scenarios", "--scenario", dest="scenarios", default="all",
+        help="Comma-separated scenario ids, or 'all'",
     )
     p.add_argument("--n", type=int, default=10_000)
     p.add_argument("--warmup", type=int, default=1_000)
@@ -67,7 +84,10 @@ def main() -> int:
             else:
                 scenario = scenario_cls()
 
-            result = scenario.run(lib, n=a.n, warmup=a.warmup)
+            max_n, max_warmup = SCENARIO_CAPS.get(scenario_id, (a.n, a.warmup))
+            n = min(a.n, max_n)
+            warmup = min(a.warmup, max_warmup)
+            result = scenario.run(lib, n=n, warmup=warmup)
 
             out = {
                 "lib": a.lib,

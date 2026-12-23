@@ -99,11 +99,14 @@ def aggregate(records: list[dict]) -> dict[str, Any]:
             if "calls_per_s" in r:
                 calls_per_s_list.append(r["calls_per_s"])
 
+        # Fall back to wall_ns as latency source when no latency_ns exists
+        # (s07/s08/s09 record wall_ns per sub-result, not latency_ns).
+        latency_source = all_latencies if all_latencies else wall_ns_list
         out[f"{scenario}/{lib}"] = {
             "scenario": scenario,
             "lib": lib,
             "rounds": len(recs),
-            "latency_stats": stats(all_latencies) if all_latencies else None,
+            "latency_stats": stats(latency_source) if latency_source else None,
             "wall_ns": wall_ns_list,
             "calls_per_s": calls_per_s_list,
         }

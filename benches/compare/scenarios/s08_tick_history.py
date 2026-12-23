@@ -1,4 +1,4 @@
-"""S8 — Tick history: copy_ticks_range for 1h and 1d windows.
+"""S8 — Tick history: copy_ticks_range for 1h and 4h windows.
 
 Measures wall time and tick count. Completeness is reported as tick
 count received; a custom-symbol injector would be needed for ground
@@ -13,24 +13,24 @@ from typing import Any
 
 class S8TickHistory:
     name = "s08"
-    description = "Tick history: copy_ticks_range 1h/1d"
+    description = "Tick history: copy_ticks_range 1h/4h"
 
     def __init__(self, symbol: str = "EURUSD") -> None:
         self.symbol = symbol
 
-    # (label, lookback days) pairs.
+    # (label, lookback hours) pairs.
     WINDOWS = [
-        ("1h", 1 / 24),
-        ("1d", 1),
+        ("1h", 1),
+        ("4h", 4),
     ]
 
-    def run(self, adapter: Any, n: int = 3, warmup: int = 1) -> dict:
+    def run(self, adapter: Any, n: int = 2, warmup: int = 1) -> dict:
         import time
 
         results = []
         now = datetime.now(timezone.utc)
-        for label, days in self.WINDOWS:
-            date_from = now - timedelta(days=days)
+        for label, hours in self.WINDOWS:
+            date_from = now - timedelta(hours=hours)
             date_to = now
 
             def _fn(df=date_from, dt=date_to):
@@ -51,7 +51,7 @@ class S8TickHistory:
             results.append(
                 {
                     "label": label,
-                    "days": days,
+                    "hours": hours,
                     "n": n,
                     "wall_ns": wall_ns,
                     "tick_counts": tick_counts,

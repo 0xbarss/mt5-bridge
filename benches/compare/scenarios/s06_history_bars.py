@@ -1,4 +1,4 @@
-"""S6 — History bars: 1 / 100 / 1k / 10k / 100k M1 bars.
+"""S6 — History bars: 1 / 100 / 1k / 10k M1 bars.
 
 Measure copy_rates_from_pos latency for increasing bar counts.
 Reports latency per scenario and derived bars/s.
@@ -9,18 +9,18 @@ from __future__ import annotations
 from typing import Any
 
 # (count, label) pairs in M1 bars.
-COUNTS = [1, 100, 1_000, 10_000, 100_000]
+COUNTS = [1, 100, 1_000, 10_000]
 
 
 class S6HistoryBars:
     name = "s06"
-    description = "History bars: 1 / 100 / 1k / 10k / 100k M1 bars"
+    description = "History bars: 1 / 100 / 1k / 10k M1 bars"
 
     def __init__(self, symbol: str = "EURUSD", timeframe: int = 16385) -> None:
         self.symbol = symbol
         self.timeframe = timeframe  # TIMEFRAME_H1 == TIMEFRAME_M1 numerically equal per migration guide
 
-    def run(self, adapter: Any, n: int = 100, warmup: int = 5) -> dict:
+    def run(self, adapter: Any, n: int = 25, warmup: int = 3) -> dict:
         results = []
         for count in COUNTS:
 

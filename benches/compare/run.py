@@ -80,7 +80,7 @@ def main() -> int:
     p.add_argument("--rounds", type=int, default=3,
                    help="Number of ABBA rounds")
     p.add_argument("--n", type=int, default=10_000,
-                   help="Samples per scenario (ignored for s06/s10 which use fixed sets)")
+                   help="Samples per scenario for tight loops (capped for heavy/history scenarios)")
     p.add_argument("--warmup", type=int, default=1_000,
                    help="Warm-up samples")
     p.add_argument("--symbol", default="EURUSD",

@@ -20,7 +20,7 @@ class S11OrderRoundtrip:
     def __init__(self, symbol: str = "EURUSD") -> None:
         self.symbol = symbol
 
-    def run(self, adapter: Any, n: int = 50, warmup: int = 5) -> dict:
+    def run(self, adapter: Any, n: int = 25, warmup: int = 3) -> dict:
         import time
 
         results = []

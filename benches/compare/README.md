@@ -45,16 +45,16 @@ benches/compare/
 cd benches/compare
 
 # All scenarios (s01–s12), 3 ABBA rounds — one connection per lib per round
-python run.py --scenarios all --rounds 3 --n 10000 --warmup 1000 --symbol EURUSD
+python run.py --scenario all --rounds 3 --n 2000 --warmup 200 --symbol EURUSD --out results/session2
 
 # Phase 1 scenarios only (s02, s03, s06, s10)
-python run.py --scenarios s02,s03,s06,s10 --rounds 3 --n 10000 --warmup 1000 --symbol EURUSD
+python run.py --scenario s02,s03,s06,s10 --rounds 3 --n 2000 --warmup 200 --symbol EURUSD
 
 # Phase 2 scenarios only (s01, s04, s05, s07, s08, s09, s11, s12)
-python run.py --scenarios s01,s04,s05,s07,s08,s09,s11,s12 --rounds 3 --n 100 --warmup 10 --symbol EURUSD
+python run.py --scenario s01,s04,s05,s07,s08,s09,s11,s12 --rounds 3 --n 200 --warmup 20 --symbol EURUSD
 
 # Single library, all scenarios (quick smoke — one connection)
-python worker.py --lib bridge --scenarios s02 --n 1000 --warmup 100
+python worker.py --lib bridge --scenario s02 --n 1000 --warmup 100
 
 # Analyze raw results (pass output path as positional arg under Wine)
 python analyze.py results/<date>-<host>/raw.jsonl results/<date>-<host>/results.md

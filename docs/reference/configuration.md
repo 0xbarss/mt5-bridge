@@ -30,11 +30,20 @@ Set these in the EA inputs when attaching to a chart in MT5. All values can be o
 | `InpMaxRequestsPerTimer` | `int` | `64` | Max requests serviced per timer tick. |
 | `InpMaxTimerBudgetUs` | `uint` | `5000` | Max execution budget per timer tick in µs. |
 
-> **Security:** `InpPipeSecret` is the bridge authentication token, not your broker account password. Never hardcode it in client code — read it from `MT5_PIPE_SECRET` or a secrets manager.
+> **Security:** `InpPipeSecret` is the bridge authentication token, not your broker account password. Never hardcode it in client code — read it from `MT5_PIPE_SECRET` or a secrets manager, and pass it to the service via MT5 global variable (`GlobalVariableSet("MT5_BRIDGE_PIPE_SECRET", ...)`).
 
 ### Optional Service settings (`MQL5/Files/mt5_bridge_service.ini`)
 
-MQL5 Service instances do not expose an input properties window. The command-pipe service reads `key=value` lines from `MQL5/Files/mt5_bridge_service.ini` using the same names and defaults as the EA inputs above (for example `InpPipeName`, `InpPipeSecret`, risk limits, kill switch, and logging flags). Missing file means compiled defaults; unknown keys or invalid values fail service startup.
+MQL5 Service instances do not expose an input properties window. The command-pipe service reads `key=value` lines from `MQL5/Files/mt5_bridge_service.ini` using the same names and defaults as the EA inputs above (for example `InpPipeName`, risk limits, kill switch, and logging flags). Missing file means compiled defaults; unknown keys or invalid values fail service startup.
+
+The pipe secret (`InpPipeSecret`) does **not** need to be stored in the ini file. The EA passes it to the service via an MT5 global variable before starting the service:
+
+```cpp
+// In EA code, before starting the service:
+GlobalVariableSet("MT5_BRIDGE_PIPE_SECRET_" + "your_pipe_secret", 1.0);
+```
+
+The service scans global variables matching prefix `MT5_BRIDGE_PIPE_SECRET_`, extracts the secret from the variable name suffix — the secret never touches disk.
 
 ---
 

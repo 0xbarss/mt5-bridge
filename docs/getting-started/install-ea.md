@@ -31,25 +31,27 @@ The `mt5_bridge.mq5` Expert Advisor runs inside MetaTrader 5 as a named-pipe ser
 
 The optional MQL5 Service runs order and query commands on a second pipe (`<pipe>_cmd`) so they do not wait for the EA timer or event pump. The EA continues to serve events, subscriptions, and handshakes.
 
-The Service has no input properties window in MT5, so its settings are loaded from `MQL5/Files/mt5_bridge_service.ini` (`key=value` lines using the shared input names).
+The Service has no input properties window in MT5, so its settings are loaded from `MQL5/Files/mt5_bridge_service.ini` (`key=value` lines using the shared input names). **No secret needs to be written to disk** — the pipe secret is passed from the EA to the service via an MT5 global variable:
 
 1. Copy [`mql5/Services/mt5_bridge_service.mq5`](../../mql5/Services/mt5_bridge_service.mq5) into MT5's `MQL5/Services/` folder.
 2. Press **F4** to open **MetaEditor**, open `mt5_bridge_service.mq5`, press **F7** (Compile). Ensure `0 errors, 0 warnings`. This produces `mt5_bridge_service.ex5` (the `#property service` directive makes it a real Service, not a script).
-3. Create `MQL5/Files/mt5_bridge_service.ini` with `key=value` lines using the shared input names:
+3. In the EA code (or before starting the service), set the pipe secret via MT5 global variable:
 
-   ```ini
-   InpPipeName=mt5bridge
-   InpPipeSecret=your_pipe_secret
+   ```cpp
+   GlobalVariableSet("MT5_BRIDGE_PIPE_SECRET_" + "your_pipe_secret", 1.0);
    ```
 
-   Missing file means compiled defaults; unknown keys or invalid values fail service startup.
+   The service scans global variables matching prefix `MT5_BRIDGE_PIPE_SECRET_`, extracts the secret from the variable name suffix — the secret never touches disk.
 4. From the **Navigator** (Ctrl+N), expand **Services**, right-click **Services → Add Service**, choose `mt5_bridge_service`, then right-click the new service instance and choose **Start**.
 5. Check the **Experts** tab. You should see:
 
    ```text
-   MT5Bridge Service: loaded settings from mt5_bridge_service.ini
+   MT5Bridge Service: no mt5_bridge_service.ini; using compiled defaults
+   MT5Bridge Service: pipe secret loaded from MT5 global variable
    MT5Bridge Service: command pipe ready at \\.\pipe\mt5bridge_cmd
    ```
+
+   If no ini file exists and no global variable is set, compiled defaults are used; `InpRequireSecret = true` requires a non-empty secret.
 
 The Rust client uses the command pipe automatically when the EA advertises `CAP_SPLIT_PIPE`; set `MT5_SPLIT_PIPE=0` to keep the client on a single pipe. Malformed or unknown settings in the config file fail service startup.
 

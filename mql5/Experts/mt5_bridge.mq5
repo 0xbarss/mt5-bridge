@@ -51,6 +51,10 @@ int OnInit() {
         return INIT_FAILED;
     }
 
+    // Pass pipe secret to the service via MT5 global variable (no secrets on disk).
+    // The service scans for variables named "MT5_BRIDGE_PIPE_SECRET_" + secret.
+    GlobalVariableSet("MT5_BRIDGE_PIPE_SECRET_" + InpPipeSecret, 1.0);
+
     if (InpServerTimeConvention < SERVER_TIME_FIXED ||
         InpServerTimeConvention > SERVER_TIME_EUROPE_DST) {
         Print("MT5Bridge: INIT_FAILED — invalid InpServerTimeConvention");

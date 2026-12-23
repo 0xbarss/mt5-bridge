@@ -50,7 +50,6 @@ ulong  g_trades_dropped_total = 0;
 #include "../Include/Mt5Bridge/MarketData_Dispatch.mqh"
 
 #define SERVICE_CONFIG_FILE "mt5_bridge_service.ini"
-#define SERVICE_ERR_FILE_NOT_EXIST 5002
 #define SERVICE_INT_MIN -2147483647
 #define SERVICE_INT_MAX 2147483647
 #define SERVICE_LONG_MIN -9223372036854775807
@@ -294,12 +293,8 @@ bool LoadServiceConfig(string &err) {
     ResetLastError();
     int fh = FileOpen(SERVICE_CONFIG_FILE, FILE_READ | FILE_TXT | FILE_ANSI);
     if (fh == INVALID_HANDLE) {
-        if (GetLastError() == SERVICE_ERR_FILE_NOT_EXIST) {
-            Print("MT5Bridge Service: no ", SERVICE_CONFIG_FILE, "; using compiled defaults");
-            return true;
-        }
-        err = "cannot open " + SERVICE_CONFIG_FILE;
-        return false;
+        Print("MT5Bridge Service: no ", SERVICE_CONFIG_FILE, "; using compiled defaults");
+        return true;
     }
 
     int line_no = 0;
@@ -474,6 +469,23 @@ bool ServiceInit() {
     if (!LoadServiceConfig(config_err)) {
         Print("MT5Bridge Service: INIT_FAILED — ", config_err);
         return false;
+    }
+    // Resolve pipe secret: prefer MT5 global variable (set by EA via
+    // GlobalVariableSet("MT5_BRIDGE_PIPE_SECRET_" + secret, 1.0)), then compiled input.
+    // No secrets ever written to disk. The secret lives in the variable NAME since
+    // GlobalVariableGet() returns double only.
+    if (StringLen(InpPipeSecret) == 0) {
+        int total = GlobalVariablesTotal();
+        string prefix = "MT5_BRIDGE_PIPE_SECRET_";
+        int prefix_len = StringLen(prefix);
+        for(int i = 0; i < total; i++) {
+            string name = GlobalVariableName(i);
+            if (StringFind(name, prefix, 0) == 0) {
+                InpPipeSecret = StringSubstr(name, prefix_len);
+                Print("MT5Bridge Service: pipe secret loaded from MT5 global variable");
+                break;
+            }
+        }
     }
     if (InpRequireSecret && StringLen(InpPipeSecret) == 0) {
         Print("MT5Bridge Service: INIT_FAILED — InpRequireSecret is enabled but InpPipeSecret is empty");

@@ -866,7 +866,9 @@ mod tests {
 
     #[test]
     fn validate_rejects_buy_sl_at_or_above_price() {
-        let req = OrderRequest::buy("EURUSD", 0.1).price(1.0800).stop_loss(1.0800);
+        let req = OrderRequest::buy("EURUSD", 0.1)
+            .price(1.0800)
+            .stop_loss(1.0800);
         let err = req.validate().unwrap_err();
         assert!(
             err.to_string().contains("SL must be below entry price"),
@@ -876,7 +878,9 @@ mod tests {
 
     #[test]
     fn validate_rejects_buy_sl_above_price() {
-        let req = OrderRequest::buy("EURUSD", 0.1).price(1.0800).stop_loss(1.0850);
+        let req = OrderRequest::buy("EURUSD", 0.1)
+            .price(1.0800)
+            .stop_loss(1.0850);
         let err = req.validate().unwrap_err();
         assert!(
             err.to_string().contains("SL must be below entry price"),
@@ -886,13 +890,17 @@ mod tests {
 
     #[test]
     fn validate_accepts_buy_sl_below_price() {
-        let req = OrderRequest::buy("EURUSD", 0.1).price(1.0800).stop_loss(1.0750);
+        let req = OrderRequest::buy("EURUSD", 0.1)
+            .price(1.0800)
+            .stop_loss(1.0750);
         assert!(req.validate().is_ok());
     }
 
     #[test]
     fn validate_rejects_buy_tp_at_or_below_price() {
-        let req = OrderRequest::buy("EURUSD", 0.1).price(1.0800).take_profit(1.0800);
+        let req = OrderRequest::buy("EURUSD", 0.1)
+            .price(1.0800)
+            .take_profit(1.0800);
         let err = req.validate().unwrap_err();
         assert!(
             err.to_string().contains("TP must be above entry price"),
@@ -902,13 +910,17 @@ mod tests {
 
     #[test]
     fn validate_accepts_buy_tp_above_price() {
-        let req = OrderRequest::buy("EURUSD", 0.1).price(1.0800).take_profit(1.0850);
+        let req = OrderRequest::buy("EURUSD", 0.1)
+            .price(1.0800)
+            .take_profit(1.0850);
         assert!(req.validate().is_ok());
     }
 
     #[test]
     fn validate_rejects_sell_sl_at_or_below_price() {
-        let req = OrderRequest::sell("EURUSD", 0.1).price(1.0800).stop_loss(1.0800);
+        let req = OrderRequest::sell("EURUSD", 0.1)
+            .price(1.0800)
+            .stop_loss(1.0800);
         let err = req.validate().unwrap_err();
         assert!(
             err.to_string().contains("SL must be above entry price"),
@@ -918,7 +930,9 @@ mod tests {
 
     #[test]
     fn validate_rejects_sell_sl_below_price() {
-        let req = OrderRequest::sell("EURUSD", 0.1).price(1.0800).stop_loss(1.0750);
+        let req = OrderRequest::sell("EURUSD", 0.1)
+            .price(1.0800)
+            .stop_loss(1.0750);
         let err = req.validate().unwrap_err();
         assert!(
             err.to_string().contains("SL must be above entry price"),
@@ -928,13 +942,17 @@ mod tests {
 
     #[test]
     fn validate_accepts_sell_sl_above_price() {
-        let req = OrderRequest::sell("EURUSD", 0.1).price(1.0800).stop_loss(1.0850);
+        let req = OrderRequest::sell("EURUSD", 0.1)
+            .price(1.0800)
+            .stop_loss(1.0850);
         assert!(req.validate().is_ok());
     }
 
     #[test]
     fn validate_rejects_sell_tp_at_or_above_price() {
-        let req = OrderRequest::sell("EURUSD", 0.1).price(1.0800).take_profit(1.0800);
+        let req = OrderRequest::sell("EURUSD", 0.1)
+            .price(1.0800)
+            .take_profit(1.0800);
         let err = req.validate().unwrap_err();
         assert!(
             err.to_string().contains("TP must be below entry price"),
@@ -944,19 +962,16 @@ mod tests {
 
     #[test]
     fn validate_accepts_sell_tp_below_price() {
-        let req = OrderRequest::sell("EURUSD", 0.1).price(1.0800).take_profit(1.0750);
+        let req = OrderRequest::sell("EURUSD", 0.1)
+            .price(1.0800)
+            .take_profit(1.0750);
         assert!(req.validate().is_ok());
     }
 
     #[test]
     fn validate_skips_sl_tp_side_check_for_pending_orders() {
-        // BuyLimit: SL/TP side checks don't apply to pending orders
-        let req = OrderRequest::buy("EURUSD", 0.1)
-            .price(1.0800)
-            .stop_loss(1.0800)
-            .take_profit(1.0800);
-        // Change to BuyLimit via builder — OrderType is set in constructor, so
-        // we construct directly:
+        // BuyLimit: SL/TP side checks don't apply to pending orders.
+        // OrderType is set in constructor, so we construct directly:
         let req = OrderRequest {
             symbol: "EURUSD".into(),
             order_type: OrderType::BuyLimit,
@@ -982,21 +997,27 @@ mod tests {
     #[test]
     fn validate_skips_sl_tp_side_check_when_price_zero() {
         // price = 0 means no side check (e.g. market order where EA sets price)
-        let req = OrderRequest::buy("EURUSD", 0.1).stop_loss(1.0800).take_profit(1.0800);
+        let req = OrderRequest::buy("EURUSD", 0.1)
+            .stop_loss(1.0800)
+            .take_profit(1.0800);
         assert!(req.validate().is_ok());
     }
 
     #[test]
     fn validate_ignores_sl_zero_for_side_check() {
         // sl = 0 means "no stop" — side check is skipped
-        let req = OrderRequest::buy("EURUSD", 0.1).price(1.0800).stop_loss(0.0);
+        let req = OrderRequest::buy("EURUSD", 0.1)
+            .price(1.0800)
+            .stop_loss(0.0);
         assert!(req.validate().is_ok());
     }
 
     #[test]
     fn validate_ignores_tp_zero_for_side_check() {
         // tp = 0 means "no take profit" — side check is skipped
-        let req = OrderRequest::buy("EURUSD", 0.1).price(1.0800).take_profit(0.0);
+        let req = OrderRequest::buy("EURUSD", 0.1)
+            .price(1.0800)
+            .take_profit(0.0);
         assert!(req.validate().is_ok());
     }
 }

@@ -3,6 +3,10 @@
 //| MT5 Bridge — rates response builders.                            |
 //+------------------------------------------------------------------+
 
+// Cap single-frame response below Wine's ~64KB named pipe write buffer limit
+// (~1000 bars @ 60 B/bar). status -2 signals the client to bisect into smaller chunks.
+#define BAR_LIST_CAPACITY  1000
+
 void SendRatesResponse(long h, MqlRates &rates[], int send_bars) {
     if (send_bars <= 0) {
         uchar e[1];
@@ -79,6 +83,14 @@ void HandleCopyRates(long h, const uchar &payload[], uint len) {
         send_bars = max_bars;
     }
 
+    // Cap single-frame response below Wine's ~64KB pipe buffer limit.
+    // status -2 signals the client to bisect the time range into smaller chunks.
+    if (filled > BAR_LIST_CAPACITY) {
+        uchar e[1];
+        SendResponse(h, -2, e, 0);
+        return;
+    }
+
     SendRatesResponse(h, rates, send_bars);
 }
 void HandleCopyRatesFrom(long h, const uchar &payload[], uint len) {
@@ -134,6 +146,15 @@ void HandleCopyRatesFrom(long h, const uchar &payload[], uint len) {
     if (send_bars > count) {
         send_bars = count;
     }
+
+    // Cap single-frame response below Wine's ~64KB pipe buffer limit.
+    // status -2 signals the client to bisect into smaller chunks.
+    if (filled > BAR_LIST_CAPACITY) {
+        uchar e[1];
+        SendResponse(h, -2, e, 0);
+        return;
+    }
+
     SendRatesResponse(h, rates, send_bars);
 }
 void HandleCopyRatesFromPos(long h, const uchar &payload[], uint len) {
@@ -169,5 +190,14 @@ void HandleCopyRatesFromPos(long h, const uchar &payload[], uint len) {
     if (send_bars > count) {
         send_bars = count;
     }
+
+    // Cap single-frame response below Wine's ~64KB pipe buffer limit.
+    // status -2 signals the client to bisect into smaller chunks.
+    if (filled > BAR_LIST_CAPACITY) {
+        uchar e[1];
+        SendResponse(h, -2, e, 0);
+        return;
+    }
+
     SendRatesResponse(h, rates, send_bars);
 }

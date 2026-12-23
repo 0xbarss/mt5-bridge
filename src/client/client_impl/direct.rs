@@ -1485,9 +1485,7 @@ impl DirectClient {
                     RequestOutcome::Responded { status, payload } if status >= 0 => {
                         (status, payload)
                     }
-                    RequestOutcome::Responded { status, .. } => {
-                        return Err(status)
-                    }
+                    RequestOutcome::Responded { status, .. } => return Err(status),
                     _ => return Err(-1),
                 };
 

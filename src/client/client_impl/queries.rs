@@ -93,7 +93,7 @@ impl Mt5Client {
             return self
                 .direct
                 .history_deals_filtered(from, to, magic, symbol, ticket, position)
-                .map_err(|status| Mt5Error::DealsFailed(status));
+                .map_err(Mt5Error::DealsFailed);
         }
 
         let mut all_deals = Vec::new();

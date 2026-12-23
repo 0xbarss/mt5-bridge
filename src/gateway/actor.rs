@@ -968,30 +968,59 @@ impl<B: TradingBackend + Send + Sync + 'static> Mt5Gateway<B> {
                 let risk_engine = self.risk_engine.clone();
                 let strategy_magic = manager.strategy_magic();
                 tokio::spawn(async move {
-                    let res: Result<TrackedOrder, Mt5Error> = async {
-                        // Pre-trade risk check: reject before any backend submission so a
-                        // risk rejection never reaches the MT5 backend.
-                        if let Some(engine) = &risk_engine {
-                            let account = backend.account_info()?;
-                            let positions = backend
-                                .positions_filtered(Some(strategy_magic), Some(&req.symbol))?;
-                            let working_orders = backend
-                                .pending_orders_filtered(Some(strategy_magic), Some(&req.symbol))?;
-                            match engine.pre_trade(&req, &account, &positions, &working_orders)? {
-                                PreTradeDecision::Allowed => {}
-                                PreTradeDecision::Rejected { rule, detail } => {
-                                    return Err(Mt5Error::RiskRejected { rule, detail });
+                    let res = executor
+                        .run(timeout, "p1_submit_order", move || {
+                            // Pre-trade risk check: reject before any backend submission so a
+                            // risk rejection never reaches the MT5 backend. Run the three
+                            // queries concurrently off the async worker so the EA can drain
+                            // them in a single pass.
+                            if let Some(engine) = &risk_engine {
+                                let (account_res, positions_res, working_res) =
+                                    std::thread::scope(|s| {
+                                        let a = s.spawn(|| backend.account_info());
+                                        let p = s.spawn(|| {
+                                            backend.positions_filtered(
+                                                Some(strategy_magic),
+                                                Some(&req.symbol),
+                                            )
+                                        });
+                                        let w = s.spawn(|| {
+                                            backend.pending_orders_filtered(
+                                                Some(strategy_magic),
+                                                Some(&req.symbol),
+                                            )
+                                        });
+                                        (a.join(), p.join(), w.join())
+                                    });
+                                let account = account_res.map_err(|_| {
+                                    Mt5Error::JoinError("risk account_info panicked".to_string())
+                                })??;
+                                let positions = positions_res.map_err(|_| {
+                                    Mt5Error::JoinError(
+                                        "risk positions_filtered panicked".to_string(),
+                                    )
+                                })??;
+                                let working_orders = working_res.map_err(|_| {
+                                    Mt5Error::JoinError(
+                                        "risk pending_orders_filtered panicked".to_string(),
+                                    )
+                                })??;
+                                match engine.pre_trade(
+                                    &req,
+                                    &account,
+                                    &positions,
+                                    &working_orders,
+                                )? {
+                                    PreTradeDecision::Allowed => {}
+                                    PreTradeDecision::Rejected { rule, detail } => {
+                                        return Err(Mt5Error::RiskRejected { rule, detail });
+                                    }
                                 }
                             }
-                        }
 
-                        executor
-                            .run(timeout, "p1_submit_order", move || {
-                                manager.submit_order(&*backend, req)
-                            })
-                            .await
-                    }
-                    .await;
+                            manager.submit_order(&*backend, req)
+                        })
+                        .await;
                     if matches!(
                         &res,
                         Err(Mt5Error::PipeDisconnected) | Err(Mt5Error::TransmissionFailed(_))

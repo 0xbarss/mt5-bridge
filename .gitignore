@@ -17,6 +17,7 @@ mql5-compile.log
 __pycache__/
 *.pyc
 *.pyo
+dist/
 
 # IDE & Editor files
 .vscode/

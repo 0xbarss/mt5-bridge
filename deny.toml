@@ -7,7 +7,13 @@ no-default-features = false
 feature-depth = 1
 
 [advisories]
-ignore = []
+ignore = [
+    # RUSTSEC-2026-0009: time 0.3.44-0.3.55 has a DoS via stack exhaustion in RFC 2822 parsing.
+    # The fix (time >= 0.3.47) requires Rust 1.88+ (edition2024 via deranged), which breaks our
+    # MSRV of 1.81. Ordinary non-malicious input never triggers this; user input is never parsed
+    # as RFC 2822 in this project. Revisit when MSRV is raised to 1.88+.
+    "RUSTSEC-2026-0009",
+]
 
 [licenses]
 unused-allowed-license = "allow"

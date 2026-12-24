@@ -1,5 +1,5 @@
+#![allow(clippy::disallowed_methods)]
 //! Tests for [`crate::RetryPolicy`].
-#![cfg(feature = "async")]
 //!
 //! The sync classification tests (`should_retry`) live as unit tests in
 //! `src/retry.rs` and run under every feature combination. The async `run`
@@ -9,8 +9,6 @@ use mt5_bridge::{Mt5Error, Result, RetryPolicy};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
-
-#[cfg(feature = "async")]
 fn policy() -> RetryPolicy {
     RetryPolicy {
         max_attempts: 3,
@@ -19,8 +17,6 @@ fn policy() -> RetryPolicy {
         jitter: 0.0,
     }
 }
-
-#[cfg(feature = "async")]
 fn failing_then_ok(
     n_failures: u32,
 ) -> impl FnMut() -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<u32>> + Send>>
@@ -40,16 +36,12 @@ fn failing_then_ok(
         })
     }
 }
-
-#[cfg(feature = "async")]
 #[tokio::test]
 async fn retries_n_times_then_succeeds() {
     let p = policy();
     let result: Result<u32, _> = p.run(failing_then_ok(2)).await;
     assert_eq!(result.unwrap(), 3);
 }
-
-#[cfg(feature = "async")]
 #[tokio::test]
 async fn unknown_error_is_not_retried() {
     let p = policy();
@@ -74,8 +66,6 @@ async fn unknown_error_is_not_retried() {
     ));
     assert_eq!(calls.load(Ordering::SeqCst), 1);
 }
-
-#[cfg(feature = "async")]
 #[tokio::test]
 async fn exhausts_max_attempts() {
     let p = RetryPolicy {
@@ -98,8 +88,6 @@ async fn exhausts_max_attempts() {
     assert!(matches!(result, Err(Mt5Error::TransmissionFailed(_))));
     assert_eq!(calls.load(Ordering::SeqCst), 2);
 }
-
-#[cfg(feature = "async")]
 #[tokio::test]
 async fn ambiguous_retcode_is_not_retried() {
     let p = policy();
@@ -125,8 +113,6 @@ async fn ambiguous_retcode_is_not_retried() {
     ));
     assert_eq!(calls.load(Ordering::SeqCst), 1);
 }
-
-#[cfg(feature = "async")]
 #[tokio::test]
 async fn definitively_not_executed_retcode_is_retried() {
     let p = policy();

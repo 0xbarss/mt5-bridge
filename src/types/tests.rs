@@ -116,6 +116,115 @@ fn test_lot_rounding_min_offset_pairs() {
 }
 
 #[test]
+fn test_calculate_lot_size_basic_fx() {
+    // EURUSD: point=0.00001, tick_value=1.0, tick_size=0.00001, lot_step=0.01, min=0.01, max=100.0
+    let sym = make_symbol("EURUSD");
+
+    // risk_amount = 10000 * 1% = 100; stop_distance_points = 0.0050 / 0.00001 = 500;
+    // point_value_per_lot = 1.0; lot_raw = 100 / (500 * 1.0) = 0.2
+    let lot = sym.calculate_lot_size(1.0, 0.0050, 10_000.0);
+    assert!((lot - 0.20).abs() < 1e-9);
+
+    // Double the risk -> double the lot
+    let lot2 = sym.calculate_lot_size(2.0, 0.0050, 10_000.0);
+    assert!((lot2 - 0.40).abs() < 1e-9);
+
+    // Double the stop distance -> half the lot
+    let lot3 = sym.calculate_lot_size(1.0, 0.0100, 10_000.0);
+    assert!((lot3 - 0.10).abs() < 1e-9);
+
+    // Double the balance -> double the lot
+    let lot4 = sym.calculate_lot_size(1.0, 0.0050, 20_000.0);
+    assert!((lot4 - 0.40).abs() < 1e-9);
+}
+
+#[test]
+fn test_calculate_lot_size_index_tick_size_scaling() {
+    // US500: point=0.01, tick_value=12.50, tick_size=0.25, lot_step=0.1, min=0.1, max=100.0
+    // point_value(1.0) = (0.01/0.25) * 12.50 = 0.50 per point per lot
+    let sym = SymbolInfo {
+        name: "US500".to_string(),
+        point: 0.01,
+        trade_tick_value: 12.50,
+        trade_tick_size: 0.25,
+        volume_step: 0.1,
+        volume_min: 0.1,
+        volume_max: 100.0,
+        spread: 2,
+        digits: 2,
+        ..Default::default()
+    };
+
+    // risk_amount = 100; stop_distance_points = 0.25 / 0.01 = 25;
+    // lot_raw = 100 / (25 * 0.50) = 100 / 12.5 = 8.0
+    let lot = sym.calculate_lot_size(1.0, 0.25, 10_000.0);
+    assert!((lot - 8.0).abs() < 1e-9);
+}
+
+#[test]
+fn test_calculate_lot_size_invalid_inputs() {
+    let sym = make_symbol("EURUSD");
+
+    assert_eq!(sym.calculate_lot_size(0.0, 0.0050, 10_000.0), 0.0);
+    assert_eq!(sym.calculate_lot_size(-1.0, 0.0050, 10_000.0), 0.0);
+    assert_eq!(sym.calculate_lot_size(1.0, 0.0, 10_000.0), 0.0);
+    assert_eq!(sym.calculate_lot_size(1.0, -0.0050, 10_000.0), 0.0);
+    assert_eq!(sym.calculate_lot_size(1.0, 0.0050, 0.0), 0.0);
+    assert_eq!(sym.calculate_lot_size(1.0, 0.0050, -100.0), 0.0);
+
+    // Non-finite inputs
+    assert_eq!(sym.calculate_lot_size(f64::NAN, 0.0050, 10_000.0), 0.0);
+    assert_eq!(sym.calculate_lot_size(1.0, f64::NAN, 10_000.0), 0.0);
+    assert_eq!(sym.calculate_lot_size(1.0, 0.0050, f64::NAN), 0.0);
+    assert_eq!(sym.calculate_lot_size(f64::INFINITY, 0.0050, 10_000.0), 0.0);
+    assert_eq!(sym.calculate_lot_size(1.0, f64::INFINITY, 10_000.0), 0.0);
+    assert_eq!(sym.calculate_lot_size(1.0, 0.0050, f64::INFINITY), 0.0);
+}
+
+#[test]
+fn test_calculate_lot_size_zero_point() {
+    let mut sym = make_symbol("EURUSD");
+    sym.point = 0.0;
+    assert_eq!(sym.calculate_lot_size(1.0, 0.0050, 10_000.0), 0.0);
+}
+
+#[test]
+fn test_calculate_lot_size_zero_point_value() {
+    let mut sym = make_symbol("EURUSD");
+    sym.trade_tick_value = 0.0;
+    assert_eq!(sym.calculate_lot_size(1.0, 0.0050, 10_000.0), 0.0);
+}
+
+#[test]
+fn test_calculate_lot_size_below_min_lot() {
+    // Very small risk -> lot_raw below volume_min (0.01) -> floor_lot returns 0.0
+    let sym = make_symbol("EURUSD");
+    let lot = sym.calculate_lot_size(0.0001, 0.0050, 10_000.0);
+    assert_eq!(lot, 0.0);
+}
+
+#[test]
+fn test_calculate_lot_size_above_max_lot() {
+    // Huge risk -> clamped to volume_max (100.0)
+    let sym = make_symbol("EURUSD");
+    let lot = sym.calculate_lot_size(100.0, 0.00001, 10_000.0);
+    assert_eq!(lot, 100.0);
+}
+
+#[test]
+fn test_calculate_lot_size_floors_never_rounds_up() {
+    // floor_lot never rounds up: risk is never exceeded
+    let sym = make_symbol("EURUSD");
+    // lot_raw = 0.125 -> floor to 0.12 (not 0.13)
+    let lot = sym.calculate_lot_size(1.25, 0.0050, 10_000.0);
+    // risk_amount = 125; stop_distance_points = 500; point_value_per_lot = 1.0;
+    // lot_raw = 125 / 500 = 0.25 -> floor_lot(0.25) = 0.25
+    assert!((lot - 0.25).abs() < 1e-9);
+    // Verify floor_lot behavior directly: 0.129 -> 0.12
+    assert_eq!(sym.floor_lot(0.129), 0.12);
+}
+
+#[test]
 fn test_bar_calculations() {
     let bar = Bar::new(1700000000, 1.1000, 1.1050, 1.0950, 1.1020, 500.0);
     assert!((bar.mid() - 1.1000).abs() < 1e-6);
@@ -537,7 +646,7 @@ fn test_symbol_info_decodes_wire_payload() {
 
 #[test]
 fn test_protocol_version() {
-    assert_eq!(PROTOCOL_VERSION, 9);
+    assert_eq!(PROTOCOL_VERSION, 10);
 }
 
 #[test]
@@ -796,4 +905,101 @@ fn test_version_info_from_wire_payload_roundtrip_and_trailing_bytes() {
     with_trailing.push(0x99);
     let err = VersionInfo::from_wire_payload(&with_trailing).unwrap_err();
     assert!(err.to_string().contains("trailing bytes"));
+}
+
+#[test]
+fn test_stop_limit_order_type_and_request_validation() {
+    assert!(OrderType::BuyStopLimit.is_pending());
+    assert!(OrderType::SellStopLimit.is_pending());
+    assert_eq!(OrderType::BuyStopLimit.wire_code(), 6);
+    assert_eq!(OrderType::from_wire_code(7), Some(OrderType::SellStopLimit));
+
+    let mut req = OrderRequest::pending("EURUSD", OrderType::BuyStopLimit, 0.1, 1.0850);
+    assert!(req.validate().is_err());
+    req.stop_limit = 1.0840;
+    assert!(req.validate().is_ok());
+
+    let mut req = OrderRequest::buy("EURUSD", 0.1).type_time(OrderTypeTime::Specified);
+    assert!(req.validate().is_err());
+    req.expiration = Some(1_700_000_000_000);
+    assert!(req.validate().is_ok());
+}
+
+#[test]
+fn test_filling_and_time_wire_roundtrips() {
+    for mode in [FillingMode::Fok, FillingMode::Ioc, FillingMode::Return] {
+        assert_eq!(FillingMode::from_mt5(mode.to_mt5()), Some(mode));
+        assert_eq!(FillingMode::from_wire_code(mode.wire_code()), Some(mode));
+    }
+    for mode in [
+        OrderTypeTime::Gtc,
+        OrderTypeTime::Day,
+        OrderTypeTime::Specified,
+        OrderTypeTime::SpecifiedDay,
+    ] {
+        assert_eq!(OrderTypeTime::from_mt5(mode.to_mt5()), Some(mode));
+        assert_eq!(OrderTypeTime::from_wire_code(mode.wire_code()), Some(mode));
+    }
+}
+
+#[test]
+fn test_canonical_fingerprint_covers_material_fields() {
+    let base = OrderRequest::buy("EURUSD", 0.1).stop_loss(1.0800);
+    let same = OrderRequest::buy("eurusd", 0.1).stop_loss(1.0800);
+    assert_eq!(base.canonical_fingerprint(), same.canonical_fingerprint());
+    assert_ne!(
+        base.canonical_fingerprint(),
+        base.clone().stop_loss(1.0790).canonical_fingerprint()
+    );
+    assert_ne!(
+        base.canonical_fingerprint(),
+        base.clone()
+            .type_filling(FillingMode::Ioc)
+            .canonical_fingerprint()
+    );
+    assert_ne!(
+        base.canonical_fingerprint(),
+        base.clone().stop_limit(1.0790).canonical_fingerprint()
+    );
+    assert_ne!(
+        base.canonical_fingerprint(),
+        base.clone()
+            .type_time(OrderTypeTime::Day)
+            .canonical_fingerprint()
+    );
+    assert_ne!(
+        base.canonical_fingerprint(),
+        base.clone().position(10).canonical_fingerprint()
+    );
+    assert_ne!(
+        base.canonical_fingerprint(),
+        base.clone().position_by(20).canonical_fingerprint()
+    );
+    assert_ne!(
+        base.canonical_fingerprint(),
+        base.clone()
+            .trade_action(TradeAction::CloseBy)
+            .canonical_fingerprint()
+    );
+}
+
+#[test]
+fn test_validate_with_symbol_checks_stop_limit_tick_alignment() {
+    let info = make_symbol("EURUSD");
+
+    let aligned =
+        OrderRequest::pending("EURUSD", OrderType::BuyStopLimit, 0.1, 1.08500).stop_limit(1.08400);
+    assert!(aligned.validate_with_symbol(&info).is_ok());
+
+    let unaligned =
+        OrderRequest::pending("EURUSD", OrderType::BuyStopLimit, 0.1, 1.08500).stop_limit(1.084003);
+    let err = unaligned.validate_with_symbol(&info).unwrap_err();
+    assert!(err.to_string().contains("Stop limit"));
+}
+
+#[test]
+fn test_submit_policy_can_allow_missing_stop_loss() {
+    let req = OrderRequest::buy("EURUSD", 0.1);
+    assert!(req.validate_for_submit().is_err());
+    assert!(req.validate_for_submit_with_policy(false).is_ok());
 }

@@ -1,3 +1,4 @@
+#![allow(clippy::disallowed_methods)]
 //! Latency measurement harness for MT5 command dispatch, wire encoding,
 //! order validation, gateway priority routing, and persistence operations.
 //!

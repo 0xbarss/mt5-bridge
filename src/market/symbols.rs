@@ -39,44 +39,51 @@ impl SymbolRegistry {
     pub fn refresh(&self) -> Result<usize> {
         let symbols = (self.refresh_fn)()?;
         let count = symbols.len();
-        *self.symbols.write().unwrap() = symbols;
+        *self
+            .symbols
+            .write()
+            .map_err(|e| Mt5Error::Other(e.to_string()))? = symbols;
         Ok(count)
     }
 
     /// Return all cached symbols.
     pub fn symbols(&self) -> Vec<SymbolInfo> {
-        self.symbols.read().unwrap().clone()
+        let Ok(guard) = self.symbols.read() else {
+            return Vec::new();
+        };
+        guard.clone()
     }
 
     /// Return cached symbols matching predicate `f`.
     pub fn symbols_filtered(&self, f: impl Fn(&SymbolInfo) -> bool) -> Vec<SymbolInfo> {
-        self.symbols
-            .read()
-            .unwrap()
-            .iter()
-            .filter(|s| f(s))
-            .cloned()
-            .collect()
+        let Ok(guard) = self.symbols.read() else {
+            return Vec::new();
+        };
+        guard.iter().filter(|s| f(s)).cloned().collect()
     }
 
     /// Find a cached symbol by name.
     pub fn find(&self, symbol: &str) -> Option<SymbolInfo> {
-        self.symbols
-            .read()
-            .unwrap()
-            .iter()
-            .find(|s| s.name == symbol)
-            .cloned()
+        let Ok(guard) = self.symbols.read() else {
+            return None;
+        };
+        guard.iter().find(|s| s.name == symbol).cloned()
     }
 
     /// Number of cached symbols.
     pub fn len(&self) -> usize {
-        self.symbols.read().unwrap().len()
+        let Ok(guard) = self.symbols.read() else {
+            return 0;
+        };
+        guard.len()
     }
 
     /// True if no symbols are cached.
     pub fn is_empty(&self) -> bool {
-        self.symbols.read().unwrap().is_empty()
+        let Ok(guard) = self.symbols.read() else {
+            return true;
+        };
+        guard.is_empty()
     }
 }
 
@@ -88,6 +95,7 @@ impl Default for SymbolRegistry {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::disallowed_methods)]
     use super::*;
 
     fn make_info(symbol: &str) -> SymbolInfo {

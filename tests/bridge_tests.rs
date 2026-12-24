@@ -1,3 +1,4 @@
+#![allow(clippy::disallowed_methods)]
 use mt5_bridge::*;
 use std::sync::{Arc, Mutex};
 
@@ -556,7 +557,7 @@ fn test_account_info_helpers() {
 
 #[test]
 fn test_protocol_version() {
-    assert_eq!(PROTOCOL_VERSION, 9);
+    assert_eq!(PROTOCOL_VERSION, 10);
 }
 
 #[test]
@@ -1085,8 +1086,6 @@ fn test_order_manager_tracking_and_reconciliation() {
     assert_eq!(report.foreign_positions.len(), 1);
     assert_eq!(report.foreign_positions[0].ticket, 9999);
 }
-
-#[cfg(feature = "async")]
 #[test]
 fn test_stream_config_and_backpressure() {
     let cfg = StreamConfig::default();
@@ -1316,7 +1315,7 @@ fn test_order_request_stops_validation_with_symbol() {
     assert!(good_stops.validate_with_symbol(&sym).is_ok());
 }
 
-#[cfg(feature = "serde_json")]
+#[cfg(feature = "json-audit")]
 #[test]
 fn test_reconciliation_report_serde_and_clean() {
     let report_clean = ReconciliationReport {
@@ -1507,8 +1506,6 @@ fn test_order_manager_apply_trade_event() {
     assert_eq!(final_order.deal_tickets.len(), 2);
     assert!((final_order.average_price - 1.0860).abs() < 1e-6);
 }
-
-#[cfg(feature = "async")]
 #[tokio::test]
 async fn test_event_bus_tick_fanout_and_isolation() {
     let bus = EventBus::new(64);
@@ -1541,8 +1538,6 @@ async fn test_event_bus_tick_fanout_and_isolation() {
     // GBPUSD must not receive EURUSD tick
     assert!(gbpusd_sub.try_recv().is_err());
 }
-
-#[cfg(feature = "async")]
 #[tokio::test]
 async fn test_tick_subscription_latest_mode_auto_drop_lag() {
     let bus = EventBus::new(16);
@@ -1572,8 +1567,6 @@ async fn test_tick_subscription_latest_mode_auto_drop_lag() {
     assert_eq!(sub.dropped_ticks(), 99);
     assert!(next_tick.bid > 1.08100);
 }
-
-#[cfg(feature = "async")]
 #[tokio::test]
 async fn test_tick_subscription_lossless_mode_checked_lag() {
     let bus = EventBus::new(16);
@@ -1606,8 +1599,6 @@ async fn test_tick_subscription_lossless_mode_checked_lag() {
         tokio::sync::broadcast::error::RecvError::Closed => panic!("Unexpected closed"),
     }
 }
-
-#[cfg(feature = "async")]
 #[tokio::test]
 async fn test_event_bus_trade_and_book_dispatch() {
     let bus = EventBus::new(64);
@@ -1654,8 +1645,6 @@ async fn test_event_bus_trade_and_book_dispatch() {
     assert_eq!(rec_book.symbol, "USDJPY");
     assert_eq!(rec_book.price, 155.250);
 }
-
-#[cfg(feature = "async")]
 #[tokio::test]
 async fn test_event_bus_bar_dispatch() {
     let bus = EventBus::new(64);
@@ -1747,8 +1736,6 @@ fn test_raw_event_wire_conversions() {
     assert_eq!(book.volume, 100.0);
     assert_eq!(book.event_seq, 1);
 }
-
-#[cfg(feature = "async")]
 #[tokio::test]
 async fn test_book_subscription_recv_checked_gap_detection() {
     use mt5_bridge::stream::BookSubscription;
@@ -1794,8 +1781,6 @@ async fn test_book_subscription_recv_checked_gap_detection() {
     assert_eq!(ev5.event_seq, 5);
     assert_eq!(sub.last_seq(), Some(5));
 }
-
-#[cfg(feature = "async")]
 #[tokio::test]
 async fn test_book_subscription_prunes_on_drop() {
     use mt5_bridge::stream::BookSubscription;
@@ -1809,8 +1794,6 @@ async fn test_book_subscription_prunes_on_drop() {
     drop(sub);
     assert!(!bus.active_book_symbols().contains(&"EURUSD".to_string()));
 }
-
-#[cfg(feature = "async")]
 #[test]
 fn test_sequence_tracker_gap_and_reorder() {
     use mt5_bridge::SequenceTracker;
@@ -1835,8 +1818,6 @@ fn test_sequence_tracker_gap_and_reorder() {
     assert_eq!(tracker.gaps(), 1, "reorder does not add a gap");
     assert_eq!(tracker.last_seq(), Some(5));
 }
-
-#[cfg(feature = "async")]
 #[tokio::test]
 async fn test_book_subscription_dropped_events_tracking() {
     use mt5_bridge::stream::BookSubscription;
@@ -1867,8 +1848,6 @@ async fn test_book_subscription_dropped_events_tracking() {
     );
     assert!(sub.dropped() > 0);
 }
-
-#[cfg(feature = "async")]
 #[tokio::test]
 async fn test_trade_subscription_dropped_events_tracking() {
     use mt5_bridge::stream::TradeSubscription;
@@ -1947,6 +1926,9 @@ fn test_trading_backend_close_position_alias() {
             _magic: u64,
             _stop_loss: Level,
             _take_profit: Level,
+            _price: Level,
+            _expiration: Level,
+            _stoplimit: Level,
         ) -> Result<TradeResult, Mt5Error> {
             unimplemented!()
         }
@@ -2028,6 +2010,9 @@ impl TradingBackend for FillBackend {
         _magic: u64,
         _stop_loss: Level,
         _take_profit: Level,
+        _price: Level,
+        _expiration: Level,
+        _stoplimit: Level,
     ) -> Result<TradeResult> {
         Err(Mt5Error::Other("modify not used".to_string()))
     }
@@ -2079,6 +2064,9 @@ impl TradingBackend for PendingFillBackend {
         _magic: u64,
         _stop_loss: Level,
         _take_profit: Level,
+        _price: Level,
+        _expiration: Level,
+        _stoplimit: Level,
     ) -> Result<TradeResult> {
         Err(Mt5Error::Other("modify not used".to_string()))
     }
@@ -2156,6 +2144,381 @@ fn test_order_lifecycle_events_emit_on_submit_fill_close() {
             assert_eq!(*reason, DealReason::Expert);
         }
         other => panic!("expected Closed, got {other:?}"),
+    }
+}
+
+/// Partial close: close 0.4 of a 1.0 lot position → PartiallyClosed, remaining 0.6.
+#[test]
+fn test_close_position_partial_then_full() {
+    use mt5_bridge::backend::TradingBackend;
+    use mt5_bridge::types::Level;
+
+    #[derive(Default, Clone)]
+    struct PartialCloseBackend {
+        closes: std::sync::Arc<std::sync::Mutex<Vec<(u64, f64)>>>,
+    }
+
+    impl TradingBackend for PartialCloseBackend {
+        fn order_send(&self, req: &OrderRequest) -> Result<TradeResult> {
+            Ok(TradeResult {
+                retcode: 10009,
+                deal: 1001,
+                order: 1001,
+                position: 1001,
+                volume: req.volume,
+                price: req.price,
+                bid: 0.0,
+                ask: 0.0,
+                comment: "".to_string(),
+                request_id: 0,
+                retcode_external: 0,
+            })
+        }
+        fn order_close_with_magic(&self, ticket: u64, _magic: u64) -> Result<TradeResult> {
+            self.closes.lock().unwrap().push((ticket, 0.0));
+            Ok(TradeResult {
+                retcode: 10009,
+                deal: 1002,
+                order: 0,
+                position: ticket,
+                volume: 0.0,
+                price: 0.0,
+                bid: 0.0,
+                ask: 0.0,
+                comment: "".to_string(),
+                request_id: 0,
+                retcode_external: 0,
+            })
+        }
+        fn order_close_with_deviation(
+            &self,
+            ticket: u64,
+            _magic: u64,
+            _deviation: u32,
+            volume: f64,
+        ) -> Result<TradeResult> {
+            self.closes.lock().unwrap().push((ticket, volume));
+            Ok(TradeResult {
+                retcode: 10009,
+                deal: 1003,
+                order: 0,
+                position: ticket,
+                volume,
+                price: 0.0,
+                bid: 0.0,
+                ask: 0.0,
+                comment: "".to_string(),
+                request_id: 0,
+                retcode_external: 0,
+            })
+        }
+        fn order_modify_with_magic(
+            &self,
+            _ticket: u64,
+            _magic: u64,
+            _stop_loss: Level,
+            _take_profit: Level,
+            _price: Level,
+            _expiration: Level,
+            _stoplimit: Level,
+        ) -> Result<TradeResult> {
+            Err(Mt5Error::Other("modify not used".to_string()))
+        }
+        fn positions_filtered(
+            &self,
+            _magic: Option<u64>,
+            _symbol: Option<&str>,
+        ) -> Result<Vec<Position>, Mt5Error> {
+            Ok(vec![])
+        }
+        fn pending_orders_filtered(
+            &self,
+            _magic: Option<u64>,
+            _symbol: Option<&str>,
+        ) -> Result<Vec<WorkingOrder>, Mt5Error> {
+            Ok(vec![])
+        }
+    }
+
+    let events = Arc::default();
+    let observer = EventCollector(Arc::clone(&events));
+    let backend = PartialCloseBackend::default();
+    let mut manager = OrderManager::try_new(20240101)
+        .expect("valid magic")
+        .with_observer(Box::new(observer));
+
+    // Submit and fill 1.0 lot position.
+    let tracked = manager
+        .submit_order(&backend, OrderRequest::buy("EURUSD", 1.0).stop_loss(1.0850))
+        .expect("submit must succeed");
+    assert_eq!(tracked.state, OrderState::Filled);
+    assert_eq!(tracked.filled_volume, 1.0);
+
+    // Partial close: 0.4 of 1.0 lot → PartiallyClosed, remaining 0.6.
+    let coid = tracked.client_order_id.clone();
+    let res = manager
+        .close_position_volume(&backend, 1001, 0.4)
+        .expect("partial close must succeed");
+    assert_eq!(res.volume, 0.4);
+
+    let tracked = manager.get_order(&coid).expect("tracked order");
+    assert_eq!(tracked.state, OrderState::PartiallyClosed);
+    assert!((tracked.closed_volume - 0.4).abs() < 1e-6);
+    assert!((tracked.position_remaining_volume() - 0.6).abs() < 1e-6);
+
+    let captured = events.lock().unwrap().clone();
+    match captured.last() {
+        Some(OrderEvent::PartiallyClosed {
+            closed_volume,
+            remaining_volume,
+            ..
+        }) => {
+            assert!((*closed_volume - 0.4).abs() < 1e-6);
+            assert!((*remaining_volume - 0.6).abs() < 1e-6);
+        }
+        other => panic!("expected PartiallyClosed, got {other:?}"),
+    }
+
+    // Full close remaining 0.6 → Closed.
+    let coid = tracked.client_order_id.clone();
+    let res = manager
+        .close_position_volume(&backend, 1001, 0.6)
+        .expect("full close must succeed");
+    assert_eq!(res.volume, 0.6);
+
+    let tracked = manager.get_order(&coid).expect("tracked order");
+    assert_eq!(tracked.state, OrderState::Closed);
+    assert!((tracked.closed_volume - 1.0).abs() < 1e-6);
+    assert!((tracked.position_remaining_volume() - 0.0).abs() < 1e-6);
+
+    let captured = events.lock().unwrap().clone();
+    match captured.last() {
+        Some(OrderEvent::Closed { .. }) => {}
+        other => panic!("expected Closed, got {other:?}"),
+    }
+}
+
+/// Full close via close_position (no volume specified) → Closed, remaining 0.
+#[test]
+fn test_close_position_full() {
+    use mt5_bridge::backend::TradingBackend;
+    use mt5_bridge::types::Level;
+
+    #[derive(Default)]
+    struct FullCloseBackend {
+        closes: std::sync::Arc<std::sync::Mutex<Vec<u64>>>,
+    }
+
+    impl TradingBackend for FullCloseBackend {
+        fn order_send(&self, req: &OrderRequest) -> Result<TradeResult> {
+            Ok(TradeResult {
+                retcode: 10009,
+                deal: 1001,
+                order: 1001,
+                position: 1001,
+                volume: req.volume,
+                price: req.price,
+                bid: 0.0,
+                ask: 0.0,
+                comment: "".to_string(),
+                request_id: 0,
+                retcode_external: 0,
+            })
+        }
+        fn order_close_with_magic(&self, ticket: u64, _magic: u64) -> Result<TradeResult> {
+            self.closes.lock().unwrap().push(ticket);
+            Ok(TradeResult {
+                retcode: 10009,
+                deal: 1002,
+                order: 0,
+                position: ticket,
+                volume: 0.0,
+                price: 0.0,
+                bid: 0.0,
+                ask: 0.0,
+                comment: "".to_string(),
+                request_id: 0,
+                retcode_external: 0,
+            })
+        }
+        fn order_close_with_deviation(
+            &self,
+            _ticket: u64,
+            _magic: u64,
+            _deviation: u32,
+            _volume: f64,
+        ) -> Result<TradeResult> {
+            Err(Mt5Error::Other("not used".to_string()))
+        }
+        fn order_modify_with_magic(
+            &self,
+            _ticket: u64,
+            _magic: u64,
+            _stop_loss: Level,
+            _take_profit: Level,
+            _price: Level,
+            _expiration: Level,
+            _stoplimit: Level,
+        ) -> Result<TradeResult> {
+            Err(Mt5Error::Other("modify not used".to_string()))
+        }
+        fn positions_filtered(
+            &self,
+            _magic: Option<u64>,
+            _symbol: Option<&str>,
+        ) -> Result<Vec<Position>, Mt5Error> {
+            Ok(vec![])
+        }
+        fn pending_orders_filtered(
+            &self,
+            _magic: Option<u64>,
+            _symbol: Option<&str>,
+        ) -> Result<Vec<WorkingOrder>, Mt5Error> {
+            Ok(vec![])
+        }
+    }
+
+    let events = Arc::default();
+    let observer = EventCollector(Arc::clone(&events));
+    let backend = FullCloseBackend::default();
+    let mut manager = OrderManager::try_new(20240101)
+        .expect("valid magic")
+        .with_observer(Box::new(observer));
+
+    // Submit and fill 0.5 lot position.
+    let tracked = manager
+        .submit_order(
+            &backend,
+            OrderRequest::sell("GBPUSD", 0.5).stop_loss(1.2650),
+        )
+        .expect("submit must succeed");
+    assert_eq!(tracked.state, OrderState::Filled);
+
+    // Full close → Closed, remaining 0.
+    assert!(manager.close_position(&backend, 1001).is_ok());
+
+    let tracked = manager
+        .get_order(&tracked.client_order_id)
+        .expect("tracked order");
+    assert_eq!(tracked.state, OrderState::Closed);
+    assert!((tracked.closed_volume - 0.5).abs() < 1e-6);
+    assert!((tracked.position_remaining_volume() - 0.0).abs() < 1e-6);
+
+    let captured = events.lock().unwrap().clone();
+    match captured.last() {
+        Some(OrderEvent::Closed { .. }) => {}
+        other => panic!("expected Closed, got {other:?}"),
+    }
+}
+
+/// Pending order cancellation → Cancelled (never Closed).
+#[test]
+fn test_cancel_pending_order_is_cancelled_not_closed() {
+    use mt5_bridge::backend::TradingBackend;
+    use mt5_bridge::types::OrderType;
+
+    #[derive(Default)]
+    struct CancelBackend {
+        closes: std::sync::Arc<std::sync::Mutex<Vec<u64>>>,
+    }
+
+    impl TradingBackend for CancelBackend {
+        fn order_send(&self, req: &OrderRequest) -> Result<TradeResult> {
+            Ok(TradeResult {
+                retcode: 10008,
+                deal: 0,
+                order: 1001,
+                position: 0,
+                volume: 0.0,
+                price: req.price,
+                bid: 0.0,
+                ask: 0.0,
+                comment: "".to_string(),
+                request_id: 0,
+                retcode_external: 0,
+            })
+        }
+        fn order_close_with_magic(&self, ticket: u64, _magic: u64) -> Result<TradeResult> {
+            self.closes.lock().unwrap().push(ticket);
+            Ok(TradeResult {
+                retcode: 10009,
+                deal: 0,
+                order: 0,
+                position: 0,
+                volume: 0.0,
+                price: 0.0,
+                bid: 0.0,
+                ask: 0.0,
+                comment: "".to_string(),
+                request_id: 0,
+                retcode_external: 0,
+            })
+        }
+        fn order_close_with_deviation(
+            &self,
+            _ticket: u64,
+            _magic: u64,
+            _deviation: u32,
+            _volume: f64,
+        ) -> Result<TradeResult> {
+            Err(Mt5Error::Other("not used".to_string()))
+        }
+        fn order_modify_with_magic(
+            &self,
+            _ticket: u64,
+            _magic: u64,
+            _stop_loss: mt5_bridge::types::Level,
+            _take_profit: mt5_bridge::types::Level,
+            _price: mt5_bridge::types::Level,
+            _expiration: mt5_bridge::types::Level,
+            _stoplimit: mt5_bridge::types::Level,
+        ) -> Result<TradeResult> {
+            Err(Mt5Error::Other("modify not used".to_string()))
+        }
+        fn positions_filtered(
+            &self,
+            _magic: Option<u64>,
+            _symbol: Option<&str>,
+        ) -> Result<Vec<Position>, Mt5Error> {
+            Ok(vec![])
+        }
+        fn pending_orders_filtered(
+            &self,
+            _magic: Option<u64>,
+            _symbol: Option<&str>,
+        ) -> Result<Vec<WorkingOrder>, Mt5Error> {
+            Ok(vec![])
+        }
+    }
+
+    let events = Arc::default();
+    let observer = EventCollector(Arc::clone(&events));
+    let backend = CancelBackend::default();
+    let mut manager = OrderManager::try_new(20240101)
+        .expect("valid magic")
+        .with_observer(Box::new(observer));
+
+    // Submit a pending BuyLimit order → Accepted.
+    let tracked = manager
+        .submit_order(
+            &backend,
+            OrderRequest::pending("EURUSD", OrderType::BuyLimit, 0.5, 1.0800).stop_loss(1.0750),
+        )
+        .expect("submit must succeed");
+    assert_eq!(tracked.state, OrderState::Accepted);
+
+    // Cancel the pending order → Cancelled, not Closed.
+    assert!(manager.close_position(&backend, 1001).is_ok());
+
+    let tracked = manager
+        .get_order(&tracked.client_order_id)
+        .expect("tracked order");
+    assert_eq!(tracked.state, OrderState::Cancelled);
+
+    let captured = events.lock().unwrap().clone();
+    match captured.last() {
+        Some(OrderEvent::Closed { .. }) => {}
+        other => panic!("expected Closed event for cancellation, got {other:?}"),
     }
 }
 

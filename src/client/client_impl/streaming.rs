@@ -161,7 +161,6 @@ impl Mt5Client {
     /// The callback receives `(event_type: u16, payload: *const u8, len: u32)`.
     /// Only one callback may be registered at a time; registering a new one replaces
     /// the previous. Returns `1` on success.
-    #[cfg(feature = "async")]
     pub fn register_event_callback(&self, cb: Mt5EventCallback) -> Result<c_int> {
         self.direct.register_event_callback(cb)
     }
@@ -170,7 +169,6 @@ impl Mt5Client {
     ///
     /// Returns `Ok(Some((event_type, payload)))` when an event is available,
     /// `Ok(None)` on timeout (no event), or an error on failure.
-    #[cfg(feature = "async")]
     pub fn poll_event(&self, timeout_ms: u32) -> Result<Option<(u16, Vec<u8>)>> {
         self.direct.poll_event(timeout_ms)
     }

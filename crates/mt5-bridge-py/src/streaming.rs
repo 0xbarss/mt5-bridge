@@ -12,24 +12,16 @@ use mt5_bridge::{
 };
 
 use crate::constants::order_type_name;
+use crate::errors::stream_err_to_py;
 use crate::PyBar;
-
-#[cfg(feature = "async")]
-use std::sync::{Arc, OnceLock};
-use std::time::Duration;
-#[cfg(feature = "async")]
-use tokio::runtime::Runtime;
-#[cfg(feature = "async")]
-use tokio::sync::{broadcast, mpsc, Mutex as TokioMutex};
-
-#[cfg(feature = "async")]
 use mt5_bridge::{
     BackpressurePolicy, BookSubscription, SequenceTracker, StreamConfig, StreamError,
     TickSubscription, TradeSubscription,
 };
-
-#[cfg(feature = "async")]
-use crate::errors::stream_err_to_py;
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
+use tokio::runtime::Runtime;
+use tokio::sync::{broadcast, mpsc, Mutex as TokioMutex};
 
 fn decode_raw_struct<T: Copy>(payload: &[u8], name: &str) -> PyResult<T> {
     let needed = size_of::<T>();
@@ -651,15 +643,11 @@ impl From<StreamMode> for PyStreamMode {
         }
     }
 }
-
-#[cfg(feature = "async")]
 #[derive(FromPyObject)]
 pub(crate) enum StreamModeArg {
     Enum(PyStreamMode),
     Str(String),
 }
-
-#[cfg(feature = "async")]
 pub(crate) fn parse_stream_mode(mode: Option<StreamModeArg>) -> PyResult<StreamMode> {
     match mode {
         None => Ok(StreamMode::Latest),
@@ -673,8 +661,6 @@ pub(crate) fn parse_stream_mode(mode: Option<StreamModeArg>) -> PyResult<StreamM
         },
     }
 }
-
-#[cfg(feature = "async")]
 pub(crate) fn stream_runtime() -> PyResult<&'static Runtime> {
     static RT: OnceLock<std::result::Result<Runtime, String>> = OnceLock::new();
     let res = RT.get_or_init(|| {
@@ -688,8 +674,6 @@ pub(crate) fn stream_runtime() -> PyResult<&'static Runtime> {
         Err(msg) => Err(pyo3::exceptions::PyRuntimeError::new_err(msg.clone())),
     }
 }
-
-#[cfg(feature = "async")]
 async fn recv_with_timeout<T, F>(timeout_ms: Option<u64>, fut: F) -> Result<T, ()>
 where
     F: std::future::Future<Output = T>,
@@ -703,15 +687,12 @@ where
 }
 
 /// Backpressure policy for polling tick streams.
-#[cfg(feature = "async")]
 #[pyclass(name = "BackpressurePolicy", eq, eq_int, from_py_object)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PyBackpressurePolicy {
     DropLatest = 0,
     Block = 1,
 }
-
-#[cfg(feature = "async")]
 impl From<PyBackpressurePolicy> for BackpressurePolicy {
     fn from(p: PyBackpressurePolicy) -> Self {
         match p {
@@ -720,8 +701,6 @@ impl From<PyBackpressurePolicy> for BackpressurePolicy {
         }
     }
 }
-
-#[cfg(feature = "async")]
 impl From<BackpressurePolicy> for PyBackpressurePolicy {
     fn from(p: BackpressurePolicy) -> Self {
         match p {
@@ -730,15 +709,11 @@ impl From<BackpressurePolicy> for PyBackpressurePolicy {
         }
     }
 }
-
-#[cfg(feature = "async")]
 #[derive(FromPyObject)]
 pub(crate) enum BackpressurePolicyArg {
     Enum(PyBackpressurePolicy),
     Str(String),
 }
-
-#[cfg(feature = "async")]
 pub(crate) fn parse_backpressure_policy(
     policy: Option<BackpressurePolicyArg>,
 ) -> PyResult<BackpressurePolicy> {
@@ -756,7 +731,6 @@ pub(crate) fn parse_backpressure_policy(
 }
 
 /// Configuration for polling market data streams.
-#[cfg(feature = "async")]
 #[pyclass(name = "StreamConfig", from_py_object)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PyStreamConfig {
@@ -767,8 +741,6 @@ pub struct PyStreamConfig {
     #[pyo3(get, set)]
     pub backpressure: PyBackpressurePolicy,
 }
-
-#[cfg(feature = "async")]
 impl From<PyStreamConfig> for StreamConfig {
     fn from(cfg: PyStreamConfig) -> Self {
         Self {
@@ -778,8 +750,6 @@ impl From<PyStreamConfig> for StreamConfig {
         }
     }
 }
-
-#[cfg(feature = "async")]
 #[pymethods]
 impl PyStreamConfig {
     #[new]
@@ -801,14 +771,11 @@ impl PyStreamConfig {
 }
 
 /// Tracks monotonic per-stream sequence numbers and reports gaps or reorders.
-#[cfg(feature = "async")]
 #[pyclass(name = "SequenceTracker")]
 #[derive(Default)]
 pub struct PySequenceTracker {
     inner: SequenceTracker,
 }
-
-#[cfg(feature = "async")]
 #[pymethods]
 impl PySequenceTracker {
     #[new]
@@ -850,15 +817,12 @@ impl PySequenceTracker {
 }
 
 /// Synchronous handle to a pushed tick subscription (`StreamMode.Latest` or `StreamMode.Lossless`).
-#[cfg(feature = "async")]
 #[pyclass(name = "TickSubscription")]
 pub struct PyTickSubscription {
     pub(crate) inner: Arc<TokioMutex<TickSubscription>>,
     pub(crate) symbol: String,
     pub(crate) mode: PyStreamMode,
 }
-
-#[cfg(feature = "async")]
 #[pymethods]
 impl PyTickSubscription {
     #[getter]
@@ -972,7 +936,6 @@ impl PyTickSubscription {
 }
 
 /// Asyncio handle to a pushed tick subscription.
-#[cfg(feature = "async")]
 #[pyclass(name = "AsyncTickSubscription")]
 pub struct PyAsyncTickSubscription {
     pub(crate) inner: Arc<TokioMutex<TickSubscription>>,
@@ -980,8 +943,6 @@ pub struct PyAsyncTickSubscription {
     pub(crate) symbol: String,
     pub(crate) mode: PyStreamMode,
 }
-
-#[cfg(feature = "async")]
 #[pymethods]
 impl PyAsyncTickSubscription {
     #[getter]
@@ -1108,14 +1069,11 @@ impl PyAsyncTickSubscription {
 }
 
 /// Synchronous handle to a pushed depth-of-market book subscription.
-#[cfg(feature = "async")]
 #[pyclass(name = "BookSubscription")]
 pub struct PyBookSubscription {
     pub(crate) inner: Arc<TokioMutex<BookSubscription>>,
     pub(crate) symbol: String,
 }
-
-#[cfg(feature = "async")]
 #[pymethods]
 impl PyBookSubscription {
     #[getter]
@@ -1199,15 +1157,12 @@ impl PyBookSubscription {
 }
 
 /// Asyncio handle to a pushed depth-of-market book subscription.
-#[cfg(feature = "async")]
 #[pyclass(name = "AsyncBookSubscription")]
 pub struct PyAsyncBookSubscription {
     pub(crate) inner: Arc<TokioMutex<BookSubscription>>,
     pub(crate) runtime: Arc<Runtime>,
     pub(crate) symbol: String,
 }
-
-#[cfg(feature = "async")]
 #[pymethods]
 impl PyAsyncBookSubscription {
     #[getter]
@@ -1302,13 +1257,10 @@ impl PyAsyncBookSubscription {
 }
 
 /// Synchronous handle to a pushed trade transaction subscription.
-#[cfg(feature = "async")]
 #[pyclass(name = "TradeSubscription")]
 pub struct PyTradeSubscription {
     pub(crate) inner: Arc<TokioMutex<TradeSubscription>>,
 }
-
-#[cfg(feature = "async")]
 #[pymethods]
 impl PyTradeSubscription {
     #[getter]
@@ -1359,14 +1311,11 @@ impl PyTradeSubscription {
 }
 
 /// Asyncio handle to a pushed trade transaction subscription.
-#[cfg(feature = "async")]
 #[pyclass(name = "AsyncTradeSubscription")]
 pub struct PyAsyncTradeSubscription {
     pub(crate) inner: Arc<TokioMutex<TradeSubscription>>,
     pub(crate) runtime: Arc<Runtime>,
 }
-
-#[cfg(feature = "async")]
 #[pymethods]
 impl PyAsyncTradeSubscription {
     #[getter]
@@ -1429,13 +1378,10 @@ impl PyAsyncTradeSubscription {
 }
 
 /// Synchronous polling tick stream returned by `Client.stream_ticks`.
-#[cfg(feature = "async")]
 #[pyclass(name = "TickStream")]
 pub struct PyTickStream {
     pub(crate) rx: Arc<TokioMutex<mpsc::Receiver<Result<Tick, StreamError>>>>,
 }
-
-#[cfg(feature = "async")]
 #[pymethods]
 impl PyTickStream {
     #[pyo3(signature = (timeout_ms=None))]
@@ -1465,14 +1411,11 @@ impl PyTickStream {
 }
 
 /// Asyncio polling tick stream returned by `AsyncClient.stream_ticks`.
-#[cfg(feature = "async")]
 #[pyclass(name = "AsyncTickStream")]
 pub struct PyAsyncTickStream {
     pub(crate) rx: Arc<TokioMutex<mpsc::Receiver<Result<Tick, StreamError>>>>,
     pub(crate) runtime: Arc<Runtime>,
 }
-
-#[cfg(feature = "async")]
 #[pymethods]
 impl PyAsyncTickStream {
     #[pyo3(signature = (timeout_ms=None))]
@@ -1518,13 +1461,10 @@ impl PyAsyncTickStream {
 }
 
 /// Synchronous polling bar stream returned by `Client.stream_bars`.
-#[cfg(feature = "async")]
 #[pyclass(name = "BarStream")]
 pub struct PyBarStream {
     pub(crate) rx: Arc<TokioMutex<mpsc::Receiver<Result<Bar, StreamError>>>>,
 }
-
-#[cfg(feature = "async")]
 #[pymethods]
 impl PyBarStream {
     #[pyo3(signature = (timeout_ms=None))]
@@ -1554,14 +1494,11 @@ impl PyBarStream {
 }
 
 /// Asyncio polling bar stream returned by `AsyncClient.stream_bars`.
-#[cfg(feature = "async")]
 #[pyclass(name = "AsyncBarStream")]
 pub struct PyAsyncBarStream {
     pub(crate) rx: Arc<TokioMutex<mpsc::Receiver<Result<Bar, StreamError>>>>,
     pub(crate) runtime: Arc<Runtime>,
 }
-
-#[cfg(feature = "async")]
 #[pymethods]
 impl PyAsyncBarStream {
     #[pyo3(signature = (timeout_ms=None))]
@@ -1616,8 +1553,6 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyBookStream>()?;
     m.add_class::<PyBarEvent>()?;
     m.add_class::<PyStreamMode>()?;
-
-    #[cfg(feature = "async")]
     {
         m.add_class::<PyBackpressurePolicy>()?;
         m.add_class::<PyStreamConfig>()?;

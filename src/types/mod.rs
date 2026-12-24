@@ -1,10 +1,15 @@
 pub mod account;
 pub mod bar;
+pub mod close_outcome;
 pub mod deal;
 pub mod history;
 pub mod history_order;
+pub mod kill_switch;
 pub mod level;
 pub mod mismatch;
+pub mod operation;
+pub mod order_book;
+pub mod order_check;
 pub mod order_enums;
 pub mod order_request;
 pub mod position;
@@ -30,12 +35,21 @@ mod tests;
 
 pub use account::{AccountInfo, PingResult};
 pub use bar::Bar;
+pub use close_outcome::CloseOutcome;
 pub use deal::{Deal, DealEntry};
 pub use history::{HistoryResult, HistoryState};
 pub use history_order::HistoryOrder;
+pub use kill_switch::{
+    kill_switch_auto_trip_check, KillSwitchAutoTripConfig, KillSwitchState, KillSwitchStatus,
+};
 pub use level::Level;
 pub use mismatch::{approx_price_eq, approx_volume_eq, AttributeMismatch, MismatchKind};
-pub use order_enums::{OrderState, OrderType, TradeStatus};
+pub use operation::{OperationKind, OperationRecord, OperationStatus};
+pub use order_book::{OrderBookLevel, OrderBookSnapshot};
+pub use order_check::OrderCheckResult;
+pub use order_enums::{
+    FillingMode, OrderState, OrderType, OrderTypeTime, TradeAction, TradeSide, TradeStatus,
+};
 pub use order_request::{OrderRequest, OrderRequestBuilder};
 pub use position::Position;
 pub use price_ticks::{calculate_sl_ticks, calculate_tp_ticks, price_to_ticks, ticks_to_price};

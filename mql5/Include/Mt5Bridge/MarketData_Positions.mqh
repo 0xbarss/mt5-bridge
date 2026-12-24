@@ -1,3 +1,8 @@
+//+------------------------------------------------------------------+
+//| MarketData_Positions.mqh                                         |
+//| MT5 Bridge — positions handler.                                  |
+//+------------------------------------------------------------------+
+
 void HandlePositionsGet(long h, const uchar &payload[], uint len) {
     int off = 0;
     ulong magic_filter = 0;

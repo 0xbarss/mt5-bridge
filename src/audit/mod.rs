@@ -123,10 +123,14 @@ impl AuditLog {
 
     /// Append `event` to the log, returning the new entry's hash.
     pub fn append(&self, event: &AuditEvent) -> Result<String, std::io::Error> {
-        let event_json = serde_json::to_string(event).expect("audit event serializes");
+        let event_json = serde_json::to_string(event)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string()))?;
 
         let prev = {
-            let mut guard = self.tip.lock().unwrap();
+            let mut guard = self
+                .tip
+                .lock()
+                .map_err(|e| std::io::Error::other(e.to_string()))?;
             if guard.is_none() {
                 *guard = self.read_tip()?;
             }
@@ -139,7 +143,8 @@ impl AuditLog {
             prev_hash: prev,
             event: event.clone(),
         };
-        let line = serde_json::to_string(&entry).expect("audit entry serializes");
+        let line = serde_json::to_string(&entry)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string()))?;
 
         let mut file = OpenOptions::new()
             .create(true)
@@ -147,7 +152,11 @@ impl AuditLog {
             .open(&self.path)?;
         writeln!(file, "{line}")?;
 
-        *self.tip.lock().unwrap() = Some(hash.clone());
+        let mut tip_guard = self
+            .tip
+            .lock()
+            .map_err(|e| std::io::Error::other(e.to_string()))?;
+        *tip_guard = Some(hash.clone());
         Ok(hash)
     }
 
@@ -333,6 +342,17 @@ impl From<&OrderEvent> for AuditEvent {
                 status: "mismatched".to_string(),
                 mismatches: mismatches.iter().map(|m| format!("{m:?}")).collect(),
             },
+            OrderEvent::PartiallyClosed {
+                client_order_id,
+                closed_volume: _,
+                remaining_volume: _,
+            } => AuditEvent::SendOutcome {
+                client_order_id: client_order_id.clone(),
+                outcome: "partially_closed".to_string(),
+                order_ticket: None,
+                deal_ticket: None,
+                price: None,
+            },
             OrderEvent::Closed {
                 client_order_id,
                 reason: _,
@@ -357,6 +377,7 @@ fn hash_chain(prev_hash: &str, event_json: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::disallowed_methods)]
     use super::*;
 
     fn temp_path() -> PathBuf {

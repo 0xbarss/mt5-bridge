@@ -103,7 +103,7 @@ def bump_version(root: Path, target: str) -> None:
             path, package_names, current, target
         )
 
-    reference = root / "docs/api-reference.md"
+    reference = root / "docs/reference/rust-api.md"
     text = reference.read_text(encoding="utf-8")
     pattern = re.compile(rf"\(version {re.escape(current)}\)\.")
     updated, count = pattern.subn(f"(version {target}).", text)

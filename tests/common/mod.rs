@@ -165,8 +165,9 @@ impl MockBroker {
                 ticket: t,
                 order: t,
                 position_id: p.ticket,
-                time: chrono::Utc::now().timestamp(),
-                time_msc: chrono::Utc::now().timestamp_millis(),
+                time: time::OffsetDateTime::now_utc().unix_timestamp(),
+                time_msc: (time::OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000)
+                    as i64,
                 direction: if p.is_buy() {
                     OrderType::Sell
                 } else {
@@ -226,7 +227,7 @@ impl Inner {
 
         let magic = req.magic.unwrap_or(MAGIC);
         let visible_from = self.query_count + 1 + self.visibility_delay;
-        let now = chrono::Utc::now().timestamp();
+        let now = time::OffsetDateTime::now_utc().unix_timestamp();
         let is_market = matches!(req.order_type, OrderType::Buy | OrderType::Sell);
         self.executions += 1;
 
@@ -454,6 +455,9 @@ impl TradingBackend for MockBroker {
         magic: u64,
         stop_loss: mt5_bridge::types::Level,
         take_profit: mt5_bridge::types::Level,
+        _price: mt5_bridge::types::Level,
+        _expiration: mt5_bridge::types::Level,
+        _stoplimit: mt5_bridge::types::Level,
     ) -> Result<TradeResult> {
         let mut g = self.inner.lock().unwrap();
         for (p, _) in g.positions.iter_mut() {
@@ -581,7 +585,7 @@ pub fn buy(symbol: &str, vol: f64, cid: &str) -> OrderRequest {
 }
 
 /// Unique scratch directory under the OS temp dir (no external crate needed).
-#[cfg(feature = "serde_json")]
+#[cfg(feature = "json-audit")]
 pub fn scratch_dir(tag: &str) -> std::path::PathBuf {
     use std::sync::atomic::{AtomicU64, Ordering};
     static N: AtomicU64 = AtomicU64::new(0);

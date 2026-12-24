@@ -49,8 +49,9 @@ impl Mt5Client {
     /// independently of whether a synchronous [`TradeResult`] ever reached the caller, and it
     /// still shows fills whose position has since been closed.
     ///
-    /// Results larger than [`DEALS_CAPACITY`](Self::DEALS_CAPACITY) are fetched
-    /// automatically in pages, so the complete matching history is returned.
+    /// Responses larger than Wine's ~64KB named pipe buffer are automatically bisected into
+    /// smaller time windows (status -2 from the EA), so the complete matching history is
+    /// returned without pipe stalls.
     pub fn deals_filtered(
         &self,
         from: i64,
@@ -68,8 +69,9 @@ impl Mt5Client {
     /// history and ignores the `[from, to]` range, matching the official MT5 history query
     /// semantics. Otherwise only deals with `from <= time <= to` are returned.
     ///
-    /// Results larger than [`DEALS_CAPACITY`](Self::DEALS_CAPACITY) are fetched
-    /// automatically in pages, so the complete matching history is returned.
+    /// Responses larger than Wine's ~64KB named pipe buffer are automatically bisected into
+    /// smaller time windows (status -2 from the EA), so the complete matching history is
+    /// returned without pipe stalls.
     pub fn history_deals_filtered(
         &self,
         from: i64,
@@ -85,8 +87,41 @@ impl Mt5Client {
                 end: to,
             });
         }
-        self.direct
-            .history_deals_filtered(from, to, magic, symbol, ticket, position)
+
+        // When filtering by ticket or position, the EA ignores [from, to]; no bisection needed.
+        if ticket.is_some() || position.is_some() {
+            return self
+                .direct
+                .history_deals_filtered(from, to, magic, symbol, ticket, position)
+                .map_err(Mt5Error::DealsFailed);
+        }
+
+        let mut all_deals = Vec::new();
+        // Process [start, mid] before [mid, end] via LIFO stack so deals stay chronological.
+        let mut stack = vec![(from, to)];
+        while let Some((start, end)) = stack.pop() {
+            match self
+                .direct
+                .history_deals_filtered(start, end, magic, symbol, None, None)
+            {
+                Ok(chunk) => {
+                    if let Some(last_time) = all_deals.last().map(|d: &Deal| d.time) {
+                        all_deals.extend(chunk.into_iter().filter(|d| d.time > last_time));
+                    } else {
+                        all_deals.extend(chunk);
+                    }
+                }
+                Err(-2) if end.saturating_sub(start) >= 2 => {
+                    let mid = start + (end - start) / 2;
+                    stack.push((mid, end));
+                    stack.push((start, mid));
+                }
+                Err(status) => {
+                    return Err(Mt5Error::DealsFailed(status));
+                }
+            }
+        }
+        Ok(all_deals)
     }
 
     /// Query the number of historical orders in `[from, to]` (UTC seconds).
@@ -200,5 +235,12 @@ impl Mt5Client {
     /// with [`crate::NewsFilter::currencies`] gating.
     pub fn calendar_countries(&self) -> Result<Vec<String>> {
         self.direct.calendar_countries()
+    }
+
+    /// Query a one-shot DOM snapshot for a symbol.
+    ///
+    /// Wraps MT5 `MarketBookGet` via `DirectClient::book_get` (`CMD_BOOK_GET`).
+    pub fn book_get(&self, symbol: &str) -> Result<OrderBookSnapshot> {
+        self.direct.book_get(symbol)
     }
 }

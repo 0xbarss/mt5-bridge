@@ -1,4 +1,11 @@
-void HandleOrderSend(long h, const uchar &payload[], uint len) {
+//+------------------------------------------------------------------+
+//| Orders_Send.mqh                                                  |
+//| MT5 Bridge — order send handler.                                 |
+//+------------------------------------------------------------------+
+
+void ProcessOrderSendPayload(const uchar &payload[], uint len, int &out_status, uchar &out_data[], bool is_async) {
+    out_status = -1;
+    ArrayResize(out_data, 0);
     int off = 0;
     string sym = "";
     int otype = 0;
@@ -12,7 +19,69 @@ void HandleOrderSend(long h, const uchar &payload[], uint len) {
         !SafeUnpackF64(payload, off, len, sl) ||
         !SafeUnpackF64(payload, off, len, tp) ||
         !SafeUnpackStr(payload, off, len, comment)) {
-        SendError(h);
+        out_status = -1; ArrayResize(out_data, 0);
+        return;
+    }
+
+    uint deviation = 10;
+    SafeUnpackU32(payload, off, len, deviation);
+    if (deviation == 0) deviation = 10;
+    uint raw_deviation = deviation;
+    if (InpMaxDeviation > 0 && deviation > InpMaxDeviation) {
+        deviation = InpMaxDeviation;
+    }
+
+    long expiration = 0;
+    SafeUnpackI64(payload, off, len, expiration);
+
+    ulong magic = 0;
+    SafeUnpackU64(payload, off, len, magic);
+
+    // Optional trailing filling policy: 0 = auto (EA picks via GetSymbolFillingMode),
+    // 1 = FOK, 2 = IOC, 3 = RETURN. Absent on older clients -> auto.
+    uchar filling_wire = 0;
+    if ((uint)off + 1 <= len) {
+        SafeUnpackU8(payload, off, len, filling_wire);
+    }
+
+    // Optional trailing order fields appended after the filling byte:
+    // stop_limit (f64), type_time (u8; 0=auto, 1=GTC, 2=DAY, 3=SPECIFIED,
+    // 4=SPECIFIED_DAY), position (u64), position_by (u64). Older clients omit
+    // them; absent fields keep their defaults.
+    double stop_limit = 0.0;
+    if ((uint)off + 8 <= len) {
+        SafeUnpackF64(payload, off, len, stop_limit);
+    }
+    uchar type_time_wire = 0;
+    if ((uint)off + 1 <= len) {
+        SafeUnpackU8(payload, off, len, type_time_wire);
+    }
+    ulong position = 0;
+    if ((uint)off + 8 <= len) {
+        SafeUnpackU64(payload, off, len, position);
+    }
+    ulong position_by = 0;
+    if ((uint)off + 8 <= len) {
+        SafeUnpackU64(payload, off, len, position_by);
+    }
+
+    // Optional trailing trade action: 0 = DEAL (default), 1 = CLOSE_BY.
+    // Absent on older clients -> DEAL.
+    uchar trade_action_wire = 0;
+    if ((uint)off + 1 <= len) {
+        SafeUnpackU8(payload, off, len, trade_action_wire);
+    }
+    if (trade_action_wire > 1) {
+        Print("MT5Bridge: invalid trade_action wire code ", (int)trade_action_wire, " for sym=", sym);
+        out_status = -1; ArrayResize(out_data, 0);
+        return;
+    }
+    bool is_close_by = (trade_action_wire == 1);
+
+    // Close-By requires both position and position_by to be set.
+    if (is_close_by && (position == 0 || position_by == 0)) {
+        Print("MT5Bridge: Close-By requires both position and position_by for sym=", sym);
+        out_status = -1; ArrayResize(out_data, 0);
         return;
     }
 
@@ -22,32 +91,46 @@ void HandleOrderSend(long h, const uchar &payload[], uint len) {
         cid = ExtractClientOrderId(comment);
     }
 
+    string req_fp = "";
+    if (StringLen(cid) > 0) {
+        req_fp = BuildOrderFingerprint(
+            sym, otype, volume, price, sl, tp, stop_limit, comment,
+            raw_deviation, expiration, magic, filling_wire, type_time_wire,
+            position, position_by, trade_action_wire
+        );
+    }
+
     int cache_idx = (StringLen(cid) > 0) ? FindCachedOrderIndex(cid) : -1;
     if (cache_idx < 0 && StringLen(cid) > 0) {
         uint hist_retcode = 0;
         ulong hist_deal = 0, hist_order = 0, hist_position = 0;
         double hist_volume = 0.0, hist_price = 0.0;
-        if (FindHistoricalExecution(cid, sym, otype, volume,
+        if (FindHistoricalExecution(cid, sym, otype, volume, sl, tp,
                                     hist_retcode, hist_deal, hist_order, hist_position,
                                     hist_volume, hist_price)) {
             Print("MT5Bridge: recovered idempotent execution for key=", cid,
                   " from terminal history (deal=", hist_deal, ", order=", hist_order, ")");
-            CacheOrderExecution(cid, sym, otype, volume, hist_retcode, hist_deal, hist_order,
+            CacheOrderExecution(cid, sym, otype, volume, req_fp, hist_retcode, hist_deal, hist_order,
                                 hist_position, hist_volume, hist_price);
             cache_idx = FindCachedOrderIndex(cid);
         }
     }
     if (cache_idx >= 0) {
-        // Defence in depth: only replay an execution recorded for the SAME request. If the key matches
-        // but symbol/type/volume differ, replaying would hand this caller someone else's fill, so refuse.
-        if (g_order_cache[cache_idx].symbol != sym ||
-            g_order_cache[cache_idx].otype != otype ||
-            MathAbs(g_order_cache[cache_idx].req_volume - volume) > 1e-9) {
+        // Defence in depth: only replay an execution recorded for the SAME canonical request.
+        bool mismatch = false;
+        if (StringLen(g_order_cache[cache_idx].fingerprint) > 0) {
+            mismatch = (g_order_cache[cache_idx].fingerprint != req_fp);
+        } else {
+            mismatch = (g_order_cache[cache_idx].symbol != sym ||
+                        g_order_cache[cache_idx].otype != otype ||
+                        MathAbs(g_order_cache[cache_idx].req_volume - volume) > 1e-9);
+        }
+        if (mismatch) {
             Print("MT5Bridge: REJECTED order — idempotency key ", cid, " was already used for a different request (",
                   g_order_cache[cache_idx].symbol, " type=", g_order_cache[cache_idx].otype,
                   " vol=", g_order_cache[cache_idx].req_volume, "); refusing to replay it for ",
                   sym, " type=", otype, " vol=", volume);
-            SendError(h);
+            out_status = -1; ArrayResize(out_data, 0);
             return;
         }
         Print("MT5Bridge: idempotent order replay for key=", cid, " (returning cached deal=", g_order_cache[cache_idx].deal,
@@ -59,35 +142,28 @@ void HandleOrderSend(long h, const uchar &payload[], uint len) {
         PackU64(cdata, g_order_cache[cache_idx].position);
         PackF64(cdata, g_order_cache[cache_idx].volume);
         PackF64(cdata, g_order_cache[cache_idx].price);
-        SendOkData(h, cdata, (uint)ArraySize(cdata));
+        // Pad to full 104-byte TradeResult wire frame so callers expecting fixed-size replies decode cleanly.
+        PackF64(cdata, 0.0);
+        PackF64(cdata, 0.0);
+        PackFixedString32(cdata, "");
+        PackU64(cdata, 0);
+        PackU32(cdata, 0);
+        out_status = 1;
+        ArrayCopy(out_data, cdata);
         return;
     }
-
-    uint deviation = 10;
-    SafeUnpackU32(payload, off, len, deviation);
-    if (deviation == 0) deviation = 10;
-    if (InpMaxDeviation > 0 && deviation > InpMaxDeviation) {
-        deviation = InpMaxDeviation;
-    }
-
-    long expiration = 0;
-    SafeUnpackI64(payload, off, len, expiration);
-
-    ulong magic = 0;
-    SafeUnpackU64(payload, off, len, magic);
 
     // If magic enforcement is enabled, reject any order whose custom magic does not match InpMagicNumber
     if (InpEnforceMagicNumber && InpMagicNumber > 0 && magic > 0 && (long)magic != InpMagicNumber) {
         Print("MT5Bridge: rejected order — order magic (", magic,
               ") does not match EA magic (", InpMagicNumber, ")");
-        SendError(h);
+        out_status = -1; ArrayResize(out_data, 0);
         return;
     }
 
-    // Emergency kill switch check
-    if (InpEnableKillSwitch) {
-        Print("MT5Bridge: order rejected — sym=", sym, " emergency kill switch is active");
-        SendError(h);
+    // Emergency kill switch check (runtime state, initialized from InpEnableKillSwitch).
+    if (KillSwitchCheckBlock(sym)) {
+        out_status = -1; ArrayResize(out_data, 0);
         return;
     }
 
@@ -95,27 +171,27 @@ void HandleOrderSend(long h, const uchar &payload[], uint len) {
     if (InpMaxVolumePerOrder > 0.0 && volume > InpMaxVolumePerOrder) {
         Print("MT5Bridge: order rejected — volume ", DoubleToString(volume, 2),
               " exceeds InpMaxVolumePerOrder (", DoubleToString(InpMaxVolumePerOrder, 2), ")");
-        SendError(h);
+        out_status = -1; ArrayResize(out_data, 0);
         return;
     }
 
     // EA-side pre-flight validation
     if (!EnsureSymbolAvailable(sym)) {
         Print("MT5Bridge: symbol '", sym, "' not available in Market Watch");
-        SendError(h);
+        out_status = -1; ArrayResize(out_data, 0);
         return;
     }
 
     long trade_mode = SymbolInfoInteger(sym, SYMBOL_TRADE_MODE);
     if (trade_mode == SYMBOL_TRADE_MODE_DISABLED) {
         Print("MT5Bridge: trading is disabled for symbol ", sym);
-        SendError(h);
+        out_status = -1; ArrayResize(out_data, 0);
         return;
     }
 
     if (!MathIsValidNumber(volume) || volume <= 0.0) {
         Print("MT5Bridge: invalid order volume: ", volume, " for sym=", sym);
-        SendError(h);
+        out_status = -1; ArrayResize(out_data, 0);
         return;
     }
 
@@ -123,12 +199,12 @@ void HandleOrderSend(long h, const uchar &payload[], uint len) {
     double max_vol = SymbolInfoDouble(sym, SYMBOL_VOLUME_MAX);
     if (min_vol > 0.0 && volume < min_vol) {
         Print("MT5Bridge: volume ", volume, " below min lot ", min_vol, " for ", sym);
-        SendError(h);
+        out_status = -1; ArrayResize(out_data, 0);
         return;
     }
     if (max_vol > 0.0 && volume > max_vol) {
         Print("MT5Bridge: volume ", volume, " exceeds max lot ", max_vol, " for ", sym);
-        SendError(h);
+        out_status = -1; ArrayResize(out_data, 0);
         return;
     }
 
@@ -142,26 +218,47 @@ void HandleOrderSend(long h, const uchar &payload[], uint len) {
             Print("MT5Bridge: volume ", DoubleToString(volume, 4),
                   " does not align with lot step ", DoubleToString(step_vol, 4),
                   " (min=", DoubleToString(min_vol, 4), ") for ", sym);
-            SendError(h);
+            out_status = -1; ArrayResize(out_data, 0);
             return;
         }
     }
 
     if (!MathIsValidNumber(price) || price < 0.0 ||
         !MathIsValidNumber(sl) || sl < 0.0 ||
-        !MathIsValidNumber(tp) || tp < 0.0) {
-        Print("MT5Bridge: non-finite or negative price/SL/TP parameters for sym=", sym);
-        SendError(h);
+        !MathIsValidNumber(tp) || tp < 0.0 ||
+        !MathIsValidNumber(stop_limit) || stop_limit < 0.0) {
+        Print("MT5Bridge: non-finite or negative price/SL/TP/stoplimit parameters for sym=", sym);
+        out_status = -1; ArrayResize(out_data, 0);
         return;
     }
 
-    // A stop loss is mandatory. sl == 0.0 is the "no stop" sentinel that MT5
-    // understands, so accepting it would place the order unprotected. The
-    // Rust side refuses such orders too; the EA enforces it as well so a
-    // malformed request from any other client cannot slip through.
-    if (sl <= 0.0) {
+    // Validate the optional filling policy wire code (0 = auto).
+    if (filling_wire > 3) {
+        Print("MT5Bridge: invalid type_filling wire code ", (int)filling_wire, " for sym=", sym);
+        out_status = -1; ArrayResize(out_data, 0);
+        return;
+    }
+
+    // Validate the optional lifetime policy wire code (0 = auto).
+    if (type_time_wire > 4) {
+        Print("MT5Bridge: invalid type_time wire code ", (int)type_time_wire, " for sym=", sym);
+        out_status = -1; ArrayResize(out_data, 0);
+        return;
+    }
+    if ((type_time_wire == 3 || type_time_wire == 4) && expiration <= 0) {
+        Print("MT5Bridge: specified type_time requires a positive expiration for sym=", sym);
+        out_status = -1; ArrayResize(out_data, 0);
+        return;
+    }
+
+    // Stop loss policy controlled by InpRequireStopLoss (default true).
+    // sl == 0.0 is the "no stop" sentinel that MT5 understands. When
+    // InpRequireStopLoss is enabled, orders without SL are rejected so a
+    // malformed request from any client cannot slip through unprotected.
+    // Close-By operations do not use a stop loss, so they are exempt.
+    if (!is_close_by && InpRequireStopLoss && sl <= 0.0) {
         Print("MT5Bridge: refusing an order without a stop loss — sym=", sym, " (sl=", DoubleToString(sl, 8), ")");
-        SendError(h);
+        out_status = -1; ArrayResize(out_data, 0);
         return;
     }
 
@@ -169,37 +266,64 @@ void HandleOrderSend(long h, const uchar &payload[], uint len) {
     ENUM_ORDER_TYPE order_type = ORDER_TYPE_BUY;
     double req_price = price;
 
-    switch (otype) {
-        case 0: // Market Buy
-            action     = TRADE_ACTION_DEAL;
-            order_type = ORDER_TYPE_BUY;
-            req_price  = SymbolInfoDouble(sym, SYMBOL_ASK);
-            break;
-        case 1: // Market Sell
-            action     = TRADE_ACTION_DEAL;
-            order_type = ORDER_TYPE_SELL;
-            req_price  = SymbolInfoDouble(sym, SYMBOL_BID);
-            break;
-        case 2: // Buy Limit
-            action     = TRADE_ACTION_PENDING;
-            order_type = ORDER_TYPE_BUY_LIMIT;
-            break;
-        case 3: // Sell Limit
-            action     = TRADE_ACTION_PENDING;
-            order_type = ORDER_TYPE_SELL_LIMIT;
-            break;
-        case 4: // Buy Stop
-            action     = TRADE_ACTION_PENDING;
-            order_type = ORDER_TYPE_BUY_STOP;
-            break;
-        case 5: // Sell Stop
-            action     = TRADE_ACTION_PENDING;
-            order_type = ORDER_TYPE_SELL_STOP;
-            break;
-        default:
-            Print("MT5Bridge: unsupported order type: ", otype, " for sym=", sym);
-            SendError(h);
-            return;
+    if (is_close_by) {
+        // Close-By: close a position by an opposite one (hedging).
+        action = TRADE_ACTION_CLOSE_BY;
+        switch (otype) {
+            case 0: // Market Buy closing against a Sell position
+                order_type = ORDER_TYPE_BUY;
+                req_price  = SymbolInfoDouble(sym, SYMBOL_ASK);
+                break;
+            case 1: // Market Sell closing against a Buy position
+                order_type = ORDER_TYPE_SELL;
+                req_price  = SymbolInfoDouble(sym, SYMBOL_BID);
+                break;
+            default:
+                Print("MT5Bridge: unsupported order type for Close-By: ", otype, " for sym=", sym);
+                out_status = -1; ArrayResize(out_data, 0);
+                return;
+        }
+    } else {
+        switch (otype) {
+            case 0: // Market Buy
+                action     = TRADE_ACTION_DEAL;
+                order_type = ORDER_TYPE_BUY;
+                req_price  = SymbolInfoDouble(sym, SYMBOL_ASK);
+                break;
+            case 1: // Market Sell
+                action     = TRADE_ACTION_DEAL;
+                order_type = ORDER_TYPE_SELL;
+                req_price  = SymbolInfoDouble(sym, SYMBOL_BID);
+                break;
+            case 2: // Buy Limit
+                action     = TRADE_ACTION_PENDING;
+                order_type = ORDER_TYPE_BUY_LIMIT;
+                break;
+            case 3: // Sell Limit
+                action     = TRADE_ACTION_PENDING;
+                order_type = ORDER_TYPE_SELL_LIMIT;
+                break;
+            case 4: // Buy Stop
+                action     = TRADE_ACTION_PENDING;
+                order_type = ORDER_TYPE_BUY_STOP;
+                break;
+            case 5: // Sell Stop
+                action     = TRADE_ACTION_PENDING;
+                order_type = ORDER_TYPE_SELL_STOP;
+                break;
+            case 6: // Buy Stop Limit
+                action     = TRADE_ACTION_PENDING;
+                order_type = ORDER_TYPE_BUY_STOP_LIMIT;
+                break;
+            case 7: // Sell Stop Limit
+                action     = TRADE_ACTION_PENDING;
+                order_type = ORDER_TYPE_SELL_STOP_LIMIT;
+                break;
+            default:
+                Print("MT5Bridge: unsupported order type: ", otype, " for sym=", sym);
+                out_status = -1; ArrayResize(out_data, 0);
+                return;
+        }
     }
 
     // Broker constraint validation: tick size & stops level distance
@@ -238,6 +362,13 @@ void HandleOrderSend(long h, const uchar &payload[], uint len) {
               " (tick size ", DoubleToString(tick_size, sym_digits), ") for sym=", sym);
         tp = snapped_tp;
     }
+    double snapped_stoplimit = SnapToTick(stop_limit, tick_size, sym_digits, SNAP_NEAREST);
+    if (stop_limit > 0.0 && MathAbs(snapped_stoplimit - stop_limit) > 1e-9) {
+        Print("MT5Bridge: stop limit ", DoubleToString(stop_limit, sym_digits),
+              " snapped to ", DoubleToString(snapped_stoplimit, sym_digits),
+              " (tick size ", DoubleToString(tick_size, sym_digits), ") for sym=", sym);
+        stop_limit = snapped_stoplimit;
+    }
 
     // Check tick size alignment
     if (tick_size > 0.0) {
@@ -247,7 +378,7 @@ void HandleOrderSend(long h, const uchar &payload[], uint len) {
                 Print("MT5Bridge: order price ", DoubleToString(req_price, 5),
                       " not aligned to tick size ", DoubleToString(tick_size, 5),
                       " for sym=", sym);
-                SendError(h);
+                out_status = -1; ArrayResize(out_data, 0);
                 return;
             }
         }
@@ -257,7 +388,7 @@ void HandleOrderSend(long h, const uchar &payload[], uint len) {
                 Print("MT5Bridge: SL ", DoubleToString(sl, 5),
                       " not aligned to tick size ", DoubleToString(tick_size, 5),
                       " for sym=", sym);
-                SendError(h);
+                out_status = -1; ArrayResize(out_data, 0);
                 return;
             }
         }
@@ -267,27 +398,38 @@ void HandleOrderSend(long h, const uchar &payload[], uint len) {
                 Print("MT5Bridge: TP ", DoubleToString(tp, 5),
                       " not aligned to tick size ", DoubleToString(tick_size, 5),
                       " for sym=", sym);
-                SendError(h);
+                out_status = -1; ArrayResize(out_data, 0);
+                return;
+            }
+        }
+        if (stop_limit > 0.0) {
+            double sl_limit_steps = stop_limit / tick_size;
+            if (MathAbs(sl_limit_steps - MathRound(sl_limit_steps)) > 1e-4) {
+                Print("MT5Bridge: stop limit ", DoubleToString(stop_limit, 5),
+                      " not aligned to tick size ", DoubleToString(tick_size, 5),
+                      " for sym=", sym);
+                out_status = -1; ArrayResize(out_data, 0);
                 return;
             }
         }
     }
 
-    // Directional and stops level validation
+    // Directional and stops level validation (not applicable to Close-By).
+    if (!is_close_by) {
     if (action == TRADE_ACTION_DEAL) {
         if (order_type == ORDER_TYPE_BUY) {
             if (sl > 0.0 && (bid - sl) < min_stop_dist - 1e-8) {
                 Print("MT5Bridge: Buy SL ", DoubleToString(sl, 5),
                       " violates stops level (bid=", DoubleToString(bid, 5),
                       ", min_dist=", DoubleToString(min_stop_dist, 5), ") for sym=", sym);
-                SendError(h);
+                out_status = -1; ArrayResize(out_data, 0);
                 return;
             }
             if (tp > 0.0 && (tp - bid) < min_stop_dist - 1e-8) {
                 Print("MT5Bridge: Buy TP ", DoubleToString(tp, 5),
                       " violates stops level (bid=", DoubleToString(bid, 5),
                       ", min_dist=", DoubleToString(min_stop_dist, 5), ") for sym=", sym);
-                SendError(h);
+                out_status = -1; ArrayResize(out_data, 0);
                 return;
             }
         } else if (order_type == ORDER_TYPE_SELL) {
@@ -295,14 +437,14 @@ void HandleOrderSend(long h, const uchar &payload[], uint len) {
                 Print("MT5Bridge: Sell SL ", DoubleToString(sl, 5),
                       " violates stops level (ask=", DoubleToString(ask, 5),
                       ", min_dist=", DoubleToString(min_stop_dist, 5), ") for sym=", sym);
-                SendError(h);
+                out_status = -1; ArrayResize(out_data, 0);
                 return;
             }
             if (tp > 0.0 && (ask - tp) < min_stop_dist - 1e-8) {
                 Print("MT5Bridge: Sell TP ", DoubleToString(tp, 5),
                       " violates stops level (ask=", DoubleToString(ask, 5),
                       ", min_dist=", DoubleToString(min_stop_dist, 5), ") for sym=", sym);
-                SendError(h);
+                out_status = -1; ArrayResize(out_data, 0);
                 return;
             }
         }
@@ -311,28 +453,28 @@ void HandleOrderSend(long h, const uchar &payload[], uint len) {
             Print("MT5Bridge: Buy Limit price ", DoubleToString(req_price, 5),
                   " violates stops level from current ask ", DoubleToString(ask, 5),
                   " for sym=", sym);
-            SendError(h);
+            out_status = -1; ArrayResize(out_data, 0);
             return;
         }
         if (order_type == ORDER_TYPE_BUY_STOP && (req_price - ask) < min_stop_dist - 1e-8) {
             Print("MT5Bridge: Buy Stop price ", DoubleToString(req_price, 5),
                   " violates stops level from current ask ", DoubleToString(ask, 5),
                   " for sym=", sym);
-            SendError(h);
+            out_status = -1; ArrayResize(out_data, 0);
             return;
         }
         if (order_type == ORDER_TYPE_SELL_LIMIT && (req_price - bid) < min_stop_dist - 1e-8) {
             Print("MT5Bridge: Sell Limit price ", DoubleToString(req_price, 5),
                   " violates stops level from current bid ", DoubleToString(bid, 5),
                   " for sym=", sym);
-            SendError(h);
+            out_status = -1; ArrayResize(out_data, 0);
             return;
         }
         if (order_type == ORDER_TYPE_SELL_STOP && (bid - req_price) < min_stop_dist - 1e-8) {
             Print("MT5Bridge: Sell Stop price ", DoubleToString(req_price, 5),
                   " violates stops level from current bid ", DoubleToString(bid, 5),
                   " for sym=", sym);
-            SendError(h);
+            out_status = -1; ArrayResize(out_data, 0);
             return;
         }
 
@@ -341,14 +483,14 @@ void HandleOrderSend(long h, const uchar &payload[], uint len) {
                 Print("MT5Bridge: Buy pending SL ", DoubleToString(sl, 5),
                       " violates stops level relative to price ", DoubleToString(req_price, 5),
                       " for sym=", sym);
-                SendError(h);
+                out_status = -1; ArrayResize(out_data, 0);
                 return;
             }
             if (tp > 0.0 && (tp - req_price) < min_stop_dist - 1e-8) {
                 Print("MT5Bridge: Buy pending TP ", DoubleToString(tp, 5),
                       " violates stops level relative to price ", DoubleToString(req_price, 5),
                       " for sym=", sym);
-                SendError(h);
+                out_status = -1; ArrayResize(out_data, 0);
                 return;
             }
         } else if (order_type == ORDER_TYPE_SELL_LIMIT || order_type == ORDER_TYPE_SELL_STOP) {
@@ -356,22 +498,24 @@ void HandleOrderSend(long h, const uchar &payload[], uint len) {
                 Print("MT5Bridge: Sell pending SL ", DoubleToString(sl, 5),
                       " violates stops level relative to price ", DoubleToString(req_price, 5),
                       " for sym=", sym);
-                SendError(h);
+                out_status = -1; ArrayResize(out_data, 0);
                 return;
             }
             if (tp > 0.0 && (req_price - tp) < min_stop_dist - 1e-8) {
                 Print("MT5Bridge: Sell pending TP ", DoubleToString(tp, 5),
                       " violates stops level relative to price ", DoubleToString(req_price, 5),
                       " for sym=", sym);
-                SendError(h);
+                out_status = -1; ArrayResize(out_data, 0);
                 return;
             }
         }
+    }
     }
 
     double norm_price = NormalizeDouble(req_price, sym_digits);
     double norm_sl    = (sl > 0.0) ? NormalizeDouble(sl, sym_digits) : 0.0;
     double norm_tp    = (tp > 0.0) ? NormalizeDouble(tp, sym_digits) : 0.0;
+    double norm_stoplimit = (stop_limit > 0.0) ? NormalizeDouble(stop_limit, sym_digits) : 0.0;
 
     double norm_vol = volume;
     if (step_vol > 0.0) {
@@ -393,22 +537,65 @@ void HandleOrderSend(long h, const uchar &payload[], uint len) {
     req.price       = norm_price;
     req.sl          = norm_sl;
     req.tp          = norm_tp;
+    req.stoplimit   = norm_stoplimit;
     req.deviation   = deviation;
     req.magic       = (magic > 0) ? (long)magic : InpMagicNumber;
     req.comment     = comment;
-    req.type_filling= GetSymbolFillingMode(sym);
+    req.position    = position;
+    req.position_by = position_by;
+    // Caller-selected filling policy takes precedence; 0 means auto (EA default).
+    // Wire codes are 1-based (1=FOK, 2=IOC, 3=RETURN); MT5 enum is 0-based.
+    req.type_filling = (filling_wire > 0) ? (ENUM_ORDER_TYPE_FILLING)(filling_wire - 1) : GetSymbolFillingMode(sym);
 
+    // Caller-selected lifetime policy takes precedence; 0 means auto
+    // (SPECIFIED when an expiration is provided, otherwise GTC).
+    if (type_time_wire > 0) {
+        req.type_time = (ENUM_ORDER_TYPE_TIME)(type_time_wire - 1);
+    } else if (expiration > 0) {
+        req.type_time = ORDER_TIME_SPECIFIED;
+    }
     if (expiration > 0) {
-        req.type_time   = ORDER_TIME_SPECIFIED;
-        req.expiration  = (datetime)expiration;
+        req.expiration = (datetime)expiration;
     }
 
     MqlTradeResult res = {};
-    bool ok = OrderSend(req, res);
+    TraceStamp(5, g_current_req_id);
+    if (is_async) {
+        // OrderSendAsync returns once the request is accepted by the broker and
+        // does not block the EA thread; the fill is reported via OnTradeTransaction.
+        ulong ticket = OrderSendAsync(req, res);
+        TraceStamp(6, g_current_req_id);
 
+        // Record the client order id as in flight at send time so a duplicate
+        // cannot be submitted while the first request is outstanding.
+        string cid = "";
+        if (StringLen(comment) > 0) cid = ExtractClientOrderId(comment);
+        if (StringLen(cid) > 0 && InflightIsCidBusy(cid)) {
+            Print("MT5Bridge: async order rejected — client order id already in flight=", cid);
+            return; // fire-and-forget: no pipe response
+        }
+
+        if (ticket == 0) return; // broker rejected immediately; fire-and-forget, no result expected
+
+        string req_fp = "";
+        if (StringLen(cid) > 0) {
+            req_fp = BuildOrderFingerprint(
+                sym, otype, volume, price, sl, tp, stop_limit, comment,
+                raw_deviation, expiration, magic, filling_wire, type_time_wire,
+                position, position_by, trade_action_wire
+            );
+        }
+        InflightAdd(ticket, cid, sym, otype, volume, req_fp, (uint)g_current_req_id);
+        return; // fire-and-forget: result arrives through trade events
+    }
+
+    bool ok = OrderSend(req, res);
+    TraceStamp(6, g_current_req_id);
+
+    bool has_deal = (res.deal > 0 && HistoryDealSelect(res.deal));
     double exec_price = res.price;
     if (exec_price <= 0.0) {
-        if (res.deal > 0 && HistoryDealSelect(res.deal)) {
+        if (has_deal) {
             exec_price = HistoryDealGetDouble(res.deal, DEAL_PRICE);
         }
         if (exec_price <= 0.0 && res.order > 0 && PositionSelectByTicket(res.order)) {
@@ -420,7 +607,7 @@ void HandleOrderSend(long h, const uchar &payload[], uint len) {
     }
 
     ulong pos_ticket = 0;
-    if (res.deal > 0 && HistoryDealSelect(res.deal)) {
+    if (has_deal) {
         pos_ticket = HistoryDealGetInteger(res.deal, DEAL_POSITION_ID);
     }
     if (pos_ticket == 0 && res.order > 0 && PositionSelectByTicket(res.order)) {
@@ -454,11 +641,148 @@ void HandleOrderSend(long h, const uchar &payload[], uint len) {
                res.retcode == TRADE_RETCODE_PLACED ||
                res.retcode == TRADE_RETCODE_DONE_PARTIAL)) {
         if (StringLen(cid) > 0) {
-            CacheOrderExecution(cid, sym, otype, volume, res.retcode, res.deal, res.order, pos_ticket, res.volume, exec_price);
+            CacheOrderExecution(cid, sym, otype, volume, req_fp, res.retcode, res.deal, res.order, pos_ticket, res.volume, exec_price);
         }
-        SendOkData(h, data, (uint)ArraySize(data));
+        out_status = 1;
+        ArrayCopy(out_data, data);
     } else {
         Print("MT5Bridge: OrderSend failed — sym=", sym, " type=", otype, " vol=", volume, " retcode=", res.retcode);
-        SendResponse(h, -1, data, (uint)ArraySize(data));
+        out_status = -1;
+        ArrayCopy(out_data, data);
+    }
+}
+
+void HandleOrderSend(long h, const uchar &payload[], uint len, bool is_async) {
+    int status = -1;
+    uchar data[];
+    ProcessOrderSendPayload(payload, len, status, data, is_async);
+    // Fire-and-forget async orders are not answered on the pipe: the outcome
+    // is reported through the trade-event stream (OnTradeTransaction).
+    if (!is_async) {
+        SendResponse(h, status, data, (uint)ArraySize(data));
+    }
+}
+
+void HandleOrderSendBatch(long h, const uchar &payload[], uint len) {
+    int off = 0;
+    uint count = 0;
+    if (!SafeUnpackU32(payload, off, len, count)) {
+        SendError(h);
+        return;
+    }
+    if (count > 64) {
+        Print("MT5Bridge: OrderSendBatch count ", count, " exceeds cap 64");
+        SendError(h);
+        return;
+    }
+
+    uchar resp[];
+    PackU32(resp, count);
+
+    for (uint i = 0; i < count; i++) {
+        ushort entry_len = 0;
+        if (!SafeUnpackU16(payload, off, len, entry_len)) {
+            SendError(h);
+            return;
+        }
+        if ((uint)off + (uint)entry_len > len) {
+            SendError(h);
+            return;
+        }
+
+        uchar entry_buf[];
+        if (entry_len > 0) {
+            ArrayResize(entry_buf, (int)entry_len);
+            ArrayCopy(entry_buf, payload, 0, off, (int)entry_len);
+        }
+        off += (int)entry_len;
+
+        int entry_status = -1;
+        uchar entry_data[];
+        ProcessOrderSendPayload(entry_buf, (uint)entry_len, entry_status, entry_data, false);
+
+        // Ensure cached idempotent replay entries (40 bytes) are padded to the
+        // 104-byte Mt5TradeResult wire size so the client decodes every entry uniformly.
+        int data_len = ArraySize(entry_data);
+        if (entry_status == 1 && data_len > 0 && data_len < 104) {
+            ArrayResize(entry_data, 104);
+            for (int z = data_len; z < 104; z++) entry_data[z] = 0;
+            data_len = 104;
+        }
+
+        PackU16(resp, (ushort)data_len);
+        if (data_len > 0) {
+            PackBytes(resp, entry_data, data_len);
+        }
+    }
+
+    SendOkData(h, resp, (uint)ArraySize(resp));
+}
+
+//+------------------------------------------------------------------+
+//| Bounded in-flight table for asynchronous order submission.       |
+//| Keys async orders by the MT5 order ticket so the EA can detect   |
+//| duplicate client order ids while a request is outstanding and    |
+//| clear the entry once the terminal reaches a terminal state.      |
+//| Table full -> definite rejection before sending.                 |
+//+------------------------------------------------------------------+
+#define ORDER_INFLIGHT_CAPACITY 128
+
+struct OrderInFlightEntry {
+    ulong   order_ticket; // MT5 order ticket; 0 == empty slot
+    string  cid;          // client order id wire token (empty if none)
+    string  symbol;
+    int     otype;
+    double  volume;
+    string  fingerprint;
+    uint    pipe_req_id;  // pipe request id that submitted the order
+    datetime send_time;
+};
+
+OrderInFlightEntry g_order_inflight[ORDER_INFLIGHT_CAPACITY];
+
+int InflightFindByOrderTicket(ulong order_ticket) {
+    if (order_ticket == 0) return -1;
+    for (int i = 0; i < ORDER_INFLIGHT_CAPACITY; i++) {
+        if (g_order_inflight[i].order_ticket == order_ticket) return i;
+    }
+    return -1;
+}
+
+bool InflightIsCidBusy(const string cid) {
+    if (StringLen(cid) == 0) return false;
+    for (int i = 0; i < ORDER_INFLIGHT_CAPACITY; i++) {
+        if (g_order_inflight[i].order_ticket != 0 && g_order_inflight[i].cid == cid) return true;
+    }
+    return false;
+}
+
+int InflightAdd(ulong order_ticket, const string cid, const string symbol, int otype,
+                double volume, const string fingerprint, uint pipe_req_id) {
+    if (order_ticket == 0 || InflightFindByOrderTicket(order_ticket) >= 0) return -1;
+    int slot = -1;
+    for (int i = 0; i < ORDER_INFLIGHT_CAPACITY; i++) {
+        if (g_order_inflight[i].order_ticket == 0) { slot = i; break; }
+    }
+    if (slot < 0) return -1; // table full: definite rejection before sending
+    g_order_inflight[slot].order_ticket = order_ticket;
+    g_order_inflight[slot].cid = cid;
+    g_order_inflight[slot].symbol = symbol;
+    g_order_inflight[slot].otype = otype;
+    g_order_inflight[slot].volume = volume;
+    g_order_inflight[slot].fingerprint = fingerprint;
+    g_order_inflight[slot].pipe_req_id = pipe_req_id;
+    g_order_inflight[slot].send_time = TimeCurrent();
+    return slot;
+}
+
+void InflightRemoveByOrderTicket(ulong order_ticket) {
+    if (order_ticket == 0) return;
+    for (int i = 0; i < ORDER_INFLIGHT_CAPACITY; i++) {
+        if (g_order_inflight[i].order_ticket == order_ticket) {
+            g_order_inflight[i].order_ticket = 0;
+            g_order_inflight[i].cid = "";
+            return;
+        }
     }
 }

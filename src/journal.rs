@@ -7,7 +7,7 @@
 //!
 //! * [`OrderStore`] — the abstraction. Implement it over SQLite, a database, etc. if you
 //!   prefer; the manager only needs "save everything atomically" and "load everything".
-//! * [`JsonFileStore`] — a reference implementation (feature `serde_json`, enabled by
+//! * [`JsonFileStore`] — a reference implementation (feature `json-audit`, enabled by
 //!   default): write to a temp file in the same directory, `fsync` it, atomically `rename`
 //!   over the target, then `fsync` the directory (on Unix). A crash at any point leaves
 //!   either the complete old file or the complete new one, never a torn mix.
@@ -16,7 +16,7 @@
 //! journaling to the same file will silently overwrite each other.
 
 use crate::error::Result;
-use crate::types::{TrackedOrder, TradeRule};
+use crate::types::{OperationRecord, TrackedOrder, TradeRule};
 
 /// Durable storage backend for [`TrackedOrder`] state.
 pub trait OrderStore: Send {
@@ -62,6 +62,25 @@ pub trait OrderStore: Send {
     /// The default implementation returns an empty vector. [`crate::WalOrderStore`] replays
     /// `REC_TRADE_RULE` frames from the WAL.
     fn load_trade_rules(&self, _symbol: &str) -> Result<Vec<TradeRule>> {
+        Ok(Vec::new())
+    }
+
+    /// Journal a lifecycle operation intent (close, modify, cancel, close-by).
+    ///
+    /// The default implementation accepts and discards the record; stores that
+    /// support durable operation journals (e.g. [`crate::WalOrderStore`]) persist it.
+    fn record_operation(&self, op: &OperationRecord) -> Result<()> {
+        let _ = op;
+        Ok(())
+    }
+
+    /// Journal the latest state of a previously recorded lifecycle operation.
+    fn update_operation(&self, op: &OperationRecord) -> Result<()> {
+        self.record_operation(op)
+    }
+
+    /// Load all persisted lifecycle operation records.
+    fn load_operations(&self) -> Result<Vec<OperationRecord>> {
         Ok(Vec::new())
     }
 
@@ -207,7 +226,7 @@ mod json_file {
                 version: VERSION,
                 generation: gen,
                 checksum,
-                saved_at: chrono::Utc::now().timestamp(),
+                saved_at: time::OffsetDateTime::now_utc().unix_timestamp(),
                 orders: orders.to_vec(),
             };
             let bytes = serde_json::to_vec_pretty(&envelope)

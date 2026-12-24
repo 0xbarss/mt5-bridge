@@ -1,3 +1,4 @@
+#![allow(clippy::disallowed_methods)]
 //! Integration tests for `WalOrderStore` crash recovery, compaction, CRC verification,
 //! torn-tail recovery, position state journaling, and JSON migration.
 

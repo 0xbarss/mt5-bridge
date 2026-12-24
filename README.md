@@ -1,138 +1,161 @@
+<div align="center">
+
 # mt5-bridge
 
 [![Crates.io](https://img.shields.io/crates/v/mt5-bridge.svg)](https://crates.io/crates/mt5-bridge)
 [![PyPI](https://img.shields.io/pypi/v/mt5-bridge-py.svg)](https://pypi.org/project/mt5-bridge-py/)
 [![Docs.rs](https://docs.rs/mt5-bridge/badge.svg)](https://docs.rs/mt5-bridge)
-[![CI](https://github.com/0xbarss/mt5-bridge/actions/workflows/ci.yml/badge.svg)](https://github.com/0xbarss/mt5-bridge/actions/workflows/ci.yml)
-[![GitHub release](https://img.shields.io/github/v/release/0xbarss/mt5-bridge.svg)](https://github.com/0xbarss/mt5-bridge/releases)
-[![Rust](https://img.shields.io/badge/rust-1.81%2B-orange.svg)](https://www.rust-lang.org)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Author](https://img.shields.io/badge/author-0xbarss-purple.svg)](https://github.com/0xbarss)
-[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Wine-lightgrey.svg)]()
-[![MetaTrader 5](https://img.shields.io/badge/MetaTrader-5-green.svg)](https://www.metatrader5.com)
+[![Rust](https://img.shields.io/badge/rust-1.81%2B-orange.svg)](https://www.rust-lang.org)
+[![Platform: Windows \| Wine](https://img.shields.io/badge/platform-Windows%20%7C%20Wine-lightgrey.svg)]()
 
-A fast, lightweight, and unofficial native API bridge and client for **MetaTrader 5**, enabling high-performance algorithmic trading and data extraction in **Rust** and **Python**. (A C ABI was available in versions `<= 0.5.0`.)
 
----
 
-## Table of Contents
+**Native, Rust-powered MetaTrader 5 bridge for direct local connection with Rust and Python APIs.**
 
-- [Why mt5-bridge?](#why-mt5-bridge)
-- [Key Features](#key-features)
-- [Quick Start](#quick-start)
-- [Documentation](#documentation)
-- [Repository Structure](#repository-structure)
-- [Testing & Quality Assurance](#testing--quality-assurance)
-- [Author & Contributions](#author--contributions)
-- [License & Disclaimer](#license--disclaimer)
+`mt5-bridge` connects your application directly to MetaTrader 5 through a local pipe. No web sockets, no REST gateways, no network exposure. Just a direct local connection between your Rust or Python code and a native MQL5 Expert Advisor running inside MT5.
+
+</div>
 
 ---
 
-## Why mt5-bridge?
+## Highlights
 
-MetaQuotes provides an official Python integration (`MetaTrader5`), but:
-
-- It is **closed-source** and has no public GitHub repository.
-- It is **Windows-only** with precompiled C extensions.
-- There are **no official libraries for Rust, Go, C++, or other modern systems languages**.
-- Many third-party solutions rely on heavy web-sockets, slow REST gateways, or paid commercial bridges.
-
-`mt5-bridge` uses local Windows Named Pipes for IPC, with an MQL5 Expert Advisor, a Rust client, and optional Python bindings:
-
-1. An **MQL5 Expert Advisor** runs natively inside MetaTrader 5 as a local Named Pipe server.
-2. A **safe, idiomatic Rust crate** connects directly to the Windows Named Pipe (`\\.\pipe\mt5bridge`) and provides typed models, async Tokio streams, multi-terminal management, retry stabilization loops, and full trade management.
-3. Optional **Python bindings** (`mt5-bridge-py`) expose a sync `Client` and async `AsyncClient` to Python.
+| Feature | Description |
+| :--- | :--- |
+| Direct local connection | Fast, direct connection to MT5 with no network stack. |
+| Rust & Python | First-class Rust crate plus Python bindings built on the same core. |
+| Real-time Market Data | Live streaming of prices, market depth, trades, and closed bars. |
+| Trading & Execution | Place and manage orders, including pending orders and batch submission. |
+| Multi-Terminal | Run multiple MT5 terminals and accounts at the same time. |
+| Durable State | Crash-safe state recovery and automatic order tracking. |
 
 ---
 
-## Key Features
+## What You Can Build
 
-- **Account Overview**: Real-time balance, equity, margin, free margin, and floating PnL.
-- **Symbol Specifications**: Point size, tick size, tick value, contract min/max lots, lot step, spread, bid, ask, and digits with in-memory caching.
-- **Price & Lot Normalization**: Helpers to round prices to tick size and normalize lots to valid broker steps, with bounds checking against `NaN` and `Infinity`.
-- **Historical Data (OHLCV)**: Fetch bars across all standard timeframes (`M1` through `MN1`), with chunking and retry loops for deep history plus completeness reporting.
-- **Real-Time Streaming**: Asynchronous tick streaming with deduplication and cancellation, trade and book subscriptions, closed-bar streaming, and real-time bar push streaming.
-- **Durable Write-Ahead Log**: Binary frame format with per-frame CRC32, tail crash recovery, snapshot compaction, and JSON migration.
-- **Position Book**: Deal-level order attribution, weighted-average fill tracking, partial/full close transitions, magic-number filtering, and broker snapshot reconciliation.
-- **Session Supervisor & Gateway**: Exponential-backoff reconnection supervisor with 3-tier priority scheduling (critical / normal / low) and tick conflation.
-- **Order Execution**: Instant market orders with slippage tolerance; pending orders with expiration control; close and modify by ticket with tick-aligned precision and retcode feedback.
-- **Security Hardening**: Pipe name validation, secret token authentication, and explicit pipe security descriptor (ACL).
-- **Headless Autostart**: Scripts for unattended terminal and Expert Advisor launch.
-- **Multi-Terminal Ready**: Custom named pipe parameters allow running multiple MT5 terminals or accounts concurrently on the same machine.
-- **Python Bindings**: Sync and async clients (Tokio-backed) with full event streaming.
+- **Algorithmic trading systems**: place, modify, and close orders.
+- **Multi-account trading applications**: manage several MT5 terminals from a single process.
+- **Real-time market-data collectors**: stream prices, quotes, and market depth with low latency.
+- **Automated execution systems**: route trading signals directly to MT5 with safe retries.
+- **Quantitative research tools**: fetch historical bars, ticks, and deal history for analysis.
+- **Trading monitoring systems**: observe positions, orders, and account state in real time.
+
+### Is mt5-bridge right for you?
+
+mt5-bridge is built for developers who want to integrate MetaTrader 5 into their own applications without being limited to the official Python integration.
+
+- **Rust developers**: Build high-performance trading applications with native Rust APIs.
+- **Python developers**: Integrate MT5 into Python workflows with Rust-powered bindings.
+- **Quantitative researchers**: Access market data and trading capabilities from your own research infrastructure.
+- **Algo traders**: Build automated execution systems, manage positions, and consume real-time market events.
+- **Infrastructure engineers**: Connect multiple MT5 terminals and build custom trading infrastructure.
+- **Multi-account operators**: Run several MT5 terminals concurrently with independent pipe names.
+- **Risk-aware teams**: Use built-in safety features like order retry protection, kill switch, and idempotent request handling.
+- **Data collectors**: Stream live prices, market depth, trades, and closed bars with minimal overhead.
+- **Historical analysts**: Fetch historical bars, ticks, and deal history for backtesting and research.
+
+### When mt5-bridge might not be the right fit
+
+- You want a ready-to-use trading bot or strategy rather than an integration library.
+- You need a fully cross-platform solution without Windows dependencies.
+- You only need basic MT5 access and the official Python package already meets your requirements.
+- You don't want to run and maintain a MetaTrader 5 terminal and its Expert Advisor.
+- You need sub-millisecond execution for high-frequency trading - the local pipe inside MT5 adds delay compared to talking directly to the broker.
+
+---
+
+## Architecture
+
+```mermaid
+flowchart TD
+    subgraph app["Your Application"]
+        PY["Python Application"]
+        RS["Rust Application"]
+        CORE["mt5-bridge Rust Core"]
+        PY -->|PyO3| CORE
+        RS --> CORE
+    end
+
+    EA["EA Pipe Server"]
+    TERM["MetaTrader 5 Terminal"]
+    BROKER["Broker Server"]
+
+    CORE -->|"Requests"| EA
+    EA -->|"Responses"| CORE
+    EA -.->|"Push Events"| CORE
+    EA <--> TERM
+    TERM <--> BROKER
+```
+
+Rust applications interact directly with the Rust core. Python applications use the Python bindings. The Rust core communicates with the MT5 Expert Advisor through a local pipe, and the Expert Advisor interacts with the MetaTrader 5 terminal. See the [architecture documentation](docs/concepts/architecture.md) for details.
 
 ---
 
 ## Quick Start
 
-### 1. Install the Expert Advisor in MT5
+### 1. Install the Expert Advisor
 
-1. Copy [`mql5/Experts/mt5_bridge.mq5`](mql5/Experts/mt5_bridge.mq5) to MT5's `MQL5/Experts/` folder.
-2. Compile in MetaEditor (F7) — expect `0 errors, 0 warnings`.
-3. Enable **"Allow algorithmic trading"** and **"Allow DLL imports"** in Tools → Options → Expert Advisors. The DLL imports setting is required for the EA's Windows named-pipe APIs (`kernel32.dll` and `advapi32.dll`), not for the removed C++ bridge DLL.
-4. Set **"Max bars in chart"** to **Unlimited** (or `1000000`) in Tools → Options → Charts.
-5. Enable the **"Algo Trading"** button (green) in the MT5 toolbar.
-6. Drag `mt5_bridge` from the Navigator onto any active chart.
+Copy [`mql5/Experts/mt5_bridge.mq5`](mql5/Experts/mt5_bridge.mq5) into MT5's `MQL5/Experts/` folder, compile with **F7**, enable **"Allow algorithmic trading"** and **"Allow DLL imports"**, and attach it to a chart. Full setup: [Getting Started](docs/getting-started/install-ea.md).
 
-### 2. Add to Your Rust Project
-
-```bash
-cargo add mt5-bridge
-```
+### 2. Connect from Rust
 
 ```toml
 [dependencies]
-mt5-bridge = "0.8"
-tokio = { version = "1.0", features = ["full"] }
+mt5-bridge = "0.9"
 ```
-
-### 3. Connect
 
 ```rust,no_run
 use mt5_bridge::Mt5Client;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let mut client = Mt5Client::connect_with_secret("my_pipe_secret")?;
-    println!("Connected to MT5!");
+    let client = Mt5Client::connect_with_secret("my_pipe_secret")?;
+    let account = client.account_info()?;
+    println!("Balance: {:.2} {}", account.balance, account.currency);
     client.shutdown()?;
     Ok(())
 }
 ```
 
-> **Multi-terminal ready.** Each `Mt5Client` owns an independent Windows Named Pipe connection directly in Rust, so you can connect to multiple MT5 terminals from the same process via `Mt5Client::connect_with_pipe` or [`Mt5Manager`](docs/multi-instance.md).
+### 3. Connect from Python
+
+```bash
+pip install mt5-bridge-py
+```
+
+```python
+import os
+import mt5_bridge_py as mb
+
+client = mb.Client.connect_with_secret(os.environ["MT5_PIPE_SECRET"])
+account = client.account_info()
+print(f"Balance: {account.balance:.2f} {account.currency}")
+client.shutdown()
+```
 
 ---
 
 ## Documentation
 
-Detailed documentation has been split into focused files under [`docs/`](docs):
-
-| Document | Contents |
+| Topic | Documentation |
 | :--- | :--- |
-| [Getting Started](docs/getting-started.md) | Prerequisites, EA installation, Wine setup, crate features |
-| [Python API](docs/python-api.md) | Sync `Client`, async `AsyncClient`, data classes, event streaming, full test suite |
-| [API Reference](docs/api-reference.md) | Full Rust `Mt5Client` reference, streaming APIs, data structures, error handling |
-| [Architecture](docs/architecture.md) | IPC architecture, security model, trade execution state machine, event processing model, queue overflow & observability |
-| [Trading](docs/trading.md) | Market orders, pending orders, error handling, positions/orders, `OrderManager` reconciliation, integer tick pricing |
-| [Streaming](docs/streaming.md) | Push vs polling streams, backpressure policies, Python event streaming |
-| [Benchmarks](docs/benchmarks.md) | Latency, throughput, fanout, jitter, Python streaming stats |
-| [Multi-Instance](docs/multi-instance.md) | Running multiple MT5 terminals/accounts concurrently |
-| [Troubleshooting](docs/troubleshooting.md) | Common issues & fixes |
-| [Examples](docs/examples.md) | Consolidated code examples (1–15 + Python) |
-| [Protocol Specification](docs/protocol.md) | Binary wire protocol, packet framing, command table, packed struct layouts |
+| Documentation Index | [Full documentation index](docs/README.md) |
+| Getting Started | [Install the EA](docs/getting-started/install-ea.md) |
+| Rust API | [API Reference](docs/reference/rust-api.md) |
+| Python API | [API Reference](docs/reference/python-api.md) |
+| Architecture | [Architecture](docs/concepts/architecture.md) |
+| Trading | [Placing Orders](docs/guides/placing-orders.md) |
+| Streaming | [Streaming](docs/guides/streaming.md) |
+| Benchmarks | [Benchmarks](docs/benchmarks/README.md) |
+| Multi-Terminal | [Multi-Terminal](docs/guides/multi-terminal.md) |
+| Examples | [Examples](docs/examples.md) |
 
 ---
 
-## Author & Contributions
+## License & Contributing
 
-Created and maintained by [**0xbarss**](https://github.com/0xbarss).
+Licensed under the [MIT License](LICENSE).
 
-Contributions, bug reports, and feature suggestions are welcome! Please check out [**CONTRIBUTING.md**](CONTRIBUTING.md) for development guidelines, testing instructions, and commit conventions before submitting pull requests. Feel free to open an issue or pull request at [**github.com/0xbarss/mt5-bridge**](https://github.com/0xbarss/mt5-bridge).
+Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines. Report issues at [github.com/0xbarss/mt5-bridge/issues](https://github.com/0xbarss/mt5-bridge/issues).
 
----
-
-## License & Disclaimer
-
-This project is licensed under the **[MIT License](LICENSE)**.
-
-> **Disclaimer**: This is an **unofficial** open-source project and is not affiliated, associated, authorized, endorsed by, or in any way officially connected with MetaQuotes Ltd. or MetaTrader 5. Trading foreign exchange, CFDs, and cryptocurrencies carries a high level of risk. Always test your code on a Demo account before running live strategies.
+Build trading infrastructure that talks directly to MetaTrader 5.

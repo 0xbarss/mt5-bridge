@@ -10,7 +10,10 @@ use mt5_bridge::types::{
 use pyo3::prelude::*;
 use pyo3::types::PyTuple;
 
-use crate::constants::{order_type_name, parse_order_type, PyOrderTypeArg};
+use crate::constants::{
+    order_type_name, parse_filling_mode, parse_order_type, parse_trade_action, parse_type_time,
+    PyFillingModeArg, PyOrderTypeArg, PyOrderTypeTimeArg, PyTradeActionArg,
+};
 use crate::errors::to_py_err;
 use crate::{parse_level, PyAccountInfo, PyDeal, PyPosition, PyTradeResult, PyWorkingOrder};
 
@@ -239,7 +242,7 @@ impl PyDryRunBackend {
     /// Market orders fill immediately at the configured price. Pending orders
     /// stay working until a tick/bar drives the price through the level.
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (symbol, order_type, volume, price=0.0, sl=0.0, tp=0.0, comment="", magic=None, client_order_id=None))]
+    #[pyo3(signature = (symbol, order_type, volume, price=0.0, sl=0.0, tp=0.0, comment="", magic=None, client_order_id=None, type_filling=None, stop_limit=0.0, type_time=None, position=None, position_by=None, trade_action=None))]
     fn order_send<'py>(
         &self,
         py: Python<'py>,
@@ -252,8 +255,17 @@ impl PyDryRunBackend {
         comment: &str,
         magic: Option<u64>,
         client_order_id: Option<String>,
+        type_filling: Option<PyFillingModeArg>,
+        stop_limit: f64,
+        type_time: Option<PyOrderTypeTimeArg>,
+        position: Option<u64>,
+        position_by: Option<u64>,
+        trade_action: Option<PyTradeActionArg>,
     ) -> PyResult<Py<PyTradeResult>> {
         let ot = parse_order_type(order_type)?;
+        let filling = type_filling.map(parse_filling_mode).transpose()?;
+        let time_policy = type_time.map(parse_type_time).transpose()?;
+        let action_policy = trade_action.map(parse_trade_action).transpose()?;
         let req = OrderRequest {
             symbol: symbol.to_string(),
             order_type: ot,
@@ -266,6 +278,12 @@ impl PyDryRunBackend {
             expiration: None,
             magic,
             client_order_id,
+            stop_limit,
+            type_filling: filling,
+            type_time: time_policy,
+            position,
+            position_by,
+            trade_action: action_policy,
         };
         let result: TradeResult = py.detach(|| self.inner.order_send(&req).map_err(to_py_err))?;
         Ok(PyTradeResult::from(result).into_pyobject(py)?.unbind())
@@ -288,7 +306,7 @@ impl PyDryRunBackend {
 
     /// Modify SL/TP of a synthetic position or pending order by ticket.
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (ticket, magic, sl_mode="keep", sl_price=0.0, tp_mode="keep", tp_price=0.0))]
+    #[pyo3(signature = (ticket, magic, sl_mode="keep", sl_price=0.0, tp_mode="keep", tp_price=0.0, price_mode="keep", price=0.0, expiration_mode="keep", expiration=0.0, stoplimit_mode="keep", stoplimit=0.0))]
     fn order_modify_with_magic<'py>(
         &self,
         py: Python<'py>,
@@ -298,12 +316,29 @@ impl PyDryRunBackend {
         sl_price: f64,
         tp_mode: &str,
         tp_price: f64,
+        price_mode: &str,
+        price: f64,
+        expiration_mode: &str,
+        expiration: f64,
+        stoplimit_mode: &str,
+        stoplimit: f64,
     ) -> PyResult<Py<PyTradeResult>> {
         let stop_loss: Level = parse_level(sl_mode, sl_price)?;
         let take_profit: Level = parse_level(tp_mode, tp_price)?;
+        let price_level: Level = parse_level(price_mode, price)?;
+        let expiration_level: Level = parse_level(expiration_mode, expiration)?;
+        let stoplimit_level: Level = parse_level(stoplimit_mode, stoplimit)?;
         let result: TradeResult = py.detach(|| {
             self.inner
-                .order_modify_with_magic(ticket, magic, stop_loss, take_profit)
+                .order_modify_with_magic(
+                    ticket,
+                    magic,
+                    stop_loss,
+                    take_profit,
+                    price_level,
+                    expiration_level,
+                    stoplimit_level,
+                )
                 .map_err(to_py_err)
         })?;
         Ok(PyTradeResult::from(result).into_pyobject(py)?.unbind())
@@ -366,6 +401,8 @@ impl From<PyReplayOrder> for ReplayOrder {
                 "sell_limit" => OrderType::SellLimit,
                 "buy_stop" => OrderType::BuyStop,
                 "sell_stop" => OrderType::SellStop,
+                "buy_stop_limit" => OrderType::BuyStopLimit,
+                "sell_stop_limit" => OrderType::SellStopLimit,
                 _ => OrderType::Buy,
             },
             volume: p.volume,
@@ -577,7 +614,7 @@ impl PyReplayBackend {
 
     /// Raw order send that replays the next recorded order.
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (symbol, order_type, volume, price=0.0, sl=0.0, tp=0.0, comment="", magic=None, client_order_id=None))]
+    #[pyo3(signature = (symbol, order_type, volume, price=0.0, sl=0.0, tp=0.0, comment="", magic=None, client_order_id=None, type_filling=None, stop_limit=0.0, type_time=None, position=None, position_by=None, trade_action=None))]
     fn order_send<'py>(
         &self,
         py: Python<'py>,
@@ -590,8 +627,17 @@ impl PyReplayBackend {
         comment: &str,
         magic: Option<u64>,
         client_order_id: Option<String>,
+        type_filling: Option<PyFillingModeArg>,
+        stop_limit: f64,
+        type_time: Option<PyOrderTypeTimeArg>,
+        position: Option<u64>,
+        position_by: Option<u64>,
+        trade_action: Option<PyTradeActionArg>,
     ) -> PyResult<Py<PyTradeResult>> {
         let ot = parse_order_type(order_type)?;
+        let filling = type_filling.map(parse_filling_mode).transpose()?;
+        let time_policy = type_time.map(parse_type_time).transpose()?;
+        let action_policy = trade_action.map(parse_trade_action).transpose()?;
         let req = OrderRequest {
             symbol: symbol.to_string(),
             order_type: ot,
@@ -604,6 +650,12 @@ impl PyReplayBackend {
             expiration: None,
             magic,
             client_order_id,
+            stop_limit,
+            type_filling: filling,
+            type_time: time_policy,
+            position,
+            position_by,
+            trade_action: action_policy,
         };
         let result: TradeResult = py.detach(|| self.inner.order_send(&req).map_err(to_py_err))?;
         Ok(PyTradeResult::from(result).into_pyobject(py)?.unbind())
@@ -626,7 +678,7 @@ impl PyReplayBackend {
 
     /// Modify SL/TP of a replayed position or pending order by ticket.
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (ticket, magic, sl_mode="keep", sl_price=0.0, tp_mode="keep", tp_price=0.0))]
+    #[pyo3(signature = (ticket, magic, sl_mode="keep", sl_price=0.0, tp_mode="keep", tp_price=0.0, price_mode="keep", price=0.0, expiration_mode="keep", expiration=0.0, stoplimit_mode="keep", stoplimit=0.0))]
     fn order_modify_with_magic<'py>(
         &self,
         py: Python<'py>,
@@ -636,12 +688,29 @@ impl PyReplayBackend {
         sl_price: f64,
         tp_mode: &str,
         tp_price: f64,
+        price_mode: &str,
+        price: f64,
+        expiration_mode: &str,
+        expiration: f64,
+        stoplimit_mode: &str,
+        stoplimit: f64,
     ) -> PyResult<Py<PyTradeResult>> {
         let stop_loss: Level = parse_level(sl_mode, sl_price)?;
         let take_profit: Level = parse_level(tp_mode, tp_price)?;
+        let price_level: Level = parse_level(price_mode, price)?;
+        let expiration_level: Level = parse_level(expiration_mode, expiration)?;
+        let stoplimit_level: Level = parse_level(stoplimit_mode, stoplimit)?;
         let result: TradeResult = py.detach(|| {
             self.inner
-                .order_modify_with_magic(ticket, magic, stop_loss, take_profit)
+                .order_modify_with_magic(
+                    ticket,
+                    magic,
+                    stop_loss,
+                    take_profit,
+                    price_level,
+                    expiration_level,
+                    stoplimit_level,
+                )
                 .map_err(to_py_err)
         })?;
         Ok(PyTradeResult::from(result).into_pyobject(py)?.unbind())

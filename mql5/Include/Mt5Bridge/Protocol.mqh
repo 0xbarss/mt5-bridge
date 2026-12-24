@@ -1,3 +1,8 @@
+//+------------------------------------------------------------------+
+//| Protocol.mqh                                                     |
+//| MT5 Bridge — Protocol                                            |
+//+------------------------------------------------------------------+
+
 struct SECURITY_ATTRIBUTES {
     uint   nLength;
     uint   _padding;
@@ -14,6 +19,11 @@ bool ConvertStringSecurityDescriptorToSecurityDescriptorW(
     long   &SecurityDescriptor,
     uint   &SecurityDescriptorSize
 );
+#import
+
+#import "winmm.dll"
+uint  timeBeginPeriod(uint uPeriod);
+uint  timeEndPeriod(uint uPeriod);
 #import
 
 #import "kernel32.dll"
@@ -46,11 +56,14 @@ long  LocalFree(long hMem);
 // Named event used to ask an already-running bridge instance to release the
 // pipe so a freshly started instance (e.g. from the headless startup config)
 // can take over with its new inputs.
-long  CreateEventW(long lpEventAttributes, int bManualReset,
+long  CreateEventW(SECURITY_ATTRIBUTES &lpEventAttributes, int bManualReset,
                    int bInitialState, string lpName);
+long  OpenEventW(uint dwDesiredAccess, int bInheritHandle, string lpName);
 bool  SetEvent(long hEvent);
 bool  ResetEvent(long hEvent);
 uint  WaitForSingleObject(long hHandle, uint dwMilliseconds);
+int   QueryPerformanceCounter(long &lpPerformanceCount);
+int   QueryPerformanceFrequency(long &lpFrequency);
 #import
 
 //---- Constants
@@ -67,7 +80,7 @@ uint  WaitForSingleObject(long hHandle, uint dwMilliseconds);
 #define TIMER_INTERVAL_MS       50
 #define MAX_PAYLOAD_SIZE        16777216 // 16 MB payload upper bound
 // Wire protocol handshake version.
-#define PROTOCOL_VERSION        9
+#define PROTOCOL_VERSION        10
 #define WIRE_ID_LEN             13       // length of the hashed client-order-id token in comments
 
 //---- Packet kinds (protocol v5+)
@@ -131,6 +144,78 @@ uint  WaitForSingleObject(long hHandle, uint dwMilliseconds);
 #define CMD_HISTORY_ORDERS_TOTAL 33
 #define CMD_HISTORY_ORDERS_GET 34
 #define CMD_VERSION              35
+#define CMD_ORDER_CHECK          36
+#define CMD_ORDER_CALC_MARGIN    37
+#define CMD_ORDER_CALC_PROFIT    38
+#define CMD_ORDER_SEND_BATCH     39
+#define CMD_BOOK_GET             40
+#define CMD_KILL_SWITCH          41
+#define CMD_ORDER_CLOSE_BY       42
+
+// Capability bitmask advertised by the EA in the CMD_INIT success response.
+// Each bit indicates support for an optional protocol feature.
+#define CAP_ORDER_CHECK          1  // CMD_ORDER_CHECK (36)
+#define CAP_ORDER_CALC           2  // CMD_ORDER_CALC_MARGIN (37), CMD_ORDER_CALC_PROFIT (38)
+#define CAP_BATCH                4  // CMD_ORDER_SEND_BATCH (39)
+#define CAP_BOOK_GET             8  // CMD_BOOK_GET (40)
+#define CAP_KILL_SWITCH         16  // CMD_KILL_SWITCH (41) runtime kill switch
+#define CAP_CLOSE_BY            32  // CMD_ORDER_CLOSE_BY (42) / position_by
+#define CAP_TRADE_FIELDS_V2     64  // Extended order_send trailing fields
+#define CAP_EXTENDED_IDEMPOTENCY 128 // Canonical full-request fingerprint on idempotent resends
+#define CAP_SPLIT_PIPE          256  // Optional MQL5 Service command pipe on <pipe>_cmd
+
+// Request-header status flag (header bytes 8-11): order_send_async is
+// fire-and-forget; the EA replies through the trade-event stream instead of
+// on the pipe and the caller correlates the fill out of band.
+#define PIPE_FLAG_ORDER_ASYNC   1
+
+#define SUPPORTED_CAPABILITIES  (CAP_ORDER_CHECK | CAP_ORDER_CALC | CAP_BATCH | CAP_BOOK_GET | CAP_KILL_SWITCH | CAP_CLOSE_BY | CAP_TRADE_FIELDS_V2 | CAP_EXTENDED_IDEMPOTENCY)
+
+#define EVENT_OPEN_SYNC        0x00100000 // SYNCHRONIZE access for OpenEventW
+
+string CommandPipeName() { return InpPipeName + "_cmd"; }
+string WakeEventName()   { return "mt5bridge_cmd_event_" + InpPipeName; }
+
+// Create a named Win32 event, optionally protected by an SDDL descriptor.
+long CreateNamedEvent(const bool manual_reset, const bool initial_state,
+                      const string name, const string sddl) {
+    SECURITY_ATTRIBUTES sa;
+    sa.nLength = sizeof(SECURITY_ATTRIBUTES);
+    sa._padding = 0;
+    sa.lpSecurityDescriptor = 0;
+    sa.bInheritHandle = 0;
+    sa._padding2 = 0;
+
+    long pSD = 0;
+    uint sdSize = 0;
+    if (StringLen(sddl) > 0) {
+        if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, 1 /* SDDL_REVISION_1 */, pSD, sdSize) || pSD == 0) {
+            Print("MT5Bridge: FATAL — ConvertStringSecurityDescriptor failed for event; failing closed");
+            return 0;
+        }
+        sa.lpSecurityDescriptor = pSD;
+    }
+
+    long h = CreateEventW(sa, manual_reset ? 1 : 0, initial_state ? 1 : 0, name);
+    if (pSD != 0) LocalFree(pSD);
+    return h;
+}
+
+// The split command pipe is available when the service has created its wake event.
+bool SplitPipeAvailable() {
+    long h = OpenEventW(EVENT_OPEN_SYNC, 0, WakeEventName());
+    if (h == 0) return false;
+    CloseHandle(h);
+    return true;
+}
+
+uint AdvertisedCapabilities() {
+    uint caps = SUPPORTED_CAPABILITIES;
+#ifndef MT5BRIDGE_SERVICE
+    if (SplitPipeAvailable()) caps |= CAP_SPLIT_PIPE;
+#endif
+    return caps;
+}
 
 enum ENUM_SERVER_TIME_CONVENTION {
     SERVER_TIME_FIXED = 0,
@@ -203,7 +288,7 @@ double SnapToTick(const double value, const double tick_size, const int digits,
 
 // True for the order types whose stop-loss sits below the market.
 bool IsBuySideOrder(const ENUM_ORDER_TYPE type) {
-    return type == ORDER_TYPE_BUY || type == ORDER_TYPE_BUY_LIMIT || type == ORDER_TYPE_BUY_STOP;
+    return type == ORDER_TYPE_BUY || type == ORDER_TYPE_BUY_LIMIT || type == ORDER_TYPE_BUY_STOP || type == ORDER_TYPE_BUY_STOP_LIMIT;
 }
 // ── I/O helpers ─────────────────────────────────────────────────────────────
 
@@ -221,16 +306,26 @@ bool PipeReadExact(long h, uchar &out[], uint need) {
     return true;
 }
 
+uchar g_pipe_write_chunk[];
+uchar g_tx_frame[];
+
 bool PipeWriteExact(long h, const uchar &data[], uint len) {
     uint offset = 0;
     ulong start_us = GetMicrosecondCount();
     while (offset < len) {
-        uint chunk_len = len - offset;
-        uchar chunk[];
-        ArrayResize(chunk, chunk_len);
-        ArrayCopy(chunk, data, 0, offset, chunk_len);
         uint written = 0;
-        if (WriteFile(h, chunk, chunk_len, written, 0) && written > 0) {
+        bool ok = false;
+        if (offset == 0) {
+            ok = WriteFile(h, data, len, written, 0);
+        } else {
+            uint chunk_len = len - offset;
+            if (ArraySize(g_pipe_write_chunk) < (int)chunk_len) {
+                ArrayResize(g_pipe_write_chunk, (int)chunk_len);
+            }
+            ArrayCopy(g_pipe_write_chunk, data, 0, offset, chunk_len);
+            ok = WriteFile(h, g_pipe_write_chunk, chunk_len, written, 0);
+        }
+        if (ok && written > 0) {
             offset += written;
         } else {
             // Buffer full or client not reading: time out after 1000ms (1,000,000 us) to avoid freezing chart thread
@@ -319,6 +414,13 @@ bool SafeUnpackU8(const uchar &b[], int &off, uint total_len, uchar &val) {
     return true;
 }
 
+bool SafeUnpackU16(const uchar &b[], int &off, uint total_len, ushort &val) {
+    if ((uint)off + 2 > total_len || (uint)off + 2 > (uint)ArraySize(b)) return false;
+    val = (ushort)((uint)b[off] | ((uint)b[off + 1] << 8));
+    off += 2;
+    return true;
+}
+
 // Unpack length-prefixed UTF-8 string with strict bounds verification.
 bool SafeUnpackStr(const uchar &b[], int &off, uint total_len, string &s) {
     uint str_len = 0;
@@ -338,6 +440,12 @@ bool SafeUnpackStr(const uchar &b[], int &off, uint total_len, string &s) {
 void PackU8(uchar &b[], uchar v) {
     int n = ArraySize(b); ArrayResize(b, n + 1);
     b[n] = v;
+}
+
+void PackU16(uchar &b[], ushort v) {
+    int n = ArraySize(b); ArrayResize(b, n + 2);
+    b[n]     = (uchar)(v & 0xFF);
+    b[n + 1] = (uchar)((v >> 8) & 0xFF);
 }
 
 void PackI32(uchar &b[], int v) {
@@ -365,12 +473,10 @@ void PackU64(uchar &b[], ulong v) { PackI64(b, (long)v); }
 
 // Pack a NUL-padded, fixed-size (32 byte) string field.
 void PackFixedString32(uchar &data[], const string s) {
-    uchar str_bytes[32];
-    ArrayInitialize(str_bytes, 0);
-    StringToCharArray(s, str_bytes, 0, 31);
     int cur_len = ArraySize(data);
     ArrayResize(data, cur_len + 32);
-    ArrayCopy(data, str_bytes, cur_len, 0, 32);
+    ArrayFill(data, cur_len, 32, 0);
+    StringToCharArray(s, data, cur_len, 31);
 }
 
 void PackF64(uchar &b[], double v) {
@@ -405,69 +511,408 @@ void PackBytes(uchar &b[], const uchar &src[], int count) {
 
 uint  g_current_cmd    = 0;
 uint  g_current_req_id = 0;
-ulong g_event_seq      = 0;
+uint  g_current_req_flags = 0;
+bool  g_tx_failed      = false;
+uint  g_write_stall_us = 1000000;
+uint  g_tx_pump_budget_us = 5000;
+ulong g_tick_seq       = 0;
+ulong g_trade_seq      = 0;
+ulong g_book_seq       = 0;
+ulong g_bar_seq        = 0;
 
-bool SendResponse(long h, int status, const uchar &data[], uint data_len) {
-    uchar hdr[16];
-    // length (4 bytes)
-    hdr[0] = (uchar)(data_len & 0xFF);
-    hdr[1] = (uchar)((data_len >> 8)  & 0xFF);
-    hdr[2] = (uchar)((data_len >> 16) & 0xFF);
-    hdr[3] = (uchar)((data_len >> 24) & 0xFF);
-    // kind (1 byte) = PKT_RESPONSE (1)
-    hdr[4] = (uchar)PKT_RESPONSE;
-    // _pad (1 byte) = 0
-    hdr[5] = 0;
-    // id (2 bytes) = g_current_cmd
-    hdr[6] = (uchar)(g_current_cmd & 0xFF);
-    hdr[7] = (uchar)((g_current_cmd >> 8) & 0xFF);
-    // status (4 bytes)
-    hdr[8]  = (uchar)(status & 0xFF);
-    hdr[9]  = (uchar)((status >> 8)  & 0xFF);
-    hdr[10] = (uchar)((status >> 16) & 0xFF);
-    hdr[11] = (uchar)((status >> 24) & 0xFF);
-    // request_id (4 bytes) = g_current_req_id
-    hdr[12] = (uchar)(g_current_req_id & 0xFF);
-    hdr[13] = (uchar)((g_current_req_id >> 8)  & 0xFF);
-    hdr[14] = (uchar)((g_current_req_id >> 16) & 0xFF);
-    hdr[15] = (uchar)((g_current_req_id >> 24) & 0xFF);
+//---- Non-blocking outbound frame queue (TxPump)
+#define TX_RESP_CAP       64
+#define TX_RESP_MAX_BYTES 16777216
+#define TX_TRADE_CAP      256
+#define TX_BAR_CAP        256
+#define TX_BOOK_SLOTS     64
+#define TX_TICK_SLOTS     128
 
-    if (!PipeWriteExact(h, hdr, 16)) return false;
-    if (data_len > 0 && !PipeWriteExact(h, data, data_len)) return false;
-    FlushFileBuffers(h);
+struct TxFrame {
+    uchar data[];
+    int   len;
+    uint  req_id;
+    bool  is_response;
+};
+
+struct TxSlot {
+    string symbol;
+    uchar  data[];
+    int    len;
+    bool   used;
+};
+
+TxFrame g_tx_resp_q[TX_RESP_CAP];
+int     g_tx_resp_head  = 0;
+int     g_tx_resp_tail  = 0;
+int     g_tx_resp_count = 0;
+uint    g_tx_resp_bytes = 0;
+
+TxFrame g_tx_trade_q[TX_TRADE_CAP];
+int     g_tx_trade_head  = 0;
+int     g_tx_trade_tail  = 0;
+int     g_tx_trade_count = 0;
+
+TxFrame g_tx_bar_q[TX_BAR_CAP];
+int     g_tx_bar_head  = 0;
+int     g_tx_bar_tail  = 0;
+int     g_tx_bar_count = 0;
+
+TxSlot  g_tx_book_slots[TX_BOOK_SLOTS];
+int     g_tx_book_rr = 0;
+
+TxSlot  g_tx_tick_slots[TX_TICK_SLOTS];
+int     g_tx_tick_rr = 0;
+
+uchar   g_tx_active[];
+uchar   g_tx_chunk[];
+int     g_tx_len = 0;
+int     g_tx_off = 0;
+ulong   g_tx_progress_us = 0;
+uint    g_tx_active_req_id = 0;
+bool    g_tx_active_is_resp = false;
+
+ulong   g_tx_bar_drops      = 0;
+ulong   g_tx_book_conflated = 0;
+ulong   g_tx_book_drops     = 0;
+ulong   g_tx_tick_conflated = 0;
+ulong   g_tx_tick_drops     = 0;
+
+void TxReset(const bool clear_trades) {
+    g_tx_len = 0;
+    g_tx_off = 0;
+    g_tx_progress_us = 0;
+    g_tx_active_req_id = 0;
+    g_tx_active_is_resp = false;
+
+    g_tx_resp_head  = 0;
+    g_tx_resp_tail  = 0;
+    g_tx_resp_count = 0;
+    g_tx_resp_bytes = 0;
+
+    if (clear_trades) {
+        g_tx_trade_head  = 0;
+        g_tx_trade_tail  = 0;
+        g_tx_trade_count = 0;
+    }
+
+    g_tx_bar_head  = 0;
+    g_tx_bar_tail  = 0;
+    g_tx_bar_count = 0;
+
+    for (int i = 0; i < TX_BOOK_SLOTS; i++) {
+        g_tx_book_slots[i].used = false;
+        g_tx_book_slots[i].len = 0;
+    }
+    for (int i = 0; i < TX_TICK_SLOTS; i++) {
+        g_tx_tick_slots[i].used = false;
+        g_tx_tick_slots[i].len = 0;
+    }
+}
+
+void TxPackFrame(uchar &dst[], uchar kind, ushort id, int status, uint req_id, const uchar &data[], uint data_len) {
+    uint total_len = 16 + data_len;
+    if (ArraySize(dst) < (int)total_len) {
+        ArrayResize(dst, (int)total_len);
+    }
+    dst[0]  = (uchar)(data_len & 0xFF);
+    dst[1]  = (uchar)((data_len >> 8)  & 0xFF);
+    dst[2]  = (uchar)((data_len >> 16) & 0xFF);
+    dst[3]  = (uchar)((data_len >> 24) & 0xFF);
+    dst[4]  = kind;
+    dst[5]  = 0;
+    dst[6]  = (uchar)(id & 0xFF);
+    dst[7]  = (uchar)((id >> 8) & 0xFF);
+    uint st = (uint)status;
+    dst[8]  = (uchar)(st & 0xFF);
+    dst[9]  = (uchar)((st >> 8)  & 0xFF);
+    dst[10] = (uchar)((st >> 16) & 0xFF);
+    dst[11] = (uchar)((st >> 24) & 0xFF);
+    dst[12] = (uchar)(req_id & 0xFF);
+    dst[13] = (uchar)((req_id >> 8)  & 0xFF);
+    dst[14] = (uchar)((req_id >> 16) & 0xFF);
+    dst[15] = (uchar)((req_id >> 24) & 0xFF);
+    if (data_len > 0) {
+        ArrayCopy(dst, data, 16, 0, data_len);
+    }
+}
+
+string TxExtractSymbol32(const uchar &data[]) {
+    int n = 0;
+    int lim = MathMin(32, ArraySize(data));
+    while (n < lim && data[n] != 0) n++;
+    if (n <= 0) return "";
+    return CharArrayToString(data, 0, n, CP_ACP);
+}
+
+bool TxEnqueueResponse(uchar kind, ushort id, int status, uint req_id, const uchar &data[], uint data_len) {
+    uint total_len = 16 + data_len;
+    if (g_tx_resp_count >= TX_RESP_CAP || (g_tx_resp_bytes + total_len) > TX_RESP_MAX_BYTES) {
+        g_tx_failed = true;
+        return false;
+    }
+    TxPackFrame(g_tx_resp_q[g_tx_resp_head].data, kind, id, status, req_id, data, data_len);
+    g_tx_resp_q[g_tx_resp_head].len         = (int)total_len;
+    g_tx_resp_q[g_tx_resp_head].req_id      = req_id;
+    g_tx_resp_q[g_tx_resp_head].is_response = (kind == (uchar)PKT_RESPONSE);
+    g_tx_resp_head = (g_tx_resp_head + 1) % TX_RESP_CAP;
+    g_tx_resp_count++;
+    g_tx_resp_bytes += total_len;
     return true;
 }
 
-bool SendEvent(long h, uint event_type, const uchar &data[], uint data_len) {
-    uchar hdr[16];
-    // length (4 bytes)
-    hdr[0] = (uchar)(data_len & 0xFF);
-    hdr[1] = (uchar)((data_len >> 8)  & 0xFF);
-    hdr[2] = (uchar)((data_len >> 16) & 0xFF);
-    hdr[3] = (uchar)((data_len >> 24) & 0xFF);
-    // kind (1 byte) = PKT_EVENT (2)
-    hdr[4] = (uchar)PKT_EVENT;
-    // _pad (1 byte) = 0
-    hdr[5] = 0;
-    // id (2 bytes) = event_type
-    hdr[6] = (uchar)(event_type & 0xFF);
-    hdr[7] = (uchar)((event_type >> 8) & 0xFF);
-    // status (4 bytes) = 0
-    hdr[8]  = 0;
-    hdr[9]  = 0;
-    hdr[10] = 0;
-    hdr[11] = 0;
-    // request_id (4 bytes) = 0
-    hdr[12] = 0;
-    hdr[13] = 0;
-    hdr[14] = 0;
-    hdr[15] = 0;
-
-    if (!PipeWriteExact(h, hdr, 16)) return false;
-    if (data_len > 0 && !PipeWriteExact(h, data, data_len)) return false;
-    // Note: FlushFileBuffers removed from per-event path to avoid blocking MT5 event loop.
-    // Flushes are performed once per batch in FlushTickQueue/FlushTradeQueue/OnBookEvent.
+bool TxEnqueueTrade(const uchar &data[], uint data_len) {
+    if (g_tx_trade_count >= TX_TRADE_CAP) {
+        g_tx_failed = true;
+        return false;
+    }
+    TxPackFrame(g_tx_trade_q[g_tx_trade_head].data, (uchar)PKT_EVENT, (ushort)EVENT_TRADE, 0, 0, data, data_len);
+    g_tx_trade_q[g_tx_trade_head].len         = (int)(16 + data_len);
+    g_tx_trade_q[g_tx_trade_head].req_id      = 0;
+    g_tx_trade_q[g_tx_trade_head].is_response = false;
+    g_tx_trade_head = (g_tx_trade_head + 1) % TX_TRADE_CAP;
+    g_tx_trade_count++;
     return true;
+}
+
+bool TxEnqueueBar(const uchar &data[], uint data_len) {
+    if (g_tx_bar_count >= TX_BAR_CAP) {
+        g_tx_bar_drops++;
+        return true;
+    }
+    TxPackFrame(g_tx_bar_q[g_tx_bar_head].data, (uchar)PKT_EVENT, (ushort)EVENT_BAR, 0, 0, data, data_len);
+    g_tx_bar_q[g_tx_bar_head].len         = (int)(16 + data_len);
+    g_tx_bar_q[g_tx_bar_head].req_id      = 0;
+    g_tx_bar_q[g_tx_bar_head].is_response = false;
+    g_tx_bar_head = (g_tx_bar_head + 1) % TX_BAR_CAP;
+    g_tx_bar_count++;
+    return true;
+}
+
+bool TxEnqueueSlot(TxSlot &slots[], const int cap, const string symbol, const uchar &buf[], int total_bytes, ulong &conflated_cnt, ulong &drop_cnt) {
+    int free_idx = -1;
+    for (int i = 0; i < cap; i++) {
+        if (slots[i].used) {
+            if (slots[i].symbol == symbol) {
+                if (ArraySize(slots[i].data) < total_bytes) {
+                    ArrayResize(slots[i].data, total_bytes);
+                }
+                ArrayCopy(slots[i].data, buf, 0, 0, total_bytes);
+                slots[i].len = total_bytes;
+                conflated_cnt++;
+                return true;
+            }
+        } else if (free_idx < 0) {
+            free_idx = i;
+        }
+    }
+    if (free_idx >= 0) {
+        slots[free_idx].symbol = symbol;
+        if (ArraySize(slots[free_idx].data) < total_bytes) {
+            ArrayResize(slots[free_idx].data, total_bytes);
+        }
+        ArrayCopy(slots[free_idx].data, buf, 0, 0, total_bytes);
+        slots[free_idx].len  = total_bytes;
+        slots[free_idx].used = true;
+        return true;
+    }
+    drop_cnt++;
+    return true;
+}
+
+bool TxEnqueueBookBatch(const string symbol, const uchar &batch_buf[], int total_bytes) {
+    return TxEnqueueSlot(g_tx_book_slots, TX_BOOK_SLOTS, symbol, batch_buf, total_bytes, g_tx_book_conflated, g_tx_book_drops);
+}
+
+bool TxEnqueueTick(const string symbol, const uchar &data[], uint data_len) {
+    uchar tmp[];
+    TxPackFrame(tmp, (uchar)PKT_EVENT, (ushort)EVENT_TICK, 0, 0, data, data_len);
+    return TxEnqueueSlot(g_tx_tick_slots, TX_TICK_SLOTS, symbol, tmp, (int)(16 + data_len), g_tx_tick_conflated, g_tx_tick_drops);
+}
+
+bool TxLoadSlot(TxSlot &slots[], const int cap, int &rr_idx) {
+    for (int n = 0; n < cap; n++) {
+        int idx = (rr_idx + n) % cap;
+        if (slots[idx].used) {
+            int len = slots[idx].len;
+            ArraySwap(g_tx_active, slots[idx].data);
+            g_tx_len = len;
+            g_tx_off = 0;
+            g_tx_active_req_id  = 0;
+            g_tx_active_is_resp = false;
+            g_tx_progress_us    = GetMicrosecondCount();
+            slots[idx].used = false;
+            slots[idx].len  = 0;
+            rr_idx = (idx + 1) % cap;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool TxLoadNextByPriority() {
+    if (g_tx_resp_count > 0) {
+        int len = g_tx_resp_q[g_tx_resp_tail].len;
+        ArraySwap(g_tx_active, g_tx_resp_q[g_tx_resp_tail].data);
+        g_tx_len = len;
+        g_tx_off = 0;
+        g_tx_active_req_id  = g_tx_resp_q[g_tx_resp_tail].req_id;
+        g_tx_active_is_resp = g_tx_resp_q[g_tx_resp_tail].is_response;
+        g_tx_progress_us    = GetMicrosecondCount();
+        g_tx_resp_tail = (g_tx_resp_tail + 1) % TX_RESP_CAP;
+        g_tx_resp_count--;
+        g_tx_resp_bytes -= (uint)len;
+        return true;
+    }
+    if (g_tx_trade_count > 0) {
+        int len = g_tx_trade_q[g_tx_trade_tail].len;
+        ArraySwap(g_tx_active, g_tx_trade_q[g_tx_trade_tail].data);
+        g_tx_len = len;
+        g_tx_off = 0;
+        g_tx_active_req_id  = 0;
+        g_tx_active_is_resp = false;
+        g_tx_progress_us    = GetMicrosecondCount();
+        g_tx_trade_tail = (g_tx_trade_tail + 1) % TX_TRADE_CAP;
+        g_tx_trade_count--;
+        return true;
+    }
+    if (g_tx_bar_count > 0) {
+        int len = g_tx_bar_q[g_tx_bar_tail].len;
+        ArraySwap(g_tx_active, g_tx_bar_q[g_tx_bar_tail].data);
+        g_tx_len = len;
+        g_tx_off = 0;
+        g_tx_active_req_id  = 0;
+        g_tx_active_is_resp = false;
+        g_tx_progress_us    = GetMicrosecondCount();
+        g_tx_bar_tail = (g_tx_bar_tail + 1) % TX_BAR_CAP;
+        g_tx_bar_count--;
+        return true;
+    }
+    if (TxLoadSlot(g_tx_book_slots, TX_BOOK_SLOTS, g_tx_book_rr)) return true;
+    if (TxLoadSlot(g_tx_tick_slots, TX_TICK_SLOTS, g_tx_tick_rr)) return true;
+    return false;
+}
+
+bool TxPump(const long h, const uint budget_us) {
+    if (h == INVALID_HANDLE) return true;
+    ulong start = GetMicrosecondCount();
+    while (true) {
+        if (g_tx_off >= g_tx_len) {
+            if (!TxLoadNextByPriority()) return true;
+        }
+        int remain = g_tx_len - g_tx_off;
+        int want   = (remain > 65536) ? 65536 : remain;
+        uint wr = 0;
+        bool ok = false;
+        if (g_tx_off == 0 && want == g_tx_len) {
+            ok = WriteFile(h, g_tx_active, (uint)want, wr, 0);
+        } else {
+            if (ArraySize(g_tx_chunk) < want) {
+                ArrayResize(g_tx_chunk, want, 65536);
+            }
+            ArrayCopy(g_tx_chunk, g_tx_active, 0, g_tx_off, want);
+            ok = WriteFile(h, g_tx_chunk, (uint)want, wr, 0);
+        }
+        if (!ok) {
+            g_tx_failed = true;
+            return false;
+        }
+        if (wr == 0) {
+            if (GetMicrosecondCount() - g_tx_progress_us >= g_write_stall_us) {
+                g_tx_failed = true;
+                Print("MT5Bridge: TxPump write stalled on pipe=", h, ", pipe congested or client unresponsive");
+                return false;
+            }
+            return true;
+        }
+        g_tx_off += (int)wr;
+        g_tx_progress_us = GetMicrosecondCount();
+        if (g_tx_off >= g_tx_len && g_tx_active_is_resp) {
+            TraceStamp(8, g_tx_active_req_id);
+            g_tx_active_is_resp = false;
+        }
+        if (GetMicrosecondCount() - start >= budget_us) break;
+    }
+    return true;
+}
+
+//---- Preallocated QPC latency trace ring (flushed in OnDeinit, zero Print in hot path)
+#define TRACE_RING_CAP 16384
+bool g_trace_enabled = false;
+long g_trace_freq = 0;
+int  g_trace_point[];
+uint g_trace_req_id[];
+long g_trace_qpc[];
+int  g_trace_head = 0;
+int  g_trace_count = 0;
+
+void TraceInit(bool enabled) {
+    g_trace_enabled = enabled;
+    g_trace_head = 0;
+    g_trace_count = 0;
+    if (!enabled) return;
+    long freq = 0;
+    if (QueryPerformanceFrequency(freq) == 0 || freq <= 0) freq = 10000000;
+    g_trace_freq = freq;
+    ArrayResize(g_trace_point, TRACE_RING_CAP);
+    ArrayResize(g_trace_req_id, TRACE_RING_CAP);
+    ArrayResize(g_trace_qpc, TRACE_RING_CAP);
+}
+
+void TraceStamp(int point, uint req_id) {
+    if (!g_trace_enabled) return;
+    long qpc = 0;
+    QueryPerformanceCounter(qpc);
+    g_trace_point[g_trace_head] = point;
+    g_trace_req_id[g_trace_head] = req_id;
+    g_trace_qpc[g_trace_head] = qpc;
+    g_trace_head = (g_trace_head + 1) % TRACE_RING_CAP;
+    if (g_trace_count < TRACE_RING_CAP) g_trace_count++;
+}
+
+void TraceFlushToFile() {
+    if (!g_trace_enabled || g_trace_count <= 0) return;
+    int fh = FileOpen("mt5_bridge_qpc_trace.csv", FILE_WRITE | FILE_CSV | FILE_ANSI, ',');
+    if (fh == INVALID_HANDLE) return;
+    FileWrite(fh, "freq_hz", "point", "request_id", "qpc");
+    int start = (g_trace_count < TRACE_RING_CAP) ? 0 : g_trace_head;
+    for (int i = 0; i < g_trace_count; i++) {
+        int idx = (start + i) % TRACE_RING_CAP;
+        FileWrite(fh, g_trace_freq, g_trace_point[idx], g_trace_req_id[idx], g_trace_qpc[idx]);
+    }
+    FileClose(fh);
+    g_trace_count = 0;
+    g_trace_head = 0;
+}
+
+bool SendFrame(long h, uchar kind, ushort id, int status, uint req_id, const uchar &data[], uint data_len) {
+    if (!TxEnqueueResponse(kind, id, status, req_id, data, data_len)) {
+        return false;
+    }
+    return TxPump(h, g_tx_pump_budget_us);
+}
+
+bool SendResponse(long h, int status, const uchar &data[], uint data_len) {
+    TraceStamp(7, g_current_req_id);
+    if (!TxEnqueueResponse((uchar)PKT_RESPONSE, (ushort)g_current_cmd, status, g_current_req_id, data, data_len)) {
+        return false;
+    }
+    return TxPump(h, g_tx_pump_budget_us);
+}
+
+bool SendEvent(long h, uint event_type, const uchar &data[], uint data_len) {
+    bool queued = false;
+    if (event_type == EVENT_TRADE) {
+        queued = TxEnqueueTrade(data, data_len);
+    } else if (event_type == EVENT_BAR) {
+        queued = TxEnqueueBar(data, data_len);
+    } else if (event_type == EVENT_TICK) {
+        queued = TxEnqueueTick(TxExtractSymbol32(data), data, data_len);
+    } else {
+        queued = TxEnqueueResponse((uchar)PKT_EVENT, (ushort)event_type, 0, 0, data, data_len);
+    }
+    if (!queued) return false;
+    return TxPump(h, g_tx_pump_budget_us);
 }
 
 bool SendOk(long h) {

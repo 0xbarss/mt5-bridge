@@ -20,11 +20,9 @@ pub struct Mt5Client {
     pub(crate) direct: Box<super::direct::DirectClient>,
     pub(crate) symbol_cache: Arc<Mutex<HashMap<String, (SymbolInfo, Instant)>>>,
     pub(crate) symbol_cache_ttl_ns: std::sync::atomic::AtomicU64,
-    #[cfg(feature = "async")]
     pub(crate) event_bus: Arc<crate::stream::EventBus>,
     pub(crate) is_shutdown: std::sync::atomic::AtomicBool,
     pub(crate) session: Arc<Mutex<crate::session::Mt5Session>>,
-    #[cfg(feature = "async")]
     pub(crate) disconnect_tx: tokio::sync::broadcast::Sender<()>,
 }
 
@@ -132,7 +130,6 @@ impl Mt5Client {
     }
 
     /// Subscribe to connection disconnect notifications.
-    #[cfg(feature = "async")]
     pub fn subscribe_disconnect(&self) -> tokio::sync::broadcast::Receiver<()> {
         self.disconnect_tx.subscribe()
     }

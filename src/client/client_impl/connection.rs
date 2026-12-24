@@ -89,10 +89,7 @@ impl Mt5Client {
         server: &str,
     ) -> Result<Self> {
         validate_pipe_name(&config.pipe_name)?;
-
-        #[cfg(feature = "async")]
         let event_bus = Arc::new(crate::stream::EventBus::new(2048));
-        #[cfg(feature = "async")]
         let (disconnect_tx, _) = tokio::sync::broadcast::channel(16);
         let session = new_connecting_session();
 
@@ -104,9 +101,7 @@ impl Mt5Client {
                 server,
             },
             Arc::clone(&session),
-            #[cfg(feature = "async")]
             Arc::clone(&event_bus),
-            #[cfg(feature = "async")]
             disconnect_tx.clone(),
         )?;
         mark_session_ready(&session);
@@ -119,11 +114,9 @@ impl Mt5Client {
                     .as_nanos()
                     .min(u64::MAX as u128) as u64,
             ),
-            #[cfg(feature = "async")]
             event_bus,
             is_shutdown: std::sync::atomic::AtomicBool::new(false),
             session,
-            #[cfg(feature = "async")]
             disconnect_tx,
         })
     }
@@ -141,9 +134,7 @@ impl Mt5Client {
     where
         S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
     {
-        #[cfg(feature = "async")]
         let event_bus = Arc::new(crate::stream::EventBus::new(2048));
-        #[cfg(feature = "async")]
         let (disconnect_tx, _) = tokio::sync::broadcast::channel(16);
         let session = new_connecting_session();
 
@@ -156,9 +147,7 @@ impl Mt5Client {
                 server,
             }),
             Arc::clone(&session),
-            #[cfg(feature = "async")]
             Arc::clone(&event_bus),
-            #[cfg(feature = "async")]
             disconnect_tx.clone(),
         )?;
         mark_session_ready(&session);
@@ -171,11 +160,9 @@ impl Mt5Client {
                     .as_nanos()
                     .min(u64::MAX as u128) as u64,
             ),
-            #[cfg(feature = "async")]
             event_bus,
             is_shutdown: std::sync::atomic::AtomicBool::new(false),
             session,
-            #[cfg(feature = "async")]
             disconnect_tx,
         })
     }

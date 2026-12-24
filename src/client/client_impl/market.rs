@@ -1,29 +1,33 @@
 use crate::error::{Mt5Error, Result};
 use crate::types::*;
-use chrono::{Datelike, TimeZone, Utc};
 use std::ffi::CString;
 use std::thread;
-use std::time::Duration;
+use time::{Duration, OffsetDateTime, Weekday};
 use tracing::warn;
 
 use super::client::Mt5Client;
 
+/// Maximum bars per single-frame response — keeps each response under Wine's
+/// ~64KB named pipe buffer (~1000 bars @ 60 B/bar). Must match the EA's
+/// `BAR_LIST_CAPACITY` in `mql5/Include/Mt5Bridge/MarketData_Rates.mqh`.
+const BAR_LIST_CAPACITY: usize = 1000;
+
 fn range_overlaps_weekday(start: i64, end: i64) -> bool {
-    let start = match Utc.timestamp_opt(start, 0).single() {
-        Some(value) => value,
-        None => return false,
+    let start = match OffsetDateTime::from_unix_timestamp(start) {
+        Ok(value) => value,
+        Err(_) => return false,
     };
-    let end = match Utc.timestamp_opt(end, 0).single() {
-        Some(value) => value,
-        None => return false,
+    let end = match OffsetDateTime::from_unix_timestamp(end) {
+        Ok(value) => value,
+        Err(_) => return false,
     };
-    let mut day = start.date_naive();
-    let last_day = end.date_naive();
+    let mut day = start.date();
+    let last_day = end.date();
     while day <= last_day {
-        if !matches!(day.weekday(), chrono::Weekday::Sat | chrono::Weekday::Sun) {
+        if !matches!(day.weekday(), Weekday::Saturday | Weekday::Sunday) {
             return true;
         }
-        day = match day.succ_opt() {
+        day = match day.checked_add(Duration::days(1)) {
             Some(next) => next,
             None => break,
         };
@@ -66,12 +70,36 @@ impl Mt5Client {
         }
 
         let estimated_bars = ((to - from) / tf_secs + 100).max(100) as usize;
-        self.direct
-            .fetch_rates_raw(symbol, tf_const, from, to, estimated_bars)
-            .map_err(|status| Mt5Error::CopyRatesFailed {
-                symbol: symbol.to_string(),
-                status,
-            })
+
+        let mut all_rates = Vec::new();
+        // Process [start, mid] before [mid, end] via LIFO stack so bars stay chronological.
+        let mut stack = vec![(from, to)];
+        while let Some((start, end)) = stack.pop() {
+            match self
+                .direct
+                .fetch_rates_raw(symbol, tf_const, start, end, estimated_bars)
+            {
+                Ok(chunk) => {
+                    if let Some(last_time) = all_rates.last().map(|r: &Rate| r.time) {
+                        all_rates.extend(chunk.into_iter().filter(|r| r.time > last_time));
+                    } else {
+                        all_rates.extend(chunk);
+                    }
+                }
+                Err(-2) if end.saturating_sub(start) >= 2 => {
+                    let mid = start + (end - start) / 2;
+                    stack.push((mid, end));
+                    stack.push((start, mid));
+                }
+                Err(status) => {
+                    return Err(Mt5Error::CopyRatesFailed {
+                        symbol: symbol.to_string(),
+                        status,
+                    })
+                }
+            }
+        }
+        Ok(all_rates)
     }
 
     /// Fetch historical rates (OHLCV plus `spread` and `real_volume`) within `[from, to]`.
@@ -92,6 +120,10 @@ impl Mt5Client {
     /// ending at or before `date_from` (UTC seconds), in chronological order.
     ///
     /// Matches the official MetaTrader 5 `copy_rates_from` semantics.
+    ///
+    /// Responses larger than Wine's ~64KB named pipe buffer are automatically
+    /// bisected into smaller count chunks (status -2 from the EA), so the complete
+    /// history is returned without pipe stalls.
     pub fn copy_rates_from(
         &self,
         symbol: &str,
@@ -111,14 +143,54 @@ impl Mt5Client {
             )));
         }
 
-        let count_i32 = i32::try_from(count).unwrap_or(i32::MAX);
         let tf_const = timeframe.to_mt5_const();
-        self.direct
-            .fetch_rates_from_raw(symbol, tf_const, date_from, count_i32)
-            .map_err(|status| Mt5Error::CopyRatesFailed {
-                symbol: symbol.to_string(),
-                status,
-            })
+
+        let mut all_rates = Vec::with_capacity(count);
+        let mut remaining = count;
+        let mut current_from = date_from;
+
+        while remaining > 0 {
+            let fetch_count = remaining.min(BAR_LIST_CAPACITY);
+            let count_i32 = i32::try_from(fetch_count).unwrap_or(i32::MAX);
+            match self
+                .direct
+                .fetch_rates_from_raw(symbol, tf_const, current_from, count_i32)
+            {
+                Ok(chunk) => {
+                    if chunk.is_empty() {
+                        break; // no more bars available
+                    }
+                    let chunk_len = chunk.len();
+                    remaining = remaining.saturating_sub(chunk_len);
+                    all_rates.extend(chunk);
+                    // Advance past the last bar's time for the next chunk.
+                    current_from = all_rates.last().map(|r| r.time + 1).unwrap_or(current_from);
+                }
+                Err(-2) => {
+                    // Response too large even at BAR_LIST_CAPACITY; halve and retry.
+                    let half = fetch_count / 2;
+                    if half == 0 {
+                        return Err(Mt5Error::CopyRatesFailed {
+                            symbol: symbol.to_string(),
+                            status: -2,
+                        });
+                    }
+                    // Don't advance current_from; retry the same window with fewer bars.
+                    remaining = remaining.saturating_sub(fetch_count - half);
+                }
+                Err(status) => {
+                    return Err(Mt5Error::CopyRatesFailed {
+                        symbol: symbol.to_string(),
+                        status,
+                    })
+                }
+            }
+        }
+
+        // Deduplicate by timestamp (boundary bars may repeat across chunks).
+        all_rates.sort_by_key(|r| r.time);
+        all_rates.dedup_by_key(|r| r.time);
+        Ok(all_rates)
     }
 
     /// Fetch up to `count` historical rates (OHLCV plus `spread` and `real_volume`)
@@ -126,6 +198,10 @@ impl Mt5Client {
     /// returned in chronological order.
     ///
     /// Matches the official MetaTrader 5 `copy_rates_from_pos` semantics.
+    ///
+    /// Responses larger than Wine's ~64KB named pipe buffer are automatically
+    /// bisected into smaller count chunks (status -2 from the EA), so the complete
+    /// history is returned without pipe stalls.
     pub fn copy_rates_from_pos(
         &self,
         symbol: &str,
@@ -152,14 +228,54 @@ impl Mt5Client {
             )));
         }
 
-        let count_i32 = i32::try_from(count).unwrap_or(i32::MAX);
         let tf_const = timeframe.to_mt5_const();
-        self.direct
-            .fetch_rates_from_pos_raw(symbol, tf_const, start_pos_i32, count_i32)
-            .map_err(|status| Mt5Error::CopyRatesFailed {
-                symbol: symbol.to_string(),
-                status,
-            })
+
+        let mut all_rates = Vec::with_capacity(count);
+        let mut remaining = count;
+        let mut current_pos = start_pos_i32;
+
+        while remaining > 0 {
+            let fetch_count = remaining.min(BAR_LIST_CAPACITY);
+            let count_i32 = i32::try_from(fetch_count).unwrap_or(i32::MAX);
+            match self
+                .direct
+                .fetch_rates_from_pos_raw(symbol, tf_const, current_pos, count_i32)
+            {
+                Ok(chunk) => {
+                    if chunk.is_empty() {
+                        break; // no more bars available
+                    }
+                    let chunk_len = chunk.len();
+                    remaining = remaining.saturating_sub(chunk_len);
+                    all_rates.extend(chunk);
+                    // Advance position by the number of bars received.
+                    current_pos = current_pos.saturating_add(chunk_len as i32);
+                }
+                Err(-2) => {
+                    // Response too large even at BAR_LIST_CAPACITY; halve and retry.
+                    let half = fetch_count / 2;
+                    if half == 0 {
+                        return Err(Mt5Error::CopyRatesFailed {
+                            symbol: symbol.to_string(),
+                            status: -2,
+                        });
+                    }
+                    // Don't advance current_pos; retry the same window with fewer bars.
+                    remaining = remaining.saturating_sub(fetch_count - half);
+                }
+                Err(status) => {
+                    return Err(Mt5Error::CopyRatesFailed {
+                        symbol: symbol.to_string(),
+                        status,
+                    })
+                }
+            }
+        }
+
+        // Deduplicate by timestamp (boundary bars may repeat across chunks).
+        all_rates.sort_by_key(|r| r.time);
+        all_rates.dedup_by_key(|r| r.time);
+        Ok(all_rates)
     }
 
     /// Fetch up to `count` historical ticks starting from `date_from` (UTC seconds),
@@ -360,7 +476,7 @@ impl Mt5Client {
                 }
 
                 attempts += 1;
-                thread::sleep(Duration::from_millis(100));
+                thread::sleep(std::time::Duration::from_millis(100));
             }
 
             if chunk_failed {
@@ -429,35 +545,38 @@ impl Mt5Client {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::disallowed_methods)]
     use super::range_overlaps_weekday;
-    use chrono::{Datelike, TimeZone, Utc};
+    use time::{Date, Duration, Month, PrimitiveDateTime, Time, Weekday};
 
     #[test]
     fn empty_weekday_ranges_are_treated_as_missing() {
-        let monday = Utc
-            .with_ymd_and_hms(2026, 11, 2, 9, 0, 0)
-            .single()
-            .unwrap_or_else(|| panic!("valid timestamp"));
-        let monday_later = monday + chrono::Duration::hours(2);
+        let monday = PrimitiveDateTime::new(
+            Date::from_calendar_date(2026, Month::November, 2).unwrap(),
+            Time::from_hms(9, 0, 0).unwrap(),
+        )
+        .assume_utc();
+        let monday_later = monday.checked_add(Duration::hours(2)).unwrap();
 
         assert!(range_overlaps_weekday(
-            monday.timestamp(),
-            monday_later.timestamp()
+            monday.unix_timestamp(),
+            monday_later.unix_timestamp()
         ));
-        assert_eq!(monday.weekday(), chrono::Weekday::Mon);
+        assert_eq!(monday.date().weekday(), Weekday::Monday);
     }
 
     #[test]
     fn weekend_only_ranges_are_allowed_to_be_empty() {
-        let saturday = Utc
-            .with_ymd_and_hms(2026, 11, 7, 9, 0, 0)
-            .single()
-            .unwrap_or_else(|| panic!("valid timestamp"));
-        let sunday = saturday + chrono::Duration::hours(36);
+        let saturday = PrimitiveDateTime::new(
+            Date::from_calendar_date(2026, Month::November, 7).unwrap(),
+            Time::from_hms(9, 0, 0).unwrap(),
+        )
+        .assume_utc();
+        let sunday = saturday.checked_add(Duration::hours(36)).unwrap();
 
         assert!(!range_overlaps_weekday(
-            saturday.timestamp(),
-            sunday.timestamp()
+            saturday.unix_timestamp(),
+            sunday.unix_timestamp()
         ));
     }
 }

@@ -14,7 +14,10 @@ use mt5_bridge::types::{
     OrderType, TrackedOrder,
 };
 
-use crate::constants::{order_type_name, parse_order_type, PyOrderTypeArg};
+use crate::constants::{
+    order_type_name, parse_filling_mode, parse_order_type, parse_trade_action, parse_type_time,
+    PyFillingModeArg, PyOrderTypeArg, PyOrderTypeTimeArg, PyTradeActionArg,
+};
 use crate::errors::{
     classify_retcode, to_py_err, ExecutionUnknown, PreflightRejected, PyRetcodeClass, Rejected,
     RiskRejected, Transmission,
@@ -109,6 +112,8 @@ pub enum PyOrderState {
     Unknown = 7,
     Reconciled = 8,
     Mismatched = 9,
+    PartiallyClosed = 10,
+    Closed = 11,
 }
 
 impl From<OrderState> for PyOrderState {
@@ -124,6 +129,8 @@ impl From<OrderState> for PyOrderState {
             OrderState::Unknown => Self::Unknown,
             OrderState::Reconciled => Self::Reconciled,
             OrderState::Mismatched => Self::Mismatched,
+            OrderState::PartiallyClosed => Self::PartiallyClosed,
+            OrderState::Closed => Self::Closed,
         }
     }
 }
@@ -142,6 +149,10 @@ pub struct PySafetyPolicy {
     pub unknown_block_scope: PyUnknownBlockScope,
     #[pyo3(get, set)]
     pub require_stop_loss: bool,
+    #[pyo3(get, set)]
+    pub idempotency_retention_seconds: i64,
+    #[pyo3(get, set)]
+    pub max_tracked_orders: usize,
 }
 
 impl From<PySafetyPolicy> for SafetyPolicy {
@@ -152,6 +163,8 @@ impl From<PySafetyPolicy> for SafetyPolicy {
             require_deal_history: p.require_deal_history,
             unknown_block_scope: p.unknown_block_scope.into(),
             require_stop_loss: p.require_stop_loss,
+            idempotency_retention_seconds: p.idempotency_retention_seconds,
+            max_tracked_orders: p.max_tracked_orders,
         }
     }
 }
@@ -164,6 +177,8 @@ impl From<SafetyPolicy> for PySafetyPolicy {
             require_deal_history: p.require_deal_history,
             unknown_block_scope: p.unknown_block_scope.into(),
             require_stop_loss: p.require_stop_loss,
+            idempotency_retention_seconds: p.idempotency_retention_seconds,
+            max_tracked_orders: p.max_tracked_orders,
         }
     }
 }
@@ -177,6 +192,8 @@ impl PySafetyPolicy {
         require_deal_history=true,
         unknown_block_scope=PyUnknownBlockScope::Strategy,
         require_stop_loss=true,
+        idempotency_retention_seconds=86400,
+        max_tracked_orders=512,
     ))]
     fn new(
         min_absent_observations: u32,
@@ -184,6 +201,8 @@ impl PySafetyPolicy {
         require_deal_history: bool,
         unknown_block_scope: PyUnknownBlockScope,
         require_stop_loss: bool,
+        idempotency_retention_seconds: i64,
+        max_tracked_orders: usize,
     ) -> Self {
         Self {
             min_absent_observations,
@@ -191,17 +210,21 @@ impl PySafetyPolicy {
             require_deal_history,
             unknown_block_scope,
             require_stop_loss,
+            idempotency_retention_seconds,
+            max_tracked_orders,
         }
     }
 
     fn __repr__(&self) -> String {
         format!(
-            "SafetyPolicy(min_absent_observations={}, min_absent_secs={}, require_deal_history={}, unknown_block_scope={:?}, require_stop_loss={})",
+            "SafetyPolicy(min_absent_observations={}, min_absent_secs={}, require_deal_history={}, unknown_block_scope={:?}, require_stop_loss={}, idempotency_retention_seconds={}, max_tracked_orders={})",
             self.min_absent_observations,
             self.min_absent_secs,
             self.require_deal_history,
             self.unknown_block_scope,
             self.require_stop_loss,
+            self.idempotency_retention_seconds,
+            self.max_tracked_orders,
         )
     }
 }
@@ -375,6 +398,10 @@ pub struct PyTrackedOrder {
     pub absent_observations: u32,
     #[pyo3(get)]
     pub first_absent_at: Option<i64>,
+    #[pyo3(get)]
+    pub canonical_fingerprint: String,
+    #[pyo3(get)]
+    pub closed_volume: f64,
 }
 
 impl From<TrackedOrder> for PyTrackedOrder {
@@ -402,6 +429,8 @@ impl From<TrackedOrder> for PyTrackedOrder {
             error_message: o.error_message,
             absent_observations: o.absent_observations,
             first_absent_at: o.first_absent_at,
+            canonical_fingerprint: o.canonical_fingerprint,
+            closed_volume: o.closed_volume,
         }
     }
 }
@@ -419,6 +448,8 @@ impl From<PyTrackedOrder> for TrackedOrder {
             "sell_limit" => OrderType::SellLimit,
             "buy_stop" => OrderType::BuyStop,
             "sell_stop" => OrderType::SellStop,
+            "buy_stop_limit" => OrderType::BuyStopLimit,
+            "sell_stop_limit" => OrderType::SellStopLimit,
             _other => OrderType::Buy, // defensive default; callers should use valid names
         };
         let state = match p.state {
@@ -432,6 +463,8 @@ impl From<PyTrackedOrder> for TrackedOrder {
             PyOrderState::Unknown => OrderState::Unknown,
             PyOrderState::Reconciled => OrderState::Reconciled,
             PyOrderState::Mismatched => OrderState::Mismatched,
+            PyOrderState::PartiallyClosed => OrderState::PartiallyClosed,
+            PyOrderState::Closed => OrderState::Closed,
         };
         Self {
             client_order_id: p.client_order_id,
@@ -459,6 +492,8 @@ impl From<PyTrackedOrder> for TrackedOrder {
             mismatches: Vec::new(),
             rejection: None,
             fills: Default::default(),
+            canonical_fingerprint: p.canonical_fingerprint,
+            closed_volume: p.closed_volume,
         }
     }
 }
@@ -608,7 +643,7 @@ impl PyOrderManager {
     }
 
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (client, symbol, order_type, volume, price=0.0, sl=0.0, tp=0.0, comment="", deviation=None, expiration=None, client_order_id=None))]
+    #[pyo3(signature = (client, symbol, order_type, volume, price=0.0, sl=0.0, tp=0.0, comment="", deviation=None, expiration=None, client_order_id=None, type_filling=None, stop_limit=0.0, type_time=None, position=None, position_by=None, trade_action=None))]
     fn submit_order(
         &self,
         py: Python<'_>,
@@ -623,8 +658,17 @@ impl PyOrderManager {
         deviation: Option<u32>,
         expiration: Option<i64>,
         client_order_id: Option<String>,
+        type_filling: Option<PyFillingModeArg>,
+        stop_limit: f64,
+        type_time: Option<PyOrderTypeTimeArg>,
+        position: Option<u64>,
+        position_by: Option<u64>,
+        trade_action: Option<PyTradeActionArg>,
     ) -> PyResult<PyTrackedOrder> {
         let ot = parse_order_type(order_type)?;
+        let filling = type_filling.map(parse_filling_mode).transpose()?;
+        let time_policy = type_time.map(parse_type_time).transpose()?;
+        let action_policy = trade_action.map(parse_trade_action).transpose()?;
         let req = OrderRequest {
             symbol: symbol.to_string(),
             order_type: ot,
@@ -637,6 +681,12 @@ impl PyOrderManager {
             expiration,
             magic: Some(self.inner.strategy_magic()),
             client_order_id,
+            stop_limit,
+            type_filling: filling,
+            type_time: time_policy,
+            position,
+            position_by,
+            trade_action: action_policy,
         };
         let backend = &*client.inner;
         let tracked = py
@@ -646,7 +696,7 @@ impl PyOrderManager {
     }
 
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (client, previous_client_order_id, symbol, order_type, volume, price=0.0, sl=0.0, tp=0.0, comment="", deviation=None, expiration=None, client_order_id=None))]
+    #[pyo3(signature = (client, previous_client_order_id, symbol, order_type, volume, price=0.0, sl=0.0, tp=0.0, comment="", deviation=None, expiration=None, client_order_id=None, type_filling=None, stop_limit=0.0, type_time=None, position=None, position_by=None, trade_action=None))]
     fn retry_order(
         &self,
         py: Python<'_>,
@@ -662,8 +712,17 @@ impl PyOrderManager {
         deviation: Option<u32>,
         expiration: Option<i64>,
         client_order_id: Option<String>,
+        type_filling: Option<PyFillingModeArg>,
+        stop_limit: f64,
+        type_time: Option<PyOrderTypeTimeArg>,
+        position: Option<u64>,
+        position_by: Option<u64>,
+        trade_action: Option<PyTradeActionArg>,
     ) -> PyResult<PyTrackedOrder> {
         let ot = parse_order_type(order_type)?;
+        let filling = type_filling.map(parse_filling_mode).transpose()?;
+        let time_policy = type_time.map(parse_type_time).transpose()?;
+        let action_policy = trade_action.map(parse_trade_action).transpose()?;
         let req = OrderRequest {
             symbol: symbol.to_string(),
             order_type: ot,
@@ -676,6 +735,12 @@ impl PyOrderManager {
             expiration,
             magic: Some(self.inner.strategy_magic()),
             client_order_id,
+            stop_limit,
+            type_filling: filling,
+            type_time: time_policy,
+            position,
+            position_by,
+            trade_action: action_policy,
         };
         let backend = &*client.inner;
         let tracked = py
@@ -729,7 +794,7 @@ impl PyOrderManager {
     }
 
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (client, ticket, sl_mode="keep", sl_price=0.0, tp_mode="keep", tp_price=0.0))]
+    #[pyo3(signature = (client, ticket, sl_mode="keep", sl_price=0.0, tp_mode="keep", tp_price=0.0, price_mode="keep", price=0.0, expiration_mode="keep", expiration=0.0, stoplimit_mode="keep", stoplimit=0.0))]
     fn modify_order(
         &self,
         py: Python<'_>,
@@ -739,12 +804,31 @@ impl PyOrderManager {
         sl_price: f64,
         tp_mode: &str,
         tp_price: f64,
+        price_mode: &str,
+        price: f64,
+        expiration_mode: &str,
+        expiration: f64,
+        stoplimit_mode: &str,
+        stoplimit: f64,
     ) -> PyResult<PyTradeResult> {
         let sl = parse_level(sl_mode, sl_price)?;
         let tp = parse_level(tp_mode, tp_price)?;
+        let price_level = parse_level(price_mode, price)?;
+        let expiration_level = parse_level(expiration_mode, expiration)?;
+        let stoplimit_level = parse_level(stoplimit_mode, stoplimit)?;
         let backend = &*client.inner;
         let res = py
-            .detach(|| self.inner.modify_order(backend, ticket, sl, tp))
+            .detach(|| {
+                self.inner.modify_order(
+                    backend,
+                    ticket,
+                    sl,
+                    tp,
+                    price_level,
+                    expiration_level,
+                    stoplimit_level,
+                )
+            })
             .map_err(to_py_err)?;
         Ok(PyTradeResult::from(res))
     }

@@ -1,3 +1,8 @@
+//+------------------------------------------------------------------+
+//| Orders_Modify.mqh                                                |
+//| MT5 Bridge — order modify handler.                               |
+//+------------------------------------------------------------------+
+
 void SendModifyError(long h, uint retcode, ulong ticket, bool is_position) {
     uchar data[];
     PackU32(data, retcode);
@@ -21,6 +26,12 @@ void HandleOrderModify(long h, const uchar &payload[], uint len) {
     double sl = 0.0;
     uchar tp_mode = WIRE_LEVEL_KEEP;
     double tp = 0.0;
+    uchar price_mode = WIRE_LEVEL_KEEP;
+    double price = 0.0;
+    uchar exp_mode = WIRE_LEVEL_KEEP;
+    datetime expiration = 0;
+    uchar stoplimit_mode = WIRE_LEVEL_KEEP;
+    double stoplimit = 0.0;
 
     if (!SafeUnpackU64(payload, off, len, ticket)) {
         SendError(h);
@@ -46,6 +57,24 @@ void HandleOrderModify(long h, const uchar &payload[], uint len) {
     ulong req_magic = 0;
     if ((uint)off + 8 <= len) {
         SafeUnpackU64(payload, off, len, req_magic);
+    }
+    if ((uint)off + 1 <= len) {
+        SafeUnpackU8(payload, off, len, price_mode);
+    }
+    if ((uint)off + 8 <= len) {
+        SafeUnpackF64(payload, off, len, price);
+    }
+    if ((uint)off + 1 <= len) {
+        SafeUnpackU8(payload, off, len, exp_mode);
+    }
+    if ((uint)off + 8 <= len) {
+        SafeUnpackI64(payload, off, len, expiration);
+    }
+    if ((uint)off + 1 <= len) {
+        SafeUnpackU8(payload, off, len, stoplimit_mode);
+    }
+    if ((uint)off + 8 <= len) {
+        SafeUnpackF64(payload, off, len, stoplimit);
     }
 
     MqlTradeRequest req = {};
@@ -217,6 +246,39 @@ void HandleOrderModify(long h, const uchar &payload[], uint len) {
             }
         }
 
+        // Pending order price modification.
+        double target_price = ord_price;
+        if (price_mode == WIRE_LEVEL_CLEAR) {
+            target_price = 0.0;
+        } else if (price_mode == WIRE_LEVEL_SET) {
+            target_price = (price > 0.0)
+                ? SnapToTick(price, tick_size, sym_digits)
+                : 0.0;
+            if (target_price != price) {
+                Print("MT5Bridge: modify pending price ", DoubleToString(price, sym_digits),
+                      " snapped to ", DoubleToString(target_price, sym_digits),
+                      " (tick size ", DoubleToString(tick_size, sym_digits), ") for sym=", sym);
+            }
+        }
+
+        // Pending order expiration modification.
+        datetime target_expiration = (datetime)OrderGetInteger(ORDER_TIME_EXPIRATION);
+        if (exp_mode == WIRE_LEVEL_CLEAR) {
+            target_expiration = 0;
+        } else if (exp_mode == WIRE_LEVEL_SET) {
+            target_expiration = expiration;
+        }
+
+        // Pending order stoplimit modification.
+        double target_stoplimit = OrderGetDouble(ORDER_PRICE_STOPLIMIT);
+        if (stoplimit_mode == WIRE_LEVEL_CLEAR) {
+            target_stoplimit = 0.0;
+        } else if (stoplimit_mode == WIRE_LEVEL_SET) {
+            target_stoplimit = (stoplimit > 0.0)
+                ? SnapToTick(stoplimit, tick_size, sym_digits)
+                : 0.0;
+        }
+
         if (otype == ORDER_TYPE_BUY_LIMIT || otype == ORDER_TYPE_BUY_STOP) {
             if (target_sl > 0.0 && (ord_price - target_sl) < min_dist - 1e-8) {
                 Print("MT5Bridge: modify pending Buy SL violates stops level relative to price for sym=", sym);
@@ -244,11 +306,12 @@ void HandleOrderModify(long h, const uchar &payload[], uint len) {
         req.action      = TRADE_ACTION_MODIFY;
         req.order       = ticket;
         req.symbol      = sym;
-        req.price       = SnapToTick(ord_price, tick_size, sym_digits);
+        req.price       = target_price;
         req.sl          = target_sl;
         req.tp          = target_tp;
         req.type_time   = (ENUM_ORDER_TYPE_TIME)OrderGetInteger(ORDER_TYPE_TIME);
-        req.expiration  = (datetime)OrderGetInteger(ORDER_TIME_EXPIRATION);
+        req.expiration  = target_expiration;
+        req.stoplimit   = target_stoplimit;
         req.magic       = (ord_magic > 0) ? ord_magic : InpMagicNumber;
         ok = OrderSend(req, res);
     } else {

@@ -183,7 +183,7 @@ impl Mt5Manager {
             id: id.clone(),
             pipe_name: pipe_name.clone(),
             client,
-            connected_at_unix: chrono::Utc::now().timestamp(),
+            connected_at_unix: time::OffsetDateTime::now_utc().unix_timestamp(),
         };
 
         let mut guard = self.terminals.write().unwrap_or_else(|p| p.into_inner());
@@ -226,7 +226,7 @@ impl Mt5Manager {
     }
 
     /// Connect to a Windows Named Pipe terminal without blocking an async executor thread.
-    #[cfg(all(windows, feature = "async"))]
+    #[cfg(windows)]
     pub async fn connect_async(&self, config: TerminalConfig) -> Result<TerminalHandle> {
         let manager = self.clone();
         tokio::task::spawn_blocking(move || manager.connect(config))
@@ -331,7 +331,6 @@ impl Mt5Manager {
     }
 
     /// Disconnect a terminal without blocking an async executor thread.
-    #[cfg(feature = "async")]
     pub async fn disconnect_async(&self, id: &str) -> Result<bool> {
         let manager = self.clone();
         let id = id.to_string();
@@ -362,7 +361,6 @@ impl Mt5Manager {
     }
 
     /// Disconnect all terminals without blocking an async executor thread.
-    #[cfg(feature = "async")]
     pub async fn disconnect_all_async(&self) -> Result<usize> {
         let manager = self.clone();
         tokio::task::spawn_blocking(move || manager.disconnect_all())
@@ -373,6 +371,7 @@ impl Mt5Manager {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::disallowed_methods)]
     use super::*;
     use crate::ffi::{PacketKind, ProtocolCmd};
     use crate::protocol::{read_frame, write_frame};

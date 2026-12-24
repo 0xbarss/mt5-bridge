@@ -277,6 +277,7 @@ impl fmt::Display for Points {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::disallowed_methods)]
     use super::*;
     use crate::constants::EA_DEFAULT_MAGIC;
 
@@ -332,7 +333,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(feature = "serde_json")]
+    #[cfg(feature = "json-audit")]
     fn serde_round_trip() {
         let p: Price = Price::try_from(1.10).unwrap();
         let json = serde_json::to_string(&p).unwrap();

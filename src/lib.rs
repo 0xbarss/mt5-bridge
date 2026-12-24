@@ -47,7 +47,7 @@
 //!     println!("Balance: {:.2}, Equity: {:.2}", account.balance, account.equity);
 //!
 //!     // Fetch latest 100 EURUSD M15 bars
-//!     let now = chrono::Utc::now().timestamp();
+//!     let now = time::OffsetDateTime::now_utc().unix_timestamp();
 //!     let bars = client.copy_bars("EURUSD", Timeframe::M15, now - 86400, now)?;
 //!     println!("Fetched {} bars", bars.len());
 //!
@@ -62,6 +62,7 @@ pub mod error;
 pub mod ffi;
 pub mod health;
 pub mod journal;
+pub mod latency_trace;
 pub mod market;
 pub mod position_book;
 pub mod prelude;
@@ -74,10 +75,11 @@ pub mod schema;
 pub mod session;
 pub mod sync;
 pub mod trade;
-pub mod transport;
 pub mod types;
 
-#[cfg(feature = "serde_json")]
+pub mod transport;
+
+#[cfg(feature = "json-audit")]
 pub mod audit;
 
 #[cfg(feature = "wal")]
@@ -86,19 +88,17 @@ pub mod wal;
 #[cfg(feature = "metrics")]
 pub mod telemetry;
 
-#[cfg(feature = "async")]
 pub mod gateway;
-#[cfg(feature = "async")]
 pub mod stream;
-#[cfg(feature = "async")]
+
+#[cfg(feature = "testing")]
 pub mod testing;
 
-#[cfg(feature = "serde_json")]
+#[cfg(feature = "json-audit")]
 pub use audit::{AuditEvent, AuditLog, VerifyError};
 pub use backend::{
     DryRunBackend, DryRunConfig, FillModel, ReplayBackend, ReplayInput, ReplayOrder, TradingBackend,
 };
-#[cfg(feature = "async")]
 pub use client::AsyncMt5Client;
 pub use client::{
     Mt5Client, Mt5Manager, TerminalConfig, TerminalHandle, TerminalId, TerminalStatus,
@@ -106,7 +106,6 @@ pub use client::{
 pub use constants::*;
 pub use error::{classify_retcode, mt5_retcode_description, Mt5Error, Result, RetcodeClass};
 pub use ffi::PROTOCOL_VERSION;
-#[cfg(feature = "async")]
 pub use gateway::{
     BlockingExecutor, Connector, FixedConnector, GatewayConfig, Mt5Gateway, Mt5GatewayHandle,
     P1Command, P2Command, P3Command,
@@ -138,19 +137,19 @@ pub use trade::{Bracket, TradeManager, TrailingStop};
 pub use types::{
     calculate_sl_ticks, calculate_tp_ticks, comment_matches_client_order_id, parse_wire_id,
     price_to_ticks, ticks_to_price, truncate_utf8, wire_id, AccountInfo, AttributeMismatch, Bar,
-    BookEvent, BridgeStats, CopyTicksFlags, Deal, DealEntry, EventEffect, Fill, HistoryOrder,
-    HistoryResult, HistoryState, Level, Magic, MismatchKind, OrderRequest, OrderState, OrderType,
-    PingResult, Points, Position, Price, Rate, RejectionEvidence, StreamMode, Symbol, SymbolInfo,
-    TerminalInfo, Tick, Ticket, Timeframe, TrackedOrder, TradeEvent, TradeResult, TradeRule,
-    TradeStatus, VersionInfo, Volume, WorkingOrder, MAX_CLIENT_ORDER_ID_BYTES,
-    MT5_COMMENT_MAX_BYTES, WIRE_COMMENT_PREFIX, WIRE_ID_LEN,
+    BookEvent, BridgeStats, CopyTicksFlags, Deal, DealEntry, EventEffect, Fill, FillingMode,
+    HistoryOrder, HistoryResult, HistoryState, Level, Magic, MismatchKind, OrderCheckResult,
+    OrderRequest, OrderState, OrderType, OrderTypeTime, PingResult, Points, Position, Price, Rate,
+    RejectionEvidence, StreamMode, Symbol, SymbolInfo, TerminalInfo, Tick, Ticket, Timeframe,
+    TrackedOrder, TradeAction, TradeEvent, TradeResult, TradeRule, TradeSide, TradeStatus,
+    VersionInfo, Volume, WorkingOrder, MAX_CLIENT_ORDER_ID_BYTES, MT5_COMMENT_MAX_BYTES,
+    WIRE_COMMENT_PREFIX, WIRE_ID_LEN,
 };
 #[cfg(all(feature = "wal", feature = "json-journal"))]
 pub use wal::{migrate_json_to_wal, wal_to_json};
 #[cfg(feature = "wal")]
 pub use wal::{WalConfig, WalOrderStore};
 
-#[cfg(feature = "async")]
 pub use stream::{
     bar_end_time, stream_bars, stream_ticks, stream_ticks_with_config, BackpressurePolicy,
     BookSubscription, EventBus, SequenceTracker, StreamConfig, StreamError, TickSubscription,

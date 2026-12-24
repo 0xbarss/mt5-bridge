@@ -2,7 +2,9 @@
 
 use std::str::FromStr;
 
-use mt5_bridge::{CopyTicksFlags, OrderType, Timeframe, EA_DEFAULT_MAGIC};
+use mt5_bridge::{
+    CopyTicksFlags, FillingMode, OrderType, OrderTypeTime, Timeframe, TradeAction, EA_DEFAULT_MAGIC,
+};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyList, PyTuple};
@@ -38,7 +40,20 @@ const ORDER_TYPE_VARIANTS: &[(&str, i32)] = &[
     ("SELL_LIMIT", 3),
     ("BUY_STOP", 4),
     ("SELL_STOP", 5),
+    ("BUY_STOP_LIMIT", 6),
+    ("SELL_STOP_LIMIT", 7),
 ];
+
+const FILLING_MODE_VARIANTS: &[(&str, i32)] = &[("FOK", 0), ("IOC", 1), ("RETURN", 2)];
+
+const ORDER_TYPE_TIME_VARIANTS: &[(&str, i32)] = &[
+    ("GTC", 0),
+    ("DAY", 1),
+    ("SPECIFIED", 2),
+    ("SPECIFIED_DAY", 3),
+];
+
+const TRADE_ACTION_VARIANTS: &[(&str, i32)] = &[("DEAL", 1), ("CLOSE_BY", 7)];
 
 const DEAL_ENTRY_VARIANTS: &[(&str, i32)] = &[("IN", 0), ("OUT", 1), ("INOUT", 2), ("OUT_BY", 3)];
 
@@ -147,6 +162,8 @@ pub(crate) fn order_type_name(ot: OrderType) -> &'static str {
         OrderType::SellLimit => "sell_limit",
         OrderType::BuyStop => "buy_stop",
         OrderType::SellStop => "sell_stop",
+        OrderType::BuyStopLimit => "buy_stop_limit",
+        OrderType::SellStopLimit => "sell_stop_limit",
     }
 }
 
@@ -160,6 +177,8 @@ pub(crate) fn parse_order_type(arg: PyOrderTypeArg) -> PyResult<OrderType> {
             "sell_limit" => Ok(OrderType::SellLimit),
             "buy_stop" => Ok(OrderType::BuyStop),
             "sell_stop" => Ok(OrderType::SellStop),
+            "buy_stop_limit" => Ok(OrderType::BuyStopLimit),
+            "sell_stop_limit" => Ok(OrderType::SellStopLimit),
             _ => Err(PyValueError::new_err(format!("unknown order type: {s}"))),
         },
         PyOrderTypeArg::Int(v) => match v {
@@ -169,8 +188,99 @@ pub(crate) fn parse_order_type(arg: PyOrderTypeArg) -> PyResult<OrderType> {
             3 => Ok(OrderType::SellLimit),
             4 => Ok(OrderType::BuyStop),
             5 => Ok(OrderType::SellStop),
+            6 => Ok(OrderType::BuyStopLimit),
+            7 => Ok(OrderType::SellStopLimit),
             _ => Err(PyValueError::new_err(format!(
                 "unknown order type constant: {v}"
+            ))),
+        },
+    }
+}
+
+/// Input argument accepting either a filling-mode string (e.g. `"fok"`) or MT5
+/// `ENUM_ORDER_TYPE_FILLING` integer constant (`0`=FOK, `1`=IOC, `2`=RETURN).
+#[derive(Clone, Debug, FromPyObject)]
+pub(crate) enum PyFillingModeArg {
+    Str(String),
+    Int(i32),
+}
+
+/// Parse a filling mode from a string name or MT5 `ENUM_ORDER_TYPE_FILLING` integer constant.
+pub(crate) fn parse_filling_mode(arg: PyFillingModeArg) -> PyResult<FillingMode> {
+    match arg {
+        PyFillingModeArg::Str(s) => match s.to_ascii_lowercase().as_str() {
+            "fok" => Ok(FillingMode::Fok),
+            "ioc" => Ok(FillingMode::Ioc),
+            "return" => Ok(FillingMode::Return),
+            _ => Err(PyValueError::new_err(format!("unknown filling mode: {s}"))),
+        },
+        PyFillingModeArg::Int(v) => match v {
+            0 => Ok(FillingMode::Fok),
+            1 => Ok(FillingMode::Ioc),
+            2 => Ok(FillingMode::Return),
+            _ => Err(PyValueError::new_err(format!(
+                "unknown filling mode constant: {v}"
+            ))),
+        },
+    }
+}
+
+/// Input argument accepting either a lifetime-policy string (e.g. `"day"`) or MT5
+/// `ENUM_ORDER_TYPE_TIME` integer constant (`0`=GTC, `1`=DAY, `2`=SPECIFIED,
+/// `3`=SPECIFIED_DAY).
+#[derive(Clone, Debug, FromPyObject)]
+pub(crate) enum PyOrderTypeTimeArg {
+    Str(String),
+    Int(i32),
+}
+
+/// Parse an order lifetime policy from a string name or MT5 `ENUM_ORDER_TYPE_TIME`
+/// integer constant.
+pub(crate) fn parse_type_time(arg: PyOrderTypeTimeArg) -> PyResult<OrderTypeTime> {
+    match arg {
+        PyOrderTypeTimeArg::Str(s) => match s.to_ascii_lowercase().as_str() {
+            "gtc" => Ok(OrderTypeTime::Gtc),
+            "day" => Ok(OrderTypeTime::Day),
+            "specified" => Ok(OrderTypeTime::Specified),
+            "specified_day" => Ok(OrderTypeTime::SpecifiedDay),
+            _ => Err(PyValueError::new_err(format!(
+                "unknown order time policy: {s}"
+            ))),
+        },
+        PyOrderTypeTimeArg::Int(v) => match v {
+            0 => Ok(OrderTypeTime::Gtc),
+            1 => Ok(OrderTypeTime::Day),
+            2 => Ok(OrderTypeTime::Specified),
+            3 => Ok(OrderTypeTime::SpecifiedDay),
+            _ => Err(PyValueError::new_err(format!(
+                "unknown order time constant: {v}"
+            ))),
+        },
+    }
+}
+
+/// Input argument accepting either a trade-action string (e.g. `"close_by"`) or MT5
+/// `ENUM_TRADE_REQUEST_ACTIONS` integer constant (`1`=DEAL, `10`=CLOSE_BY).
+#[derive(Clone, Debug, FromPyObject)]
+pub(crate) enum PyTradeActionArg {
+    Str(String),
+    Int(i32),
+}
+
+/// Parse a trade request action from a string name or MT5 `ENUM_TRADE_REQUEST_ACTIONS`
+/// integer constant.
+pub(crate) fn parse_trade_action(arg: PyTradeActionArg) -> PyResult<TradeAction> {
+    match arg {
+        PyTradeActionArg::Str(s) => match s.to_ascii_lowercase().as_str() {
+            "deal" => Ok(TradeAction::Deal),
+            "close_by" => Ok(TradeAction::CloseBy),
+            _ => Err(PyValueError::new_err(format!("unknown trade action: {s}"))),
+        },
+        PyTradeActionArg::Int(v) => match v {
+            1 => Ok(TradeAction::Deal),
+            7 => Ok(TradeAction::CloseBy),
+            _ => Err(PyValueError::new_err(format!(
+                "unknown trade action constant: {v}"
             ))),
         },
     }
@@ -243,6 +353,33 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
         "OrderType",
         "ORDER_TYPE_",
         ORDER_TYPE_VARIANTS,
+    )?;
+    register_enum_and_constants(
+        py,
+        m,
+        &constants_mod,
+        &int_enum_cls,
+        "FillingMode",
+        "FILLING_MODE_",
+        FILLING_MODE_VARIANTS,
+    )?;
+    register_enum_and_constants(
+        py,
+        m,
+        &constants_mod,
+        &int_enum_cls,
+        "OrderTypeTime",
+        "ORDER_TIME_",
+        ORDER_TYPE_TIME_VARIANTS,
+    )?;
+    register_enum_and_constants(
+        py,
+        m,
+        &constants_mod,
+        &int_enum_cls,
+        "TradeAction",
+        "TRADE_ACTION_",
+        TRADE_ACTION_VARIANTS,
     )?;
     register_enum_and_constants(
         py,

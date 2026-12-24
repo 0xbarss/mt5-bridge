@@ -1,5 +1,8 @@
-use chrono::Utc;
-use mt5_bridge::{Mt5Client, Mt5Error, OrderRequest, OrderType, Timeframe};
+#![allow(clippy::disallowed_methods)]
+use mt5_bridge::{
+    FillingMode, Mt5Client, Mt5Error, OrderCheckResult, OrderRequest, OrderType, OrderTypeTime,
+    Timeframe, TradeSide,
+};
 use std::env;
 
 use std::sync::{Mutex, MutexGuard};
@@ -104,9 +107,9 @@ fn test_live_account_info() {
 fn test_live_symbol_info() {
     let (client, _guard) = require_client_or_skip!("test_live_symbol_info");
 
-    let info = client.symbol_info("EURUSD").expect("symbol_info failed");
-    assert_eq!(info.name, "EURUSD");
-    assert!(info.digits >= 3);
+    let info = client.symbol_info("BTCUSD").expect("symbol_info failed");
+    assert_eq!(info.name, "BTCUSD");
+    assert!(info.digits > 0);
     assert!(info.point > 0.0);
     assert!(info.trade_tick_size > 0.0);
     assert!(info.trade_contract_size > 0.0);
@@ -123,8 +126,8 @@ fn test_live_symbol_info() {
     // Verify lot and price helper behavior on live symbol data
     let rounded_lot = info.round_lot(0.12345);
     assert!(info.is_valid_lot(rounded_lot));
-    let rounded_price = info.round_price(1.0854321);
-    assert!((rounded_price - 1.08543).abs() < 1e-4);
+    let rounded_price = info.round_price(info.ask);
+    assert!((rounded_price - info.ask).abs() < info.point * 5.0);
 }
 
 #[test]
@@ -163,15 +166,15 @@ fn test_live_version() {
 fn test_live_copy_rates_and_bars() {
     let (client, _guard) = require_client_or_skip!("test_live_copy_rates_and_bars");
 
-    let now = Utc::now().timestamp();
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
     let from = now - (48 * 3600); // 48h lookback ensures Friday bars are retrieved on weekends
     let rates = client
-        .copy_rates("EURUSD", Timeframe::M15, from, now)
+        .copy_rates("BTCUSD", Timeframe::M15, from, now)
         .expect("copy_rates failed");
     assert!(!rates.is_empty(), "Should fetch rates");
 
     let bars = client
-        .copy_bars("EURUSD", Timeframe::M15, from, now)
+        .copy_bars("BTCUSD", Timeframe::M15, from, now)
         .expect("copy_bars failed");
     assert_eq!(rates.len(), bars.len());
 
@@ -184,9 +187,9 @@ fn test_live_copy_rates_and_bars() {
 fn test_live_copy_rates_from() {
     let (client, _guard) = require_client_or_skip!("test_live_copy_rates_from");
 
-    let now = Utc::now().timestamp();
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
     let rates = client
-        .copy_rates_from("EURUSD", Timeframe::M15, now, 10)
+        .copy_rates_from("BTCUSD", Timeframe::M15, now, 10)
         .expect("copy_rates_from failed");
     assert_eq!(rates.len(), 10, "Should fetch exact requested count");
     for w in rates.windows(2) {
@@ -206,7 +209,7 @@ fn test_live_copy_rates_from_pos() {
     let (client, _guard) = require_client_or_skip!("test_live_copy_rates_from_pos");
 
     let latest = client
-        .copy_rates_from_pos("EURUSD", Timeframe::M15, 0, 5)
+        .copy_rates_from_pos("BTCUSD", Timeframe::M15, 0, 5)
         .expect("copy_rates_from_pos(0, 5) failed");
     assert_eq!(latest.len(), 5, "Should fetch exact requested count");
     for w in latest.windows(2) {
@@ -221,7 +224,7 @@ fn test_live_copy_rates_from_pos() {
     }
 
     let shifted = client
-        .copy_rates_from_pos("EURUSD", Timeframe::M15, 1, 4)
+        .copy_rates_from_pos("BTCUSD", Timeframe::M15, 1, 4)
         .expect("copy_rates_from_pos(1, 4) failed");
     assert_eq!(shifted.len(), 4);
     assert_eq!(shifted[3].time, latest[3].time);
@@ -231,7 +234,7 @@ fn test_live_copy_rates_from_pos() {
 fn test_live_symbol_tick() {
     let (client, _guard) = require_client_or_skip!("test_live_symbol_tick");
 
-    let tick = client.symbol_tick("EURUSD").expect("symbol_tick failed");
+    let tick = client.symbol_tick("BTCUSD").expect("symbol_tick failed");
     assert!(tick.bid > 0.0);
     assert!(tick.ask > 0.0);
     assert!(tick.ask >= tick.bid);
@@ -242,10 +245,10 @@ fn test_live_symbol_tick() {
 fn test_live_copy_ticks_from() {
     let (client, _guard) = require_client_or_skip!("test_live_copy_ticks_from");
 
-    let latest = client.symbol_tick("EURUSD").expect("symbol_tick failed");
+    let latest = client.symbol_tick("BTCUSD").expect("symbol_tick failed");
     let from = (latest.time - 3600).max(0);
     let ticks = client
-        .copy_ticks_from("EURUSD", from, 10, mt5_bridge::CopyTicksFlags::All)
+        .copy_ticks_from("BTCUSD", from, 10, mt5_bridge::CopyTicksFlags::All)
         .expect("copy_ticks_from failed");
     assert!(
         !ticks.is_empty() && ticks.len() <= 10,
@@ -268,11 +271,11 @@ fn test_live_copy_ticks_from() {
 fn test_live_copy_ticks_range() {
     let (client, _guard) = require_client_or_skip!("test_live_copy_ticks_range");
 
-    let latest = client.symbol_tick("EURUSD").expect("symbol_tick failed");
+    let latest = client.symbol_tick("BTCUSD").expect("symbol_tick failed");
     let to = latest.time;
     let from = (to - 300).max(0);
     let ticks = client
-        .copy_ticks_range("EURUSD", from, to, mt5_bridge::CopyTicksFlags::All)
+        .copy_ticks_range("BTCUSD", from, to, mt5_bridge::CopyTicksFlags::All)
         .expect("copy_ticks_range failed");
     assert!(
         !ticks.is_empty(),
@@ -325,14 +328,14 @@ fn test_live_pending_order_lifecycle() {
 
     let (client, _guard) = require_client_or_skip!("test_live_pending_order_lifecycle");
 
-    let tick = client.symbol_tick("EURUSD").expect("tick failed");
-    let info = client.symbol_info("EURUSD").expect("info failed");
+    let tick = client.symbol_tick("BTCUSD").expect("tick failed");
+    let info = client.symbol_info("BTCUSD").expect("info failed");
 
     // 1. Place BuyLimit 200 points below current Bid
     let limit_price = info.round_price(tick.bid - (200.0 * info.point));
     let initial_sl = info.round_price(limit_price - (100.0 * info.point));
     let initial_tp = info.round_price(limit_price + (100.0 * info.point));
-    let req = OrderRequest::pending("EURUSD", OrderType::BuyLimit, info.volume_min, limit_price)
+    let req = OrderRequest::pending("BTCUSD", OrderType::BuyLimit, info.volume_min, limit_price)
         .stop_loss(initial_sl)
         .take_profit(initial_tp)
         .comment("live_test_suite")
@@ -341,7 +344,7 @@ fn test_live_pending_order_lifecycle() {
     let trade_res = match client.order_send(&req) {
         Ok(r) => r,
         Err(Mt5Error::OrderSendFailed { retcode: 10018, .. }) => {
-            println!("Market is closed (weekend) for EURUSD; pending order skipped gracefully");
+            println!("Market is closed (weekend) for BTCUSD; pending order skipped gracefully");
             return;
         }
         Err(e) => panic!("order_send failed: {:?}", e),
@@ -365,6 +368,9 @@ fn test_live_pending_order_lifecycle() {
             ticket,
             mt5_bridge::types::Level::Set(sl),
             mt5_bridge::types::Level::Set(tp),
+            mt5_bridge::types::Level::Keep,
+            mt5_bridge::types::Level::Keep,
+            mt5_bridge::types::Level::Keep,
         )
         .expect("order_modify failed");
     assert!(mod_res.is_success());
@@ -387,25 +393,27 @@ fn test_live_working_order_official_fields() {
 
     let (client, _guard) = require_client_or_skip!("test_live_working_order_official_fields");
 
-    let tick = client.symbol_tick("EURUSD").expect("tick failed");
-    let info = client.symbol_info("EURUSD").expect("info failed");
+    let tick = client.symbol_tick("BTCUSD").expect("tick failed");
+    let info = client.symbol_info("BTCUSD").expect("info failed");
 
     let limit_price = info.round_price(tick.bid - (200.0 * info.point));
     let sl = info.round_price(limit_price - (100.0 * info.point));
     let tp = info.round_price(limit_price + (100.0 * info.point));
-    let expiration = Utc::now().timestamp() + 7 * 24 * 3600;
-    let req = OrderRequest::pending("EURUSD", OrderType::BuyLimit, info.volume_min, limit_price)
+    let expiration = time::OffsetDateTime::now_utc().unix_timestamp() + 7 * 24 * 3600;
+    let req = OrderRequest::pending("BTCUSD", OrderType::BuyLimit, info.volume_min, limit_price)
         .stop_loss(sl)
         .take_profit(tp)
         .comment("live_order_fields")
         .expiration(expiration)
-        .deviation(10);
+        .deviation(10)
+        .type_filling(FillingMode::Ioc)
+        .type_time(OrderTypeTime::Specified);
 
     let trade_res = match client.order_send(&req) {
         Ok(r) => r,
         Err(Mt5Error::OrderSendFailed { retcode: 10018, .. }) => {
             println!(
-                "Market is closed (weekend) for EURUSD; live order field check skipped gracefully"
+                "Market is closed (weekend) for BTCUSD; live order field check skipped gracefully"
             );
             return;
         }
@@ -431,7 +439,7 @@ fn test_live_working_order_official_fields() {
 
     assert_eq!(order.ticket, ticket);
     assert_eq!(order.order_type, OrderType::BuyLimit);
-    assert_eq!(order.symbol, "EURUSD");
+    assert_eq!(order.symbol, "BTCUSD");
     assert_eq!(order.comment, "live_order_fields");
     assert!(order.magic > 0);
     assert_eq!(order.volume_initial, info.volume_min);
@@ -443,14 +451,14 @@ fn test_live_working_order_official_fields() {
     assert_eq!(order.price_stoplimit, 0.0);
     assert_eq!(order.time_done, 0);
     assert_eq!(order.time_done_msc, 0);
-    let now = Utc::now().timestamp();
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
     assert!((order.time_setup - now).abs() <= 30);
     assert!(order.time_setup_msc > 0);
     assert_eq!(order.time_setup_msc / 1000, order.time_setup);
     assert!(order.time_expiration > now);
     assert!(order.time_expiration <= expiration + 86_400);
     assert_eq!(order.type_time, 2);
-    assert!(order.type_filling >= 0);
+    assert_eq!(order.type_filling, 2);
     assert_eq!(order.state, 1);
     assert_eq!(order.reason, 3);
     assert_eq!(order.position_id, 0);
@@ -462,10 +470,10 @@ fn test_live_working_order_official_fields() {
 fn test_live_chunked_history() {
     let (client, _guard) = require_client_or_skip!("test_live_chunked_history");
 
-    let now = Utc::now().timestamp();
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
     let start = now - (7 * 86400); // 7 days of H1
     let history_res = client
-        .copy_rates_chunked_detailed("EURUSD", Timeframe::H1, start, now, 100)
+        .copy_rates_chunked_detailed("BTCUSD", Timeframe::H1, start, now, 100)
         .expect("copy_rates_chunked_detailed failed");
 
     assert!(!history_res.rates.is_empty());
@@ -485,8 +493,8 @@ fn test_live_market_order_lifecycle() {
 
     let (client, _guard) = require_client_or_skip!("test_live_market_order_lifecycle");
 
-    let info = client.symbol_info("EURUSD").expect("info failed");
-    let req = OrderRequest::buy("EURUSD", info.volume_min).comment("live_market_test");
+    let info = client.symbol_info("BTCUSD").expect("info failed");
+    let req = OrderRequest::buy("BTCUSD", info.volume_min).comment("live_market_test");
 
     let trade_res = match client.order_send(&req) {
         Ok(r) => r,
@@ -516,8 +524,6 @@ fn test_live_market_order_lifecycle() {
     assert!(close_res.is_success());
     guard.ticket = 0;
 }
-
-#[cfg(feature = "async")]
 #[test]
 fn test_live_events_dropped_total() {
     let (client, _guard) = require_client_or_skip!("test_live_events_dropped_total");
@@ -566,7 +572,7 @@ fn test_live_reconciliation_engine() {
 fn test_live_deal_history() {
     let (client, _guard) = require_client_or_skip!("test_live_deal_history");
 
-    let now = Utc::now().timestamp();
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
     let from = now - (30 * 86400); // 30 days lookback
     let deals = client.deals(from, now).expect("client.deals failed");
     println!("Live deals retrieved from history: {}", deals.len());
@@ -585,7 +591,7 @@ fn test_live_deal_history() {
 fn test_live_deal_history_filters() {
     let (client, _guard) = require_client_or_skip!("test_live_deal_history_filters");
 
-    let now = Utc::now().timestamp();
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
     let from = now - (30 * 86400);
     let deals = client
         .deals(from, now)
@@ -633,7 +639,7 @@ fn test_live_deal_history_filters() {
 fn test_live_history_orders_total() {
     let (client, _guard) = require_client_or_skip!("test_live_history_orders_total");
 
-    let now = Utc::now().timestamp();
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
     let from = now - (30 * 86400);
     let total = client
         .history_orders_total(from, now)
@@ -667,7 +673,7 @@ fn test_live_history_orders_total() {
 fn test_live_history_orders_get() {
     let (client, _guard) = require_client_or_skip!("test_live_history_orders_get");
 
-    let now = Utc::now().timestamp();
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
     let from = now - (30 * 86400);
     let orders = client
         .history_orders(from, now)
@@ -711,6 +717,174 @@ fn test_live_history_orders_get() {
 }
 
 #[test]
+fn test_live_order_check_buy() {
+    let (client, _guard) = require_client_or_skip!("test_live_order_check_buy");
+
+    let info = client.symbol_info("BTCUSD").expect("symbol_info failed");
+    let tick = client.symbol_tick("BTCUSD").expect("symbol_tick failed");
+
+    let result: OrderCheckResult = client
+        .order_check(TradeSide::Buy, "BTCUSD", info.volume_min, tick.ask)
+        .expect("order_check buy should succeed");
+
+    assert!(
+        result.retcode == 0 || result.retcode == 10009,
+        "buy order check should return success retcode (0 or 10009), got {}",
+        result.retcode
+    );
+    assert!(result.balance > 0.0, "balance should be positive");
+    assert!(result.equity > 0.0, "equity should be positive");
+    assert!(result.margin >= 0.0, "margin should be non-negative");
+    assert!(
+        result.margin_free >= 0.0,
+        "margin_free should be non-negative"
+    );
+    assert!(
+        result.margin_level >= 0.0,
+        "margin_level should be non-negative"
+    );
+    assert!(!result.comment.is_empty(), "comment should be non-empty");
+    assert!(result.is_ok(), "order check result should be ok");
+}
+
+#[test]
+fn test_live_order_check_sell() {
+    let (client, _guard) = require_client_or_skip!("test_live_order_check_sell");
+
+    let info = client.symbol_info("BTCUSD").expect("symbol_info failed");
+    let tick = client.symbol_tick("BTCUSD").expect("symbol_tick failed");
+
+    let result: OrderCheckResult = client
+        .order_check(TradeSide::Sell, "BTCUSD", info.volume_min, tick.bid)
+        .expect("order_check sell should succeed");
+
+    assert!(
+        result.retcode == 0 || result.retcode == 10009,
+        "sell order check should return success retcode (0 or 10009), got {}",
+        result.retcode
+    );
+    assert!(result.balance > 0.0, "balance should be positive");
+    assert!(result.equity > 0.0, "equity should be positive");
+    assert!(result.margin >= 0.0, "margin should be non-negative");
+    assert!(
+        result.margin_free >= 0.0,
+        "margin_free should be non-negative"
+    );
+    assert!(
+        result.margin_level >= 0.0,
+        "margin_level should be non-negative"
+    );
+    assert!(!result.comment.is_empty(), "comment should be non-empty");
+    assert!(result.is_ok(), "order check result should be ok");
+}
+
+#[test]
+fn test_live_order_check_zero_volume_rejected() {
+    let (client, _guard) = require_client_or_skip!("test_live_order_check_zero_volume_rejected");
+
+    // Zero volume should be rejected by the EA pre-flight checks (status -1).
+    let err = client
+        .order_check(TradeSide::Buy, "BTCUSD", 0.0, 1.0850)
+        .expect_err("zero volume order check should be rejected");
+    assert!(
+        matches!(err, Mt5Error::OrderCheckFailed { status: -1, .. }),
+        "expected OrderCheckFailed(-1) for zero volume, got {err:?}"
+    );
+}
+
+#[test]
+fn test_live_order_calc_margin_buy() {
+    let (client, _guard) = require_client_or_skip!("test_live_order_calc_margin_buy");
+
+    let info = client.symbol_info("BTCUSD").expect("symbol_info failed");
+    let tick = client.symbol_tick("BTCUSD").expect("symbol_tick failed");
+
+    let margin: f64 = client
+        .order_calc_margin(TradeSide::Buy, "BTCUSD", info.volume_min, tick.ask)
+        .expect("order_calc_margin buy should succeed");
+
+    assert!(margin > 0.0, "buy margin should be positive, got {margin}");
+}
+
+#[test]
+fn test_live_order_calc_margin_sell() {
+    let (client, _guard) = require_client_or_skip!("test_live_order_calc_margin_sell");
+
+    let info = client.symbol_info("BTCUSD").expect("symbol_info failed");
+    let tick = client.symbol_tick("BTCUSD").expect("symbol_tick failed");
+
+    let margin: f64 = client
+        .order_calc_margin(TradeSide::Sell, "BTCUSD", info.volume_min, tick.bid)
+        .expect("order_calc_margin sell should succeed");
+
+    assert!(margin > 0.0, "sell margin should be positive, got {margin}");
+}
+
+#[test]
+fn test_live_order_calc_margin_zero_volume_rejected() {
+    let (client, _guard) =
+        require_client_or_skip!("test_live_order_calc_margin_zero_volume_rejected");
+
+    let err = client
+        .order_calc_margin(TradeSide::Buy, "BTCUSD", 0.0, 1.0850)
+        .expect_err("zero volume order_calc_margin should be rejected");
+    assert!(
+        matches!(err, Mt5Error::OrderCalcMarginFailed { status: -1, .. }),
+        "expected OrderCalcMarginFailed(-1) for zero volume, got {err:?}"
+    );
+}
+
+#[test]
+fn test_live_order_calc_profit_buy() {
+    let (client, _guard) = require_client_or_skip!("test_live_order_calc_profit_buy");
+
+    let info = client.symbol_info("BTCUSD").expect("symbol_info failed");
+    let tick = client.symbol_tick("BTCUSD").expect("symbol_tick failed");
+
+    let open = tick.ask;
+    let close = info.round_price(open + (100.0 * info.point));
+
+    let profit: f64 = client
+        .order_calc_profit(TradeSide::Buy, "BTCUSD", info.volume_min, open, close)
+        .expect("order_calc_profit buy should succeed");
+
+    // Buy profit = (close - open) * volume_min, should be positive.
+    assert!(profit > 0.0, "buy profit should be positive, got {profit}");
+}
+
+#[test]
+fn test_live_order_calc_profit_sell() {
+    let (client, _guard) = require_client_or_skip!("test_live_order_calc_profit_sell");
+
+    let info = client.symbol_info("BTCUSD").expect("symbol_info failed");
+    let tick = client.symbol_tick("BTCUSD").expect("symbol_tick failed");
+
+    let open = tick.bid;
+    let close = info.round_price(open - (100.0 * info.point));
+
+    let profit: f64 = client
+        .order_calc_profit(TradeSide::Sell, "BTCUSD", info.volume_min, open, close)
+        .expect("order_calc_profit sell should succeed");
+
+    // Sell profit = (open - close) * volume_min, should be positive.
+    assert!(profit > 0.0, "sell profit should be positive, got {profit}");
+}
+
+#[test]
+fn test_live_order_calc_profit_zero_volume_rejected() {
+    let (client, _guard) =
+        require_client_or_skip!("test_live_order_calc_profit_zero_volume_rejected");
+
+    let err = client
+        .order_calc_profit(TradeSide::Buy, "BTCUSD", 0.0, 1.0850, 1.0900)
+        .expect_err("zero volume order_calc_profit should be rejected");
+    assert!(
+        matches!(err, Mt5Error::OrderCalcProfitFailed { status: -1, .. }),
+        "expected OrderCalcProfitFailed(-1) for zero volume, got {err:?}"
+    );
+}
+
+#[test]
 fn test_live_order_manager_reconciliation_with_deals() {
     use mt5_bridge::{LifecycleState, OrderManager};
 
@@ -729,24 +903,22 @@ fn test_live_order_manager_reconciliation_with_deals() {
         "Fresh manager should have 0 unresolved orders"
     );
 }
-
-#[cfg(feature = "async")]
 #[tokio::test]
 #[allow(clippy::await_holding_lock)]
 async fn test_live_push_tick_stream_lossless() {
     let (client, _guard) = require_client_or_skip!("test_live_push_tick_stream_lossless");
 
     let mut sub = client
-        .subscribe_ticks_with_mode("EURUSD", mt5_bridge::StreamMode::Lossless)
+        .subscribe_ticks_with_mode("BTCUSD", mt5_bridge::StreamMode::Lossless)
         .expect("subscribe_ticks_with_mode Lossless failed");
     assert_eq!(sub.mode(), mt5_bridge::StreamMode::Lossless);
-    assert_eq!(sub.symbol(), "EURUSD");
+    assert_eq!(sub.symbol(), "BTCUSD");
     assert_eq!(sub.dropped_ticks(), 0);
 
     // Receive real-time ticks in Lossless mode using recv_checked()
     match tokio::time::timeout(std::time::Duration::from_secs(5), sub.recv_checked()).await {
         Ok(Ok(tick)) => {
-            assert_eq!(tick.symbol, "EURUSD");
+            assert_eq!(tick.symbol, "BTCUSD");
             assert!(tick.bid > 0.0);
             assert!(tick.ask >= tick.bid);
             assert_eq!(
@@ -764,23 +936,21 @@ async fn test_live_push_tick_stream_lossless() {
         }
     }
 
-    let _ = client.unsubscribe_ticks("EURUSD");
+    let _ = client.unsubscribe_ticks("BTCUSD");
 }
-
-#[cfg(feature = "async")]
 #[tokio::test]
 #[allow(clippy::await_holding_lock)]
 async fn test_live_push_tick_stream_latest() {
     let (client, _guard) = require_client_or_skip!("test_live_push_tick_stream_latest");
 
     let mut sub = client
-        .subscribe_ticks_with_mode("EURUSD", mt5_bridge::StreamMode::Latest)
+        .subscribe_ticks_with_mode("BTCUSD", mt5_bridge::StreamMode::Latest)
         .expect("subscribe_ticks_with_mode Latest failed");
     assert_eq!(sub.mode(), mt5_bridge::StreamMode::Latest);
 
     match tokio::time::timeout(std::time::Duration::from_secs(5), sub.recv()).await {
         Ok(Some(tick)) => {
-            assert_eq!(tick.symbol, "EURUSD");
+            assert_eq!(tick.symbol, "BTCUSD");
             assert!(tick.bid > 0.0);
         }
         Ok(None) => panic!("Stream ended unexpectedly"),
@@ -789,5 +959,198 @@ async fn test_live_push_tick_stream_latest() {
         }
     }
 
-    let _ = client.unsubscribe_ticks("EURUSD");
+    let _ = client.unsubscribe_ticks("BTCUSD");
+}
+
+#[test]
+fn test_live_ping() {
+    let (client, _guard) = require_client_or_skip!("test_live_ping");
+
+    let ping = client.ping().expect("ping failed");
+    assert!(
+        ping.server_time_secs > 0,
+        "ping server time should be positive"
+    );
+    assert!(ping.protocol == 10, "ping protocol should be 10");
+}
+
+#[test]
+fn test_live_stats() {
+    let (client, _guard) = require_client_or_skip!("test_live_stats");
+
+    let stats = client.stats().expect("stats failed");
+    assert!(
+        stats.requests_total > 0,
+        "requests_total should be positive"
+    );
+    assert!(stats.protocol == 10, "protocol should be 10");
+}
+
+#[test]
+fn test_live_symbols() {
+    let (client, _guard) = require_client_or_skip!("test_live_symbols");
+
+    let total = client.symbols_total().expect("symbols_total failed");
+    assert!(total > 0, "should have at least one symbol");
+
+    let all = client.symbols().expect("symbols failed");
+    assert!(!all.is_empty(), "symbols list should be non-empty");
+
+    let page = client.symbols_page(0, 5).expect("symbols_page failed");
+    assert!(!page.is_empty(), "symbols_page should return symbols");
+    assert!(page.len() <= 5, "page size should be respected");
+}
+
+#[test]
+fn test_live_symbol_select() {
+    let (client, _guard) = require_client_or_skip!("test_live_symbol_select");
+
+    let res = client.symbol_select("BTCUSD", true);
+    assert!(res.is_ok(), "symbol_select enable should succeed");
+
+    // Disable may fail if the symbol is the active chart symbol; accept either outcome.
+    let _ = client.symbol_select("BTCUSD", false);
+}
+
+#[test]
+fn test_live_calendar_events() {
+    let (client, _guard) = require_client_or_skip!("test_live_calendar_events");
+
+    let now = time::OffsetDateTime::now_utc().unix_timestamp() as u64;
+    let from = now.saturating_sub(86400 * 7); // last 7 days
+    let to = now + 86400; // next 1 day
+
+    let events = client
+        .calendar_events(from, to)
+        .expect("calendar_events failed");
+    println!("Calendar events in range: {}", events.len());
+}
+
+#[test]
+fn test_live_calendar_countries() {
+    let (client, _guard) = require_client_or_skip!("test_live_calendar_countries");
+
+    let countries = client
+        .calendar_countries()
+        .expect("calendar_countries failed");
+    assert!(!countries.is_empty(), "should have at least one country");
+}
+
+#[test]
+fn test_live_order_modify_pending_sl_tp() {
+    let (client, _guard) = require_client_or_skip!("test_live_order_modify_pending_sl_tp");
+
+    let info = client.symbol_info("BTCUSD").expect("symbol_info failed");
+    let tick = client.symbol_tick("BTCUSD").expect("symbol_tick failed");
+
+    let limit_price = info.round_price(tick.bid - (200.0 * info.point));
+    let sl = info.round_price(limit_price - (100.0 * info.point));
+    let tp = info.round_price(limit_price + (100.0 * info.point));
+    let req = OrderRequest::pending("BTCUSD", OrderType::BuyLimit, info.volume_min, limit_price)
+        .stop_loss(sl)
+        .take_profit(tp)
+        .comment("live_modify_test")
+        .deviation(10);
+
+    let trade_res = match client.order_send(&req) {
+        Ok(r) => r,
+        Err(mt5_bridge::Mt5Error::OrderSendFailed { retcode: 10018, .. }) => {
+            println!("Market is closed (weekend) for BTCUSD; order modify test skipped gracefully");
+            return;
+        }
+        Err(e) => panic!("order_send failed: {:?}", e),
+    };
+    assert!(trade_res.is_success());
+    assert!(trade_res.is_placed());
+    let ticket = trade_res.order;
+    assert!(ticket > 0);
+
+    let mut guard = OrderGuard {
+        client: &client,
+        ticket,
+    };
+
+    let new_sl = info.round_price(limit_price - (150.0 * info.point));
+    let new_tp = info.round_price(limit_price + (150.0 * info.point));
+    let mod_res = client
+        .order_modify(
+            ticket,
+            mt5_bridge::types::Level::Set(new_sl),
+            mt5_bridge::types::Level::Set(new_tp),
+            mt5_bridge::types::Level::Keep,
+            mt5_bridge::types::Level::Keep,
+            mt5_bridge::types::Level::Keep,
+        )
+        .expect("order_modify failed");
+    assert!(mod_res.is_success());
+
+    let cancel_res = client.order_close(ticket).expect("order_close failed");
+    assert!(cancel_res.is_success());
+    guard.ticket = 0;
+}
+#[tokio::test]
+#[allow(clippy::await_holding_lock)]
+async fn test_live_subscribe_trade() {
+    let (client, _guard) = require_client_or_skip!("test_live_subscribe_trade");
+
+    let mut sub = client.subscribe_trade().expect("subscribe_trade failed");
+
+    match tokio::time::timeout(std::time::Duration::from_secs(5), sub.recv_checked()).await {
+        Ok(Ok(Some(event))) => {
+            assert!(event.symbol.is_empty() || event.symbol == "BTCUSD");
+        }
+        Ok(Ok(None)) => panic!("Trade stream ended unexpectedly"),
+        Ok(Err(_)) => {
+            println!("Trade stream error during 5s timeout");
+        }
+        Err(_) => {
+            println!("No trade events during 5s timeout");
+        }
+    }
+
+    let _ = client.unsubscribe_trade();
+}
+#[tokio::test]
+#[allow(clippy::await_holding_lock)]
+async fn test_live_subscribe_book() {
+    let (client, _guard) = require_client_or_skip!("test_live_subscribe_book");
+
+    let mut sub = client
+        .subscribe_book("BTCUSD")
+        .expect("subscribe_book failed");
+
+    match tokio::time::timeout(std::time::Duration::from_secs(5), sub.recv()).await {
+        Ok(Some(level)) => {
+            assert!(level.price > 0.0);
+        }
+        Ok(None) => panic!("Book stream ended unexpectedly"),
+        Err(_) => {
+            println!("No book events during 5s timeout");
+        }
+    }
+
+    let _ = client.unsubscribe_book("BTCUSD");
+}
+#[tokio::test]
+#[allow(clippy::await_holding_lock)]
+async fn test_live_subscribe_bars() {
+    let (client, _guard) = require_client_or_skip!("test_live_subscribe_bars");
+
+    let mut sub = client
+        .subscribe_bars("BTCUSD", mt5_bridge::Timeframe::M1)
+        .expect("subscribe_bars failed");
+
+    match tokio::time::timeout(std::time::Duration::from_secs(5), sub.recv()).await {
+        Ok(Ok(bar)) => {
+            assert!(bar.high >= bar.low);
+        }
+        Ok(Err(_)) => {
+            println!("Bar stream error during 5s timeout");
+        }
+        Err(_) => {
+            println!("No bar events during 5s timeout");
+        }
+    }
+
+    let _ = client.unsubscribe_bars("BTCUSD", mt5_bridge::Timeframe::M1);
 }

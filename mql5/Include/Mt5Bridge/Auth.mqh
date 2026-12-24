@@ -1,3 +1,7 @@
+//+------------------------------------------------------------------+
+//| Auth.mqh                                                         |
+//| MT5 Bridge — authentication state machine.                       |
+//+------------------------------------------------------------------+
 // Authentication state machine (replaces bare boolean g_authenticated).
 // States flow: Unauthenticated -> Authenticating -> Authenticated -> Stopped.
 enum AuthState { Unauthenticated, Authenticating, Authenticated, Stopped };
@@ -65,13 +69,20 @@ void HandleInit(long h, const uchar &payload[], uint len) {
     }
 
     g_auth_state = Authenticated;
-    SendOk(h);
-    Print("MT5Bridge: client authenticated (account: ", actual_login, ", server: ", actual_server, ")");
+    // Advertise supported capabilities as a trailing u32 on the CMD_INIT response.
+    uint caps = AdvertisedCapabilities();
+    uchar cap_data[];
+    PackU32(cap_data, caps);
+    SendOkData(h, cap_data, (uint)ArraySize(cap_data));
+    Print("MT5Bridge: client authenticated (account: ", actual_login, ", server: ", actual_server,
+          ", capabilities=", (int)caps, ")");
 }
 
 void HandleShutdown(long h) {
     SendOk(h);
     g_auth_state = Unauthenticated;
-    Print("MT5Bridge: client requested shutdown");
-    // Client disconnect will be handled in the main loop.
+    g_closing = true;
+    g_closing_deadline_us = GetMicrosecondCount() + 100000;
+    Print("MT5Bridge: client requested shutdown (closing)");
+    // Client disconnect is deferred until the client closes or the deadline expires.
 }

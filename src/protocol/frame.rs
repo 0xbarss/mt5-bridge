@@ -60,6 +60,11 @@ pub async fn write_frame<W: AsyncWrite + Unpin>(
     payload: &[u8],
 ) -> Result<()> {
     let bytes = encode_frame_bytes(kind, id, status, request_id, payload)?;
+    crate::latency_trace::record(
+        crate::latency_trace::TracePoint::T1FrameEncoded,
+        0,
+        request_id,
+    );
     writer
         .write_all(&bytes)
         .await
@@ -111,6 +116,14 @@ impl PayloadWriter {
 
     pub fn push_u8(&mut self, v: u8) {
         self.buf.push(v);
+    }
+
+    pub fn push_u16(&mut self, v: u16) {
+        self.buf.extend_from_slice(&v.to_le_bytes());
+    }
+
+    pub fn push_bytes(&mut self, bytes: &[u8]) {
+        self.buf.extend_from_slice(bytes);
     }
 
     pub fn push_i32(&mut self, v: i32) {
@@ -181,6 +194,11 @@ impl<'a> PayloadReader<'a> {
         Ok(self.take(1)?[0])
     }
 
+    pub fn read_u16(&mut self) -> Result<u16> {
+        let b = self.take(2)?;
+        Ok(u16::from_le_bytes([b[0], b[1]]))
+    }
+
     pub fn read_i32(&mut self) -> Result<i32> {
         let b = self.take(4)?;
         Ok(i32::from_le_bytes([b[0], b[1], b[2], b[3]]))
@@ -240,6 +258,7 @@ impl<'a> PayloadReader<'a> {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::disallowed_methods)]
     use super::*;
     use crate::ffi::{Mt5Tick, ProtocolCmd};
 

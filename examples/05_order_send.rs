@@ -1,3 +1,4 @@
+#![allow(clippy::disallowed_methods)]
 use mt5_bridge::{Mt5Client, OrderRequest, EA_DEFAULT_MAGIC};
 use std::env;
 
@@ -91,6 +92,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         target_ticket,
         mt5_bridge::types::Level::Set(new_sl),
         mt5_bridge::types::Level::Set(tp),
+        mt5_bridge::types::Level::Keep,
+        mt5_bridge::types::Level::Keep,
+        mt5_bridge::types::Level::Keep,
     )?;
     println!(
         "✓ Order SL modified successfully! (retcode: {} - {})",

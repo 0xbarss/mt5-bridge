@@ -1,3 +1,8 @@
+//+------------------------------------------------------------------+
+//| Orders_Close.mqh                                                 |
+//| MT5 Bridge — order close handler.                                |
+//+------------------------------------------------------------------+
+
 void HandleOrderClose(long h, const uchar &payload[], uint len) {
     if (len < 8) { SendError(h); return; }
     int off = 0;

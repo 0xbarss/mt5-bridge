@@ -1,9 +1,16 @@
+//+------------------------------------------------------------------+
+//| Takeover.mqh                                                     |
+//| MT5 Bridge — pipe takeover state.                                |
+//+------------------------------------------------------------------+
+
 long g_server  = INVALID_HANDLE;
 long g_client  = INVALID_HANDLE;
 long g_takeover_event = 0;   // Win32 event handle; 0 = not created
 uint g_stale_cleanup_at = 0; // GetTickCount() deadline for chart cleanup; 0 = not scheduled
 bool g_stale_charts_closed = false;
 bool g_running = false;
+bool g_closing = false;
+ulong g_closing_deadline_us = 0;
 enum ENUM_INIT_STATE { INIT_WAIT_TAKEOVER, INIT_READY };
 ENUM_INIT_STATE g_init_state = INIT_WAIT_TAKEOVER;
 ulong g_takeover_start = 0;   // GetTickCount() when takeover waiting began
@@ -72,6 +79,8 @@ string GenerationVarName() {
 // while a client is connected, so only the alias is cleared before g_server.
 void ReleasePipeServer() {
     g_auth_state = Stopped;
+    g_closing = false;
+    g_closing_deadline_us = 0;
     if (g_client != INVALID_HANDLE) {
         DisconnectNamedPipe(g_client);
         // Do not close g_client: g_client aliases g_server.
@@ -121,6 +130,21 @@ int CompleteInitialization() {
 
 void ResetPipeServer(const string reason) {
     g_auth_state = Unauthenticated;
+    g_closing    = false;
+    g_closing_deadline_us = 0;
+    g_tx_failed  = false;
+    TxReset(false);
+    g_tick_seq   = 0;
+    g_book_seq   = 0;
+    g_bar_seq    = 0;
+    // Drop stale market-data ticks from the previous session; keep trade events
+    // queued so fills occurring during a disconnect flush upon re-authentication.
+    g_tick_queue_head  = 0;
+    g_tick_queue_tail  = 0;
+    g_tick_queue_count = 0;
+    if (g_trade_queue_count == 0) {
+        g_trade_seq = 0;
+    }
     if (g_server != INVALID_HANDLE) {
         DisconnectNamedPipe(g_server);
         g_client = INVALID_HANDLE;

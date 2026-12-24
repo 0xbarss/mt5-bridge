@@ -21,6 +21,7 @@ impl<T> LockExt<T> for Mutex<T> {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::disallowed_methods)]
     use super::*;
     use std::sync::Arc;
     use std::thread;

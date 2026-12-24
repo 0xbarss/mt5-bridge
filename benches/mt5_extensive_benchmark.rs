@@ -1,3 +1,4 @@
+#![allow(clippy::disallowed_methods)]
 //! Extensive throughput and scalability benchmark suite for MT5 Bridge.
 //!
 //! Run with:
@@ -59,6 +60,9 @@ impl TradingBackend for BenchBackend {
         _magic: u64,
         _sl: mt5_bridge::Level,
         _tp: mt5_bridge::Level,
+        _price: mt5_bridge::Level,
+        _expiration: mt5_bridge::Level,
+        _stoplimit: mt5_bridge::Level,
     ) -> Result<TradeResult> {
         Ok(TradeResult {
             retcode: 10009,

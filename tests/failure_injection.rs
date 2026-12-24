@@ -1,3 +1,4 @@
+#![allow(clippy::disallowed_methods)]
 //! End-to-end failure-injection tests for `OrderManager` / `SharedOrderManager`.
 //!
 //! These run against [`common::MockBroker`], a simulated broker + EA that can drop a response
@@ -305,7 +306,7 @@ fn generated_client_order_ids_are_unique_across_threads() {
 }
 
 #[test]
-#[cfg(feature = "serde_json")]
+#[cfg(feature = "json-audit")]
 fn tracked_order_state_exported_by_older_versions_still_deserializes() {
     // No wire_id / requested_* / deal_tickets / absent_* / mismatches fields.
     let old = r#"{
@@ -436,7 +437,7 @@ fn default_policy_needs_multiple_observations_and_elapsed_time_before_rejecting(
     let broker = MockBroker::new();
     broker.push_fault(Fault::LoseBeforeExecution);
     let _ = mgr.submit_order(&broker, buy("EURUSD", 0.5, "grace-1"));
-    let t0 = chrono::Utc::now().timestamp();
+    let t0 = time::OffsetDateTime::now_utc().unix_timestamp();
     let snap = || BrokerSnapshot {
         deals: Some(vec![]),
         ..Default::default()
@@ -463,7 +464,7 @@ fn absence_without_deal_history_never_rejects_under_default_policy() {
     let broker = MockBroker::new();
     broker.push_fault(Fault::LoseBeforeExecution);
     let _ = mgr.submit_order(&broker, buy("EURUSD", 0.5, "nohist-1"));
-    let t0 = chrono::Utc::now().timestamp();
+    let t0 = time::OffsetDateTime::now_utc().unix_timestamp();
     for i in 0..10 {
         let r = mgr.reconcile_snapshot_at(BrokerSnapshot::default(), t0 + i * 60);
         assert!(!r.deal_history_available);
@@ -506,7 +507,7 @@ fn absence_counter_resets_when_the_order_is_seen_and_survives_persistence() {
     let broker = MockBroker::new();
     broker.push_fault(Fault::LoseBeforeExecution);
     let _ = mgr.submit_order(&broker, buy("EURUSD", 0.5, "ctr-1"));
-    let t0 = chrono::Utc::now().timestamp();
+    let t0 = time::OffsetDateTime::now_utc().unix_timestamp();
     mgr.reconcile_snapshot_at(
         BrokerSnapshot {
             deals: Some(vec![]),
@@ -531,8 +532,8 @@ fn entry_deal(ticket: u64, order: u64, position_id: u64, cid: &str, vol: f64, pr
         ticket,
         order,
         position_id,
-        time: chrono::Utc::now().timestamp(),
-        time_msc: chrono::Utc::now().timestamp_millis(),
+        time: time::OffsetDateTime::now_utc().unix_timestamp(),
+        time_msc: (time::OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000) as i64,
         direction: OrderType::Buy,
         entry: DealEntry::In,
         magic: MAGIC,
@@ -626,11 +627,11 @@ fn partially_filled_limit_order_with_a_working_remainder() {
     let _ = mgr.submit_order(&broker, req);
 
     broker.inject_deal(entry_deal(9201, 8201, 7201, "lim-1", 0.4, 1.0800));
-    let now = chrono::Utc::now();
+    let now = time::OffsetDateTime::now_utc();
     broker.inject_pending(WorkingOrder {
         ticket: 8201,
-        time_setup: now.timestamp(),
-        time_setup_msc: now.timestamp_millis(),
+        time_setup: now.unix_timestamp(),
+        time_setup_msc: (now.unix_timestamp_nanos() / 1_000_000) as i64,
         time_done: 0,
         time_done_msc: 0,
         time_expiration: 0,
@@ -1031,6 +1032,9 @@ fn deliberate_sl_tp_modification_updates_the_expectation() {
         t.position_ticket,
         Level::Set(1.0700),
         Level::Set(1.1000),
+        Level::Keep,
+        Level::Keep,
+        Level::Keep,
     )
     .unwrap();
     let o = mgr.get_order("mod-1").unwrap();
@@ -1256,8 +1260,6 @@ fn reconcile_until_settled_waits_for_delayed_visibility_and_reports_timeouts() {
     assert!(!r2.is_settled());
     assert_eq!(mgr2.lifecycle(), LifecycleState::Degraded);
 }
-
-#[cfg(feature = "async")]
 #[tokio::test]
 async fn reconcile_until_settled_async_with_paused_time_settles_without_blocking() {
     use std::time::Duration;
@@ -1305,8 +1307,6 @@ async fn reconcile_until_settled_async_with_paused_time_settles_without_blocking
     assert_eq!(mgr2.lifecycle(), LifecycleState::Degraded);
     assert!(wall_start2.elapsed() < Duration::from_millis(200));
 }
-
-#[cfg(feature = "async")]
 #[tokio::test]
 async fn shared_order_manager_reconcile_until_settled_async_with_paused_time() {
     use std::time::Duration;
@@ -1490,8 +1490,12 @@ fn a_panic_mid_submission_leaves_a_recoverable_state_and_does_not_poison_the_sha
             m: u64,
             sl: Level,
             tp: Level,
+            price: Level,
+            expiration: Level,
+            stoplimit: Level,
         ) -> Result<TradeResult> {
-            self.0.order_modify_with_magic(t, m, sl, tp)
+            self.0
+                .order_modify_with_magic(t, m, sl, tp, price, expiration, stoplimit)
         }
         fn positions_filtered(&self, m: Option<u64>, s: Option<&str>) -> Result<Vec<Position>> {
             self.0.positions_filtered(m, s)
@@ -1569,8 +1573,12 @@ fn shared_manager_reads_do_not_wait_for_a_slow_broker_call() {
             m: u64,
             sl: Level,
             tp: Level,
+            price: Level,
+            expiration: Level,
+            stoplimit: Level,
         ) -> Result<TradeResult> {
-            self.inner.order_modify_with_magic(t, m, sl, tp)
+            self.inner
+                .order_modify_with_magic(t, m, sl, tp, price, expiration, stoplimit)
         }
         fn positions_filtered(&self, m: Option<u64>, s: Option<&str>) -> Result<Vec<Position>> {
             // Hold the manager lock across a slow broker query (bounded so a broken read path
@@ -1635,8 +1643,8 @@ fn shared_manager_reads_do_not_wait_for_a_slow_broker_call() {
         snapshot.get_order("READ-1").map(|o| o.state),
         Some(OrderState::Filled)
     );
-    // `try_get_order` is explicitly non-blocking: the lock is busy, so it reports "unknown".
-    assert!(shared.try_get_order("READ-1").is_none());
+    // Broker I/O no longer holds the manager lock, so `try_get_order` succeeds immediately.
+    assert!(shared.try_get_order("READ-1").is_some());
     let elapsed = started.elapsed();
 
     let _ = release_tx.send(());
@@ -1676,12 +1684,12 @@ fn arc_and_reference_backends_are_accepted_by_the_manager() {
 // Durable persistence and crash recovery
 // ═════════════════════════════════════════════════════════════════════════════
 
-#[cfg(feature = "serde_json")]
+#[cfg(feature = "json-audit")]
 fn store_at(path: &std::path::Path) -> Box<dyn OrderStore> {
     Box::new(JsonFileStore::new(path))
 }
 
-#[cfg(feature = "serde_json")]
+#[cfg(feature = "json-audit")]
 #[test]
 fn restart_after_a_lost_response_resumes_from_disk_and_reconciles() {
     let dir = scratch_dir("restart");
@@ -1731,7 +1739,7 @@ fn restart_after_a_lost_response_resumes_from_disk_and_reconciles() {
     std::fs::remove_dir_all(dir).ok();
 }
 
-#[cfg(feature = "serde_json")]
+#[cfg(feature = "json-audit")]
 #[test]
 fn a_crash_between_write_ahead_and_outcome_restores_as_unknown() {
     struct CrashOnSend<'a>(&'a MockBroker);
@@ -1750,8 +1758,12 @@ fn a_crash_between_write_ahead_and_outcome_restores_as_unknown() {
             m: u64,
             sl: Level,
             tp: Level,
+            price: Level,
+            expiration: Level,
+            stoplimit: Level,
         ) -> Result<TradeResult> {
-            self.0.order_modify_with_magic(t, m, sl, tp)
+            self.0
+                .order_modify_with_magic(t, m, sl, tp, price, expiration, stoplimit)
         }
         fn positions_filtered(&self, m: Option<u64>, s: Option<&str>) -> Result<Vec<Position>> {
             self.0.positions_filtered(m, s)
@@ -1808,7 +1820,7 @@ fn a_crash_between_write_ahead_and_outcome_restores_as_unknown() {
     std::fs::remove_dir_all(dir).ok();
 }
 
-#[cfg(feature = "serde_json")]
+#[cfg(feature = "json-audit")]
 #[test]
 fn if_the_write_ahead_record_cannot_be_saved_the_order_is_not_transmitted() {
     let dir = scratch_dir("nowal");
@@ -1831,7 +1843,7 @@ fn if_the_write_ahead_record_cannot_be_saved_the_order_is_not_transmitted() {
     std::fs::remove_dir_all(dir).ok();
 }
 
-#[cfg(feature = "serde_json")]
+#[cfg(feature = "json-audit")]
 #[test]
 fn corrupt_or_foreign_journal_files_are_an_error_never_an_empty_order_book() {
     let dir = scratch_dir("corrupt");
@@ -1853,7 +1865,7 @@ fn corrupt_or_foreign_journal_files_are_an_error_never_an_empty_order_book() {
     std::fs::remove_dir_all(dir).ok();
 }
 
-#[cfg(feature = "serde_json")]
+#[cfg(feature = "json-audit")]
 #[test]
 fn a_stale_temp_file_from_a_crash_mid_write_is_ignored_and_overwritten() {
     let dir = scratch_dir("tmpfile");
@@ -1884,7 +1896,7 @@ fn a_stale_temp_file_from_a_crash_mid_write_is_ignored_and_overwritten() {
     std::fs::remove_dir_all(dir).ok();
 }
 
-#[cfg(feature = "serde_json")]
+#[cfg(feature = "json-audit")]
 #[test]
 fn journal_file_is_a_versioned_envelope_and_a_fresh_store_loads_empty() {
     let dir = scratch_dir("envelope");

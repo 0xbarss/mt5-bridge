@@ -1,3 +1,8 @@
+//+------------------------------------------------------------------+
+//| MarketData_Calendar.mqh                                          |
+//| MT5 Bridge — economic calendar handlers.                         |
+//+------------------------------------------------------------------+
+
 void HandleCalendarEvents(long h, const uchar &payload[], uint len) {
     int off = 0;
     ulong from = 0, to = 0;

@@ -35,6 +35,24 @@ pub fn pipe_path_from_name(name: &str) -> Result<String> {
     Ok(format!(r"\\.\pipe\{name}"))
 }
 
+/// Derive the optional command-pipe name (`<pipe>_cmd`) from the main pipe name.
+pub fn command_pipe_name(pipe_name: &str) -> Result<String> {
+    validate_pipe_name(pipe_name)?;
+    let name = format!("{pipe_name}_cmd");
+    if name.len() > 64 {
+        return Err(crate::error::Mt5Error::Other(format!(
+            "command pipe name must be at most 64 characters (got {})",
+            name.len()
+        )));
+    }
+    Ok(name)
+}
+
+/// Derive the name of the auto-reset wake event used by the command-pipe service.
+pub fn wake_event_name(pipe_name: &str) -> String {
+    format!("mt5bridge_cmd_event_{pipe_name}")
+}
+
 #[cfg(windows)]
 struct HandleGuard(HANDLE);
 
@@ -199,6 +217,7 @@ pub async fn connect_named_pipe(
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::disallowed_methods)]
     use super::*;
 
     #[test]
@@ -213,6 +232,18 @@ mod tests {
     fn pipe_path_rejects_traversal() {
         assert!(pipe_path_from_name(r"..\evil").is_err());
         assert!(pipe_path_from_name("").is_err());
+    }
+
+    #[test]
+    fn command_pipe_and_wake_event_names_are_derived_from_main_pipe() {
+        assert_eq!(command_pipe_name("mt5bridge").unwrap(), "mt5bridge_cmd");
+        assert_eq!(
+            wake_event_name("mt5bridge"),
+            "mt5bridge_cmd_event_mt5bridge"
+        );
+        assert!(command_pipe_name("").is_err());
+        assert!(command_pipe_name(&"a".repeat(61)).is_err());
+        assert!(command_pipe_name(&"a".repeat(60)).is_ok());
     }
 
     #[test]

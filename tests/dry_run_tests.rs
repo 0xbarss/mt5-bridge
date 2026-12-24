@@ -1,3 +1,4 @@
+#![allow(clippy::disallowed_methods)]
 //! Integration tests for the dry-run and replay backends (A7).
 //!
 //! These exercises [`DryRunBackend`] and [`ReplayBackend`] through the
@@ -171,7 +172,15 @@ fn test_dry_run_close_and_modify() {
 
     // Modify SL/TP.
     let mod_res = backend
-        .order_modify_with_magic(position_ticket, 0, Level::Set(1.08000), Level::Set(1.09000))
+        .order_modify_with_magic(
+            position_ticket,
+            0,
+            Level::Set(1.08000),
+            Level::Set(1.09000),
+            Level::Keep,
+            Level::Keep,
+            Level::Keep,
+        )
         .unwrap();
     assert_eq!(mod_res.retcode, 10009);
 

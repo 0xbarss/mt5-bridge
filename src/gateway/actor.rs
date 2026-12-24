@@ -39,6 +39,9 @@ pub enum P1Command {
         magic: u64,
         stop_loss: Level,
         take_profit: Level,
+        price: Level,
+        expiration: Level,
+        stoplimit: Level,
         tx: oneshot::Sender<Result<TradeResult>>,
     },
 }
@@ -74,6 +77,13 @@ pub enum P2Command {
     },
     Reconcile {
         tx: oneshot::Sender<Result<ReconciliationReport>>,
+    },
+    GetTrackedOrder {
+        client_order_id: String,
+        tx: oneshot::Sender<Result<Option<TrackedOrder>>>,
+    },
+    ExportOrders {
+        tx: oneshot::Sender<Result<Vec<TrackedOrder>>>,
     },
     GetPositionBook {
         tx: oneshot::Sender<Result<PositionBook>>,
@@ -155,13 +165,19 @@ impl Mt5GatewayHandle {
         rx.await.map_err(|_| Mt5Error::ChannelDisconnected)?
     }
 
-    /// Modify SL/TP of an order or position through the Priority 1 queue.
+    /// Modify an order or position through the Priority 1 queue.
+    ///
+    /// For pending orders, `price`, `expiration`, and `stoplimit` can also be changed.
+    #[allow(clippy::too_many_arguments)]
     pub async fn modify_order(
         &self,
         ticket: u64,
         magic: u64,
         stop_loss: Level,
         take_profit: Level,
+        price: Level,
+        expiration: Level,
+        stoplimit: Level,
     ) -> Result<TradeResult> {
         let (tx, rx) = oneshot::channel();
         self.p1_tx
@@ -170,6 +186,9 @@ impl Mt5GatewayHandle {
                 magic,
                 stop_loss,
                 take_profit,
+                price,
+                expiration,
+                stoplimit,
                 tx,
             })
             .await
@@ -270,6 +289,29 @@ impl Mt5GatewayHandle {
         let (tx, rx) = oneshot::channel();
         self.p2_tx
             .send(P2Command::Reconcile { tx })
+            .await
+            .map_err(|_| Mt5Error::ChannelDisconnected)?;
+        rx.await.map_err(|_| Mt5Error::ChannelDisconnected)?
+    }
+
+    /// Look up a locally tracked order by its client order ID without querying the broker.
+    pub async fn get_order(&self, client_order_id: &str) -> Result<Option<TrackedOrder>> {
+        let (tx, rx) = oneshot::channel();
+        self.p2_tx
+            .send(P2Command::GetTrackedOrder {
+                client_order_id: client_order_id.to_string(),
+                tx,
+            })
+            .await
+            .map_err(|_| Mt5Error::ChannelDisconnected)?;
+        rx.await.map_err(|_| Mt5Error::ChannelDisconnected)?
+    }
+
+    /// Export all locally tracked orders without querying the broker.
+    pub async fn export_orders(&self) -> Result<Vec<TrackedOrder>> {
+        let (tx, rx) = oneshot::channel();
+        self.p2_tx
+            .send(P2Command::ExportOrders { tx })
             .await
             .map_err(|_| Mt5Error::ChannelDisconnected)?;
         rx.await.map_err(|_| Mt5Error::ChannelDisconnected)?
@@ -637,7 +679,9 @@ impl<B: TradingBackend + Send + Sync + 'static> Mt5Gateway<B> {
 
                     if let Some(cfg) = self.reconciler_config.clone() {
                         let manager = self.order_manager.clone();
-                        let backend = self.backend.clone().expect("backend just connected");
+                        let Some(backend) = self.backend.clone() else {
+                            continue;
+                        };
                         self.reconciler = Some(spawn_reconciler(manager, backend, cfg));
                     }
 
@@ -663,6 +707,7 @@ impl<B: TradingBackend + Send + Sync + 'static> Mt5Gateway<B> {
                                 reconciler.stop().await;
                             }
                             self.backend = None;
+                            self.last_event_seq = 0;
                             if !matches!(self.session.state(), LifecycleState::Stopped) {
                                 self.session.on_disconnect("pipe closed");
                                 self.publish_state().await;
@@ -923,30 +968,59 @@ impl<B: TradingBackend + Send + Sync + 'static> Mt5Gateway<B> {
                 let risk_engine = self.risk_engine.clone();
                 let strategy_magic = manager.strategy_magic();
                 tokio::spawn(async move {
-                    let res: Result<TrackedOrder, Mt5Error> = async {
-                        // Pre-trade risk check: reject before any backend submission so a
-                        // risk rejection never reaches the MT5 backend.
-                        if let Some(engine) = &risk_engine {
-                            let account = backend.account_info()?;
-                            let positions = backend
-                                .positions_filtered(Some(strategy_magic), Some(&req.symbol))?;
-                            let working_orders = backend
-                                .pending_orders_filtered(Some(strategy_magic), Some(&req.symbol))?;
-                            match engine.pre_trade(&req, &account, &positions, &working_orders)? {
-                                PreTradeDecision::Allowed => {}
-                                PreTradeDecision::Rejected { rule, detail } => {
-                                    return Err(Mt5Error::RiskRejected { rule, detail });
+                    let res = executor
+                        .run(timeout, "p1_submit_order", move || {
+                            // Pre-trade risk check: reject before any backend submission so a
+                            // risk rejection never reaches the MT5 backend. Run the three
+                            // queries concurrently off the async worker so the EA can drain
+                            // them in a single pass.
+                            if let Some(engine) = &risk_engine {
+                                let (account_res, positions_res, working_res) =
+                                    std::thread::scope(|s| {
+                                        let a = s.spawn(|| backend.account_info());
+                                        let p = s.spawn(|| {
+                                            backend.positions_filtered(
+                                                Some(strategy_magic),
+                                                Some(&req.symbol),
+                                            )
+                                        });
+                                        let w = s.spawn(|| {
+                                            backend.pending_orders_filtered(
+                                                Some(strategy_magic),
+                                                Some(&req.symbol),
+                                            )
+                                        });
+                                        (a.join(), p.join(), w.join())
+                                    });
+                                let account = account_res.map_err(|_| {
+                                    Mt5Error::JoinError("risk account_info panicked".to_string())
+                                })??;
+                                let positions = positions_res.map_err(|_| {
+                                    Mt5Error::JoinError(
+                                        "risk positions_filtered panicked".to_string(),
+                                    )
+                                })??;
+                                let working_orders = working_res.map_err(|_| {
+                                    Mt5Error::JoinError(
+                                        "risk pending_orders_filtered panicked".to_string(),
+                                    )
+                                })??;
+                                match engine.pre_trade(
+                                    &req,
+                                    &account,
+                                    &positions,
+                                    &working_orders,
+                                )? {
+                                    PreTradeDecision::Allowed => {}
+                                    PreTradeDecision::Rejected { rule, detail } => {
+                                        return Err(Mt5Error::RiskRejected { rule, detail });
+                                    }
                                 }
                             }
-                        }
 
-                        executor
-                            .run(timeout, "p1_submit_order", move || {
-                                manager.submit_order(&*backend, req)
-                            })
-                            .await
-                    }
-                    .await;
+                            manager.submit_order(&*backend, req)
+                        })
+                        .await;
                     if matches!(
                         &res,
                         Err(Mt5Error::PipeDisconnected) | Err(Mt5Error::TransmissionFailed(_))
@@ -1003,6 +1077,9 @@ impl<B: TradingBackend + Send + Sync + 'static> Mt5Gateway<B> {
                 magic,
                 stop_loss,
                 take_profit,
+                price,
+                expiration,
+                stoplimit,
                 tx,
             } => {
                 let Some(backend) = self.backend.clone() else {
@@ -1024,10 +1101,20 @@ impl<B: TradingBackend + Send + Sync + 'static> Mt5Gateway<B> {
                                     magic,
                                     stop_loss,
                                     take_profit,
+                                    price,
+                                    expiration,
+                                    stoplimit,
                                 )
                             } else {
-                                let outcome =
-                                    manager.modify_order(&*backend, ticket, stop_loss, take_profit);
+                                let outcome = manager.modify_order(
+                                    &*backend,
+                                    ticket,
+                                    stop_loss,
+                                    take_profit,
+                                    price,
+                                    expiration,
+                                    stoplimit,
+                                );
                                 match &outcome {
                                     Ok(_) => {
                                         let mut b = book.lock().unwrap_or_else(|p| p.into_inner());
@@ -1241,6 +1328,16 @@ impl<B: TradingBackend + Send + Sync + 'static> Mt5Gateway<B> {
                     let _ = tx.send(res);
                 });
             }
+            P2Command::GetTrackedOrder {
+                client_order_id,
+                tx,
+            } => {
+                let tracked = self.order_manager.get_order(&client_order_id);
+                let _ = tx.send(Ok(tracked));
+            }
+            P2Command::ExportOrders { tx } => {
+                let _ = tx.send(Ok(self.order_manager.export_orders()));
+            }
             P2Command::GetPositionBook { tx } => {
                 let book = self
                     .position_book
@@ -1379,7 +1476,9 @@ impl<B: TradingBackend + Send + Sync + 'static> Mt5Gateway<B> {
                     .as_ref()
                     .is_some_and(|cfg| cfg.on_event_gap && self.reconciler.is_some());
                 if triggered {
-                    self.reconciler.as_ref().unwrap().trigger();
+                    if let Some(r) = self.reconciler.as_ref() {
+                        r.trigger();
+                    }
                 } else if let Some(backend) = self.backend.clone() {
                     let manager = self.order_manager.clone();
                     let book = Arc::clone(&self.position_book);

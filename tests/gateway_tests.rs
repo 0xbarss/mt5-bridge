@@ -1,3 +1,5 @@
+#![cfg(feature = "testing")]
+#![allow(clippy::disallowed_methods)]
 //! Test suite for Mt5Gateway and Mt5Session.
 //!
 //! Validates:
@@ -7,9 +9,6 @@
 //! - Disconnect blocking of new entries and post-reconnect recovery.
 //! - TradeEvent bounded fan-out delivery and event_seq gap detection triggering reconciliation.
 //! - Conflated tick stream updates via watch channels.
-
-#![cfg(feature = "async")]
-#![allow(clippy::disallowed_methods)]
 
 use mt5_bridge::backend::TradingBackend;
 use mt5_bridge::constants::EA_DEFAULT_MAGIC;
@@ -70,7 +69,7 @@ impl TradingBackend for TestBroker {
         g.next_ticket += 1;
         let pos = Position {
             ticket,
-            time: chrono::Utc::now().timestamp(),
+            time: time::OffsetDateTime::now_utc().unix_timestamp(),
             position_type: req.order_type,
             magic: req.magic.unwrap_or(0),
             volume: req.volume,
@@ -129,6 +128,9 @@ impl TradingBackend for TestBroker {
         _magic: u64,
         stop_loss: Level,
         take_profit: Level,
+        _price: Level,
+        _expiration: Level,
+        _stoplimit: Level,
     ) -> Result<TradeResult> {
         let mut g = self.state.lock().unwrap();
         g.execution_order.push("P1_MODIFY");
@@ -480,6 +482,9 @@ async fn test_gateway_concurrent_submissions_and_modifications() {
                     EA_DEFAULT_MAGIC,
                     Level::Set(1.0800),
                     Level::Set(1.0900),
+                    Level::Keep,
+                    Level::Keep,
+                    Level::Keep,
                 )
                 .await
                 .unwrap();
@@ -647,6 +652,12 @@ async fn test_gateway_position_book_tracking_and_queries() {
         magic: Some(EA_DEFAULT_MAGIC),
         expiration: None,
         client_order_id: None,
+        stop_limit: 0.0,
+        type_filling: None,
+        type_time: None,
+        position: None,
+        position_by: None,
+        trade_action: None,
     };
     let tracked = gateway.submit_order(req).await.unwrap();
     let ticket = tracked.position_ticket;
@@ -691,6 +702,9 @@ async fn test_gateway_position_book_tracking_and_queries() {
             EA_DEFAULT_MAGIC,
             Level::Set(1.0820),
             Level::Set(1.0980),
+            Level::Keep,
+            Level::Keep,
+            Level::Keep,
         )
         .await
         .unwrap();
@@ -804,6 +818,9 @@ impl TradingBackend for SlowBackend {
         _magic: u64,
         _stop_loss: Level,
         _take_profit: Level,
+        _price: Level,
+        _expiration: Level,
+        _stoplimit: Level,
     ) -> Result<TradeResult> {
         Ok(TradeResult {
             retcode: 10009,
@@ -1227,6 +1244,9 @@ impl TradingBackend for DisconnectingBroker {
         _magic: u64,
         _stop_loss: Level,
         _take_profit: Level,
+        _price: Level,
+        _expiration: Level,
+        _stoplimit: Level,
     ) -> Result<TradeResult> {
         Ok(TradeResult {
             retcode: 10009,

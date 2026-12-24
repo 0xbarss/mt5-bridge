@@ -5,7 +5,7 @@ resolver = "2"
 
 [package]
 name = "mt5-bridge"
-version = "0.8.0"
+version = "0.9.0"
 edition = "2021"
 rust-version = "1.81"
 authors = ["0xbarss <https://github.com/0xbarss>"]
@@ -20,7 +20,10 @@ categories = ["api-bindings", "finance", "asynchronous"]
 thiserror = "1.0"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0", optional = true }
-chrono = { version = "0.4", features = ["serde"] }
+time = "0.3"
+# Pin deranged to a version compatible with Rust 1.81 MSRV.
+# deranged 0.5.9 requires edition2024 (Rust 1.85), which breaks MSRV check.
+deranged = "0.5.3"
 tokio = { version = "1.0", features = ["sync", "time", "rt", "rt-multi-thread", "macros", "net", "io-util"] }
 tracing = "0.1"
 static_assertions = "1.1"
@@ -32,17 +35,18 @@ clap = { version = "4.4", features = ["derive"], optional = true }
 schemars = { version = "1.2", optional = true }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Pipes", "Win32_System_Threading"] }
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Performance", "Win32_System_Pipes", "Win32_System_Threading"] }
 
 [features]
-default = ["async", "serde_json", "wal"]
-async = []
+default = ["json-audit", "wal"]
 wal = []
 json-journal = ["dep:serde_json"]
-serde_json = ["json-journal", "dep:sha2", "dep:hex"]
+testing = []
+json-audit = ["json-journal", "dep:sha2", "dep:hex"]
 metrics = ["dep:prometheus"]
 cli = ["dep:clap"]
 schema = ["dep:schemars"]
+latency-trace = []
 
 [dev-dependencies]
 tokio = { version = "1.0", features = ["full", "test-util"] }
@@ -53,7 +57,6 @@ predicates = "3.0"
 
 [[bench]]
 name = "benchmarks"
-required-features = ["async"]
 harness = false
 
 [[bench]]
@@ -68,29 +71,60 @@ harness = false
 
 [[bench]]
 name = "push_probe"
-required-features = ["async"]
 harness = false
 
 [[bench]]
 name = "pipe_benchmark"
-required-features = ["async"]
 harness = false
 
 [[example]]
 name = "04_stream_ticks"
-required-features = ["async"]
 
 [[example]]
 name = "07_stream_bars"
-required-features = ["async"]
 
 [[example]]
 name = "09_stream_bars_push"
-required-features = ["async"]
 
 [[example]]
 name = "10_wal_order_store"
 required-features = ["wal"]
+
+[[example]]
+name = "01_account_info"
+
+[[example]]
+name = "02_symbol_info"
+
+[[example]]
+name = "03_fetch_rates"
+
+[[example]]
+name = "05_order_send"
+
+[[example]]
+name = "16_order_send_async"
+
+[[example]]
+name = "06_pending_order"
+
+[[example]]
+name = "08_chunked_history"
+
+[[example]]
+name = "11_ping_stats"
+
+[[example]]
+name = "12_symbols"
+
+[[example]]
+name = "13_calendar"
+
+[[example]]
+name = "14_subscriptions"
+
+[[example]]
+name = "15_filtered_queries"
 
 [[bin]]
 name = "mt5-bridge"

@@ -33,8 +33,8 @@ impl HistoryState {
 
     /// Returns the higher-priority of `self` and `other` per `PRIORITY`.
     pub fn max(self, other: HistoryState) -> HistoryState {
-        let self_idx = Self::PRIORITY.iter().position(|&s| s == self).unwrap();
-        let other_idx = Self::PRIORITY.iter().position(|&s| s == other).unwrap();
+        let self_idx = Self::PRIORITY.iter().position(|&s| s == self).unwrap_or(0);
+        let other_idx = Self::PRIORITY.iter().position(|&s| s == other).unwrap_or(0);
         if self_idx < other_idx {
             self
         } else {
@@ -125,6 +125,7 @@ impl HistoryResult {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::disallowed_methods)]
     use super::*;
 
     #[test]

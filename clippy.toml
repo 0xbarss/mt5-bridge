@@ -1,0 +1,12 @@
+# Clippy configuration for mt5-bridge.
+#
+# Warn on unwrap() and expect() in production code.
+# Only tests may use .unwrap()/.expect(); production code must return Result<T, Mt5Error>.
+# Disallow unwrap/expect on Option/Result in non-test code.
+
+disallowed-methods = [
+    { path = "std::option::Option::unwrap", reason = "Avoid unwrap() in production code." },
+    { path = "std::result::Result::unwrap", reason = "Avoid unwrap() in production code." },
+    { path = "std::option::Option::expect", reason = "Avoid expect() in production code." },
+    { path = "std::result::Result::expect", reason = "Avoid expect() in production code." },
+]

@@ -1,3 +1,4 @@
+#![allow(clippy::disallowed_methods)]
 //! Benchmarks for direct two-layer Named Pipe and async duplex transport.
 //!
 //! Run offline duplex + multi-terminal scaling suite:
@@ -526,9 +527,9 @@ fn bench_live_named_pipe() -> Result<(), Box<dyn std::error::Error>> {
     let symbols = client.symbols_page(0, 16)?;
     let test_sym = symbols
         .iter()
-        .find(|s| s.symbol.contains("EURUSD"))
+        .find(|s| s.name.contains("EURUSD"))
         .or_else(|| symbols.first())
-        .map(|s| s.symbol.trim_end_matches('\0').to_string())
+        .map(|s| s.name.trim_end_matches('\0').to_string())
         .unwrap_or_else(|| "EURUSD".to_string());
 
     measure_op(20, 200, || client.ping().map(|_| ()))?.print_row("live ping");

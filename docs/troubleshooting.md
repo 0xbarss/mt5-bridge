@@ -37,8 +37,8 @@
 
 ## 8. Python `order_send` rejected: "a stop loss is required for every order"
 
-- **Cause**: Bridge safety policy requires `sl > 0` on every order submission.
-- **Fix**: Always pass a non-zero `sl` (stop loss) when calling `order_send`. Orders without SL are intentionally rejected.
+- **Cause**: Stop-loss enforcement happens at the EA level via `InpRequireStopLoss` (default `true`), which rejects orders without SL. For `OrderManager`-managed orders, `SafetyPolicy.require_stop_loss` (default `true`) adds a client-side gate before the request reaches the EA.
+- **Fix**: Always pass a non-zero `sl` (stop loss) when calling `order_send`, or set `InpRequireStopLoss = false` on the EA to allow orders without a stop loss. For `OrderManager`, set `SafetyPolicy { require_stop_loss: false, .. }` if your strategy intentionally submits orders without a stop loss.
 
 ## 9. Wheel build fails with `maturin build`
 
@@ -57,8 +57,36 @@
 
 ---
 
+## FAQ
+
+### Why does `connect` ask for a password if it isn't my broker password?
+
+**Cause:** `connect(login, password, server)` uses `password` as the **pipe secret** (`InpPipeSecret`), not the broker account password. The EA is already attached to a logged-in MT5 terminal; `login`/`server` only cross-check that the client is talking to the expected terminal session.
+
+**Fix:** Pass the bridge pipe secret as `password`, or use `connect_with_secret(secret)` / `connect_with_pipe(pipe, secret=...)` which avoids the login/server fields entirely. Never pass your live broker account password.
+
+### Why was my order rejected without a stop loss?
+
+**Cause:** Bridge safety policy (`SafetyPolicy`) defaults to `require_stop_loss=true`, and the EA gate also requires `sl > 0` on every order.
+
+**Fix:** Always pass a non-zero `sl` when calling `order_send`, or set `SafetyPolicy(require_stop_loss=False)` on the `OrderManager` if your strategy intentionally submits orders without a stop loss.
+
+### Why are my history timestamps off by 2–3 hours?
+
+**Cause:** By default (`InpConvertToUTC = true`), the EA converts history and event timestamps from broker server time to UTC Unix seconds. `client.ping()` returns raw broker server time (not UTC-converted), which can differ by your broker's UTC offset (often +2/+3 with DST).
+
+**Fix:** Use `client.terminal_info()` to read `server_time_convention`, `server_utc_offset_seconds`, and `convert_to_utc`. Set `InpConvertToUTC = false` on the EA if you need raw broker server timestamps.
+
+### Can I run this on macOS?
+
+**Cause:** `mt5-bridge` uses Windows Named Pipes for IPC and the EA runs inside Windows MetaTrader 5. There is no native macOS MT5 terminal or named-pipe transport.
+
+**Fix:** Run MT5 under Windows, or run MT5 under Wine on Linux and run the Rust/Python client under Wine against the Wine MT5 terminal. macOS is not supported natively.
+
+---
+
 ## Related Documents
 
-- [Getting Started](getting-started.md) — installation prerequisites and setup
-- [Architecture](architecture.md) — security model, IPC, state machine
-- [API Reference](api-reference.md) — error variants and method signatures
+- [Getting Started](getting-started/install-ea.md) — installation prerequisites and setup
+- [Architecture](concepts/architecture.md) — security model, IPC, state machine
+- [API Reference](reference/rust-api.md) — error variants and method signatures

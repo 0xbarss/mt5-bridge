@@ -1,3 +1,15 @@
+//+------------------------------------------------------------------+
+//| MarketData_History.mqh                                           |
+//| MT5 Bridge — history orders/deals handlers.                      |
+//+------------------------------------------------------------------+
+
+// Packed deal record size (matches Rust Mt5Deal: 204 bytes).
+#define DEAL_PACKED_SIZE  204
+// Cap single-frame response below Wine's ~64KB named pipe write buffer limit
+// (~280 deals @ 204 B/deal). status -2 signals the client to bisect the time
+// range into smaller chunks.
+#define DEAL_LIST_CAPACITY   280
+
 void HandleDealsGet(long h, const uchar &payload[], uint len) {
     int off = 0;
     long from_utc = 0, to_utc = 0;
@@ -16,7 +28,8 @@ void HandleDealsGet(long h, const uchar &payload[], uint len) {
         SendError(h);
         return;
     }
-    if (max_items <= 0) max_items = 1000;
+    if (max_items <= 0) max_items = DEAL_LIST_CAPACITY;
+    if (max_items > DEAL_LIST_CAPACITY) max_items = DEAL_LIST_CAPACITY;
     if (to_utc < from_utc || item_offset < 0) { SendError(h); return; }
 
     bool by_filter = (ticket_filter > 0 || position_filter > 0);
@@ -38,7 +51,28 @@ void HandleDealsGet(long h, const uchar &payload[], uint len) {
     }
 
     int total = HistoryDealsTotal();
+
+    // Cap single-frame response below Wine's ~64KB pipe buffer limit.
+    // status -2 signals the client to bisect the time range into smaller chunks.
+    if (total > DEAL_LIST_CAPACITY) {
+        uchar e[1];
+        SendResponse(h, -2, e, 0);
+        return;
+    }
+
+    // Pre-allocate exact buffer: DEAL_PACKED_SIZE bytes per deal.
+    // Avoids O(n^2) ArrayResize copying from per-field Pack* calls.
+    int data_size = total * DEAL_PACKED_SIZE;
     uchar data[];
+    ArrayResize(data, data_size);
+
+    // Compute UTC offset once (constant within a single batch).
+    long offset_ms = 0;
+    if (InpConvertToUTC) {
+        offset_ms = GetServerUtcOffset((datetime)from_utc) * 1000;
+    }
+
+    int data_offset = 0;
     int count = 0;
     int total_matching = 0;
 
@@ -64,37 +98,159 @@ void HandleDealsGet(long h, const uchar &payload[], uint len) {
         long deal_time = HistoryDealGetInteger(ticket, DEAL_TIME);
         long deal_time_msc = HistoryDealGetInteger(ticket, DEAL_TIME_MSC);
         if (InpConvertToUTC) {
-            deal_time -= GetServerUtcOffset((datetime)deal_time);
-            deal_time_msc -= GetServerUtcOffset((datetime)deal_time) * 1000;
+            deal_time -= offset_ms / 1000;
+            deal_time_msc -= offset_ms;
         }
 
         long deal_type = HistoryDealGetInteger(ticket, DEAL_TYPE);
         long deal_entry = HistoryDealGetInteger(ticket, DEAL_ENTRY);
         long deal_reason = HistoryDealGetInteger(ticket, DEAL_REASON);
 
-        PackU64(data, ticket);
-        PackU64(data, (ulong)HistoryDealGetInteger(ticket, DEAL_ORDER));
-        PackU64(data, (ulong)HistoryDealGetInteger(ticket, DEAL_POSITION_ID));
-        PackI64(data, deal_time);
-        PackI64(data, deal_time_msc);
-        PackI32(data, (int)deal_type);
-        PackI32(data, (int)deal_entry);
-        PackU64(data, deal_magic);
-        PackF64(data, HistoryDealGetDouble(ticket, DEAL_VOLUME));
-        PackF64(data, HistoryDealGetDouble(ticket, DEAL_PRICE));
-        PackF64(data, HistoryDealGetDouble(ticket, DEAL_COMMISSION));
-        PackF64(data, HistoryDealGetDouble(ticket, DEAL_SWAP));
-        PackF64(data, HistoryDealGetDouble(ticket, DEAL_PROFIT));
-        PackF64(data, HistoryDealGetDouble(ticket, DEAL_FEE));
-        PackI32(data, (int)deal_reason);
-        PackFixedString32(data, sym);
-        PackFixedString32(data, HistoryDealGetString(ticket, DEAL_COMMENT));
-        PackFixedString32(data, HistoryDealGetString(ticket, DEAL_EXTERNAL_ID));
+        // Pack U64 ticket (8 bytes, little-endian)
+        data[data_offset]     = (uchar)( ticket        & 0xFF);
+        data[data_offset + 1] = (uchar)((ticket >> 8)  & 0xFF);
+        data[data_offset + 2] = (uchar)((ticket >> 16) & 0xFF);
+        data[data_offset + 3] = (uchar)((ticket >> 24) & 0xFF);
+        data[data_offset + 4] = (uchar)((ticket >> 32) & 0xFF);
+        data[data_offset + 5] = (uchar)((ticket >> 40) & 0xFF);
+        data[data_offset + 6] = (uchar)((ticket >> 48) & 0xFF);
+        data[data_offset + 7] = (uchar)((ticket >> 56) & 0xFF);
+        data_offset += 8;
+
+        // Pack U64 order
+        ulong order = (ulong)HistoryDealGetInteger(ticket, DEAL_ORDER);
+        data[data_offset]     = (uchar)( order        & 0xFF);
+        data[data_offset + 1] = (uchar)((order >> 8)  & 0xFF);
+        data[data_offset + 2] = (uchar)((order >> 16) & 0xFF);
+        data[data_offset + 3] = (uchar)((order >> 24) & 0xFF);
+        data[data_offset + 4] = (uchar)((order >> 32) & 0xFF);
+        data[data_offset + 5] = (uchar)((order >> 40) & 0xFF);
+        data[data_offset + 6] = (uchar)((order >> 48) & 0xFF);
+        data[data_offset + 7] = (uchar)((order >> 56) & 0xFF);
+        data_offset += 8;
+
+        // Pack U64 position_id
+        ulong position_id = (ulong)HistoryDealGetInteger(ticket, DEAL_POSITION_ID);
+        data[data_offset]     = (uchar)( position_id        & 0xFF);
+        data[data_offset + 1] = (uchar)((position_id >> 8)  & 0xFF);
+        data[data_offset + 2] = (uchar)((position_id >> 16) & 0xFF);
+        data[data_offset + 3] = (uchar)((position_id >> 24) & 0xFF);
+        data[data_offset + 4] = (uchar)((position_id >> 32) & 0xFF);
+        data[data_offset + 5] = (uchar)((position_id >> 40) & 0xFF);
+        data[data_offset + 6] = (uchar)((position_id >> 48) & 0xFF);
+        data[data_offset + 7] = (uchar)((position_id >> 56) & 0xFF);
+        data_offset += 8;
+
+        // Pack I64 deal_time
+        long v = deal_time;
+        data[data_offset]     = (uchar)( v        & 0xFF);
+        data[data_offset + 1] = (uchar)((v >> 8)  & 0xFF);
+        data[data_offset + 2] = (uchar)((v >> 16) & 0xFF);
+        data[data_offset + 3] = (uchar)((v >> 24) & 0xFF);
+        data[data_offset + 4] = (uchar)((v >> 32) & 0xFF);
+        data[data_offset + 5] = (uchar)((v >> 40) & 0xFF);
+        data[data_offset + 6] = (uchar)((v >> 48) & 0xFF);
+        data[data_offset + 7] = (uchar)((v >> 56) & 0xFF);
+        data_offset += 8;
+
+        // Pack I64 deal_time_msc
+        v = deal_time_msc;
+        data[data_offset]     = (uchar)( v        & 0xFF);
+        data[data_offset + 1] = (uchar)((v >> 8)  & 0xFF);
+        data[data_offset + 2] = (uchar)((v >> 16) & 0xFF);
+        data[data_offset + 3] = (uchar)((v >> 24) & 0xFF);
+        data[data_offset + 4] = (uchar)((v >> 32) & 0xFF);
+        data[data_offset + 5] = (uchar)((v >> 40) & 0xFF);
+        data[data_offset + 6] = (uchar)((v >> 48) & 0xFF);
+        data[data_offset + 7] = (uchar)((v >> 56) & 0xFF);
+        data_offset += 8;
+
+        // Pack I32 deal_type
+        int iv = (int)deal_type;
+        data[data_offset]   = (uchar)( iv       & 0xFF);
+        data[data_offset+1] = (uchar)((iv >> 8)  & 0xFF);
+        data[data_offset+2] = (uchar)((iv >> 16) & 0xFF);
+        data[data_offset+3] = (uchar)((iv >> 24) & 0xFF);
+        data_offset += 4;
+
+        // Pack I32 deal_entry
+        iv = (int)deal_entry;
+        data[data_offset]   = (uchar)( iv       & 0xFF);
+        data[data_offset+1] = (uchar)((iv >> 8)  & 0xFF);
+        data[data_offset+2] = (uchar)((iv >> 16) & 0xFF);
+        data[data_offset+3] = (uchar)((iv >> 24) & 0xFF);
+        data_offset += 4;
+
+        // Pack U64 magic
+        data[data_offset]     = (uchar)( deal_magic        & 0xFF);
+        data[data_offset + 1] = (uchar)((deal_magic >> 8)  & 0xFF);
+        data[data_offset + 2] = (uchar)((deal_magic >> 16) & 0xFF);
+        data[data_offset + 3] = (uchar)((deal_magic >> 24) & 0xFF);
+        data[data_offset + 4] = (uchar)((deal_magic >> 32) & 0xFF);
+        data[data_offset + 5] = (uchar)((deal_magic >> 40) & 0xFF);
+        data[data_offset + 6] = (uchar)((deal_magic >> 48) & 0xFF);
+        data[data_offset + 7] = (uchar)((deal_magic >> 56) & 0xFF);
+        data_offset += 8;
+
+        // Pack F64 volume
+        DoubleBytes db; db.v = HistoryDealGetDouble(ticket, DEAL_VOLUME);
+        uchar tmp[8];
+        StructToCharArray(db, tmp);
+        ArrayCopy(data, tmp, data_offset, 0, 8);
+        data_offset += 8;
+
+        // Pack F64 price
+        db.v = HistoryDealGetDouble(ticket, DEAL_PRICE);
+        StructToCharArray(db, tmp);
+        ArrayCopy(data, tmp, data_offset, 0, 8);
+        data_offset += 8;
+
+        // Pack F64 commission
+        db.v = HistoryDealGetDouble(ticket, DEAL_COMMISSION);
+        StructToCharArray(db, tmp);
+        ArrayCopy(data, tmp, data_offset, 0, 8);
+        data_offset += 8;
+
+        // Pack F64 swap
+        db.v = HistoryDealGetDouble(ticket, DEAL_SWAP);
+        StructToCharArray(db, tmp);
+        ArrayCopy(data, tmp, data_offset, 0, 8);
+        data_offset += 8;
+
+        // Pack F64 profit
+        db.v = HistoryDealGetDouble(ticket, DEAL_PROFIT);
+        StructToCharArray(db, tmp);
+        ArrayCopy(data, tmp, data_offset, 0, 8);
+        data_offset += 8;
+
+        // Pack F64 fee
+        db.v = HistoryDealGetDouble(ticket, DEAL_FEE);
+        StructToCharArray(db, tmp);
+        ArrayCopy(data, tmp, data_offset, 0, 8);
+        data_offset += 8;
+
+        // Pack I32 deal_reason
+        iv = (int)deal_reason;
+        data[data_offset]   = (uchar)( iv       & 0xFF);
+        data[data_offset+1] = (uchar)((iv >> 8)  & 0xFF);
+        data[data_offset+2] = (uchar)((iv >> 16) & 0xFF);
+        data[data_offset+3] = (uchar)((iv >> 24) & 0xFF);
+        data_offset += 4;
+
+        // Pack fixed 32-byte strings (symbol, comment, external_id)
+        int str_offset = data_offset;
+        ArrayFill(data, str_offset, 96, 0);
+        StringToCharArray(sym, data, str_offset, 31);
+        string comment = HistoryDealGetString(ticket, DEAL_COMMENT);
+        StringToCharArray(comment, data, str_offset + 32, 31);
+        string external_id = HistoryDealGetString(ticket, DEAL_EXTERNAL_ID);
+        StringToCharArray(external_id, data, str_offset + 64, 31);
+        data_offset += 96;
 
         count++;
     }
 
-    SendResponse(h, total_matching, data, (uint)ArraySize(data));
+    SendResponse(h, total_matching, data, (uint)data_offset);
 }
 void HandleHistoryOrdersTotal(long h, const uchar &payload[], uint len) {
     int off = 0;

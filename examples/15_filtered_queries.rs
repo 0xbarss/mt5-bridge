@@ -1,4 +1,4 @@
-use chrono::Utc;
+#![allow(clippy::disallowed_methods)]
 use mt5_bridge::Mt5Client;
 use std::env;
 
@@ -48,7 +48,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     // ---- Deals filtered by magic + symbol (last 30 days) ----
-    let now = Utc::now().timestamp();
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
     let from = now - 30 * 86400;
     let deals = client.deals_filtered(from, now, Some(MAGIC), Some(SYMBOL))?;
     println!(

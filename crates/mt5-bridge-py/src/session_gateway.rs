@@ -21,7 +21,9 @@ use mt5_bridge::types::{OrderRequest, Tick};
 use mt5_bridge::{Mt5Client, Mt5Error};
 
 use crate::constants::{
-    order_type_name, parse_order_type, parse_timeframe, PyOrderTypeArg, PyTimeframeArg,
+    order_type_name, parse_filling_mode, parse_order_type, parse_timeframe, parse_trade_action,
+    parse_type_time, PyFillingModeArg, PyOrderTypeArg, PyOrderTypeTimeArg, PyTimeframeArg,
+    PyTradeActionArg,
 };
 use crate::errors::to_py_err;
 use crate::order_manager::{PyLifecycleState, PyReconciliationReport, PyTrackedOrder};
@@ -387,10 +389,8 @@ impl DisconnectReceiverGuard {
         })
     }
 
-    fn receiver_mut(&mut self) -> &mut broadcast::Receiver<()> {
-        self.receiver
-            .as_mut()
-            .expect("disconnect receiver is held for the guard lifetime")
+    fn receiver_mut(&mut self) -> Option<&mut broadcast::Receiver<()>> {
+        self.receiver.as_mut()
     }
 }
 
@@ -412,8 +412,11 @@ async fn recv_disconnect(
     let Some(mut guard) = DisconnectReceiverGuard::take(slot) else {
         return false;
     };
+    let Some(receiver) = guard.receiver_mut() else {
+        return false;
+    };
     let fut = async {
-        match guard.receiver_mut().recv().await {
+        match receiver.recv().await {
             Ok(()) | Err(broadcast::error::RecvError::Lagged(_)) => true,
             Err(broadcast::error::RecvError::Closed) => false,
         }
@@ -992,6 +995,7 @@ impl PyReconnectingClient {
         })
     }
 
+    #[cfg(feature = "testing")]
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn connect_fake_with_config(
         balance: f64,
@@ -1000,6 +1004,7 @@ impl PyReconnectingClient {
         reject_retcode: Option<u32>,
         disconnect_on_order_send: bool,
         execute_before_disconnect: bool,
+        order_delay_ms: u64,
         strategy_magic: u64,
         initial_backoff_ms: u64,
         max_backoff_ms: u64,
@@ -1014,6 +1019,8 @@ impl PyReconnectingClient {
             reject_retcode,
             disconnect_on_order_send,
             execute_before_disconnect,
+            order_delay_ms,
+            ..Default::default()
         };
         let connector = move || mt5_bridge::testing::FakeEaServer::connect(fake_cfg.clone());
         let cfg = session_config_from_args(
@@ -1220,6 +1227,7 @@ impl PyReconnectingClient {
         reject_retcode=None,
         disconnect_on_order_send=false,
         execute_before_disconnect=false,
+        order_delay_ms=0,
         strategy_magic=mt5_bridge::EA_DEFAULT_MAGIC,
         initial_backoff_ms=100,
         max_backoff_ms=10_000,
@@ -1236,6 +1244,7 @@ impl PyReconnectingClient {
         reject_retcode: Option<u32>,
         disconnect_on_order_send: bool,
         execute_before_disconnect: bool,
+        order_delay_ms: u64,
         strategy_magic: u64,
         initial_backoff_ms: u64,
         max_backoff_ms: u64,
@@ -1250,6 +1259,7 @@ impl PyReconnectingClient {
             reject_retcode,
             disconnect_on_order_send,
             execute_before_disconnect,
+            order_delay_ms,
             strategy_magic,
             initial_backoff_ms,
             max_backoff_ms,
@@ -1394,6 +1404,24 @@ impl PyReconnectingClient {
         Ok(PyReconciliationReport::from(report))
     }
 
+    /// Look up a locally tracked order by client order ID without querying the broker.
+    async fn get_order(&self, client_order_id: String) -> PyResult<Option<PyTrackedOrder>> {
+        let handle = self.handle.clone();
+        let tracked = self
+            .run_gateway(async move { handle.get_order(&client_order_id).await })
+            .await?;
+        Ok(tracked.map(PyTrackedOrder::from))
+    }
+
+    /// Export all locally tracked orders without querying the broker.
+    async fn export_orders(&self) -> PyResult<Vec<PyTrackedOrder>> {
+        let handle = self.handle.clone();
+        let tracked = self
+            .run_gateway(async move { handle.export_orders().await })
+            .await?;
+        Ok(tracked.into_iter().map(PyTrackedOrder::from).collect())
+    }
+
     async fn position_book(&self) -> PyResult<PyPositionBook> {
         let handle = self.handle.clone();
         let book = self
@@ -1429,6 +1457,12 @@ impl PyReconnectingClient {
         deviation=None,
         expiration=None,
         client_order_id=None,
+        type_filling=None,
+        stop_limit=0.0,
+        type_time=None,
+        position=None,
+        position_by=None,
+        trade_action=None,
     ))]
     #[allow(clippy::too_many_arguments)]
     async fn submit_order(
@@ -1443,8 +1477,17 @@ impl PyReconnectingClient {
         deviation: Option<u32>,
         expiration: Option<i64>,
         client_order_id: Option<String>,
+        type_filling: Option<PyFillingModeArg>,
+        stop_limit: f64,
+        type_time: Option<PyOrderTypeTimeArg>,
+        position: Option<u64>,
+        position_by: Option<u64>,
+        trade_action: Option<PyTradeActionArg>,
     ) -> PyResult<PyTrackedOrder> {
         let order_type = parse_order_type(order_type)?;
+        let filling = type_filling.map(parse_filling_mode).transpose()?;
+        let time_policy = type_time.map(parse_type_time).transpose()?;
+        let action_policy = trade_action.map(parse_trade_action).transpose()?;
         let req = OrderRequest {
             symbol: symbol.to_string(),
             order_type,
@@ -1457,6 +1500,12 @@ impl PyReconnectingClient {
             expiration,
             magic: Some(self.strategy_magic),
             client_order_id,
+            stop_limit,
+            type_filling: filling,
+            type_time: time_policy,
+            position,
+            position_by,
+            trade_action: action_policy,
         };
         let handle = self.handle.clone();
         let tracked = self
@@ -1474,7 +1523,8 @@ impl PyReconnectingClient {
         Ok(PyTradeResult::from(res))
     }
 
-    #[pyo3(signature = (ticket, magic, sl_mode, sl_price, tp_mode, tp_price))]
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (ticket, magic, sl_mode, sl_price, tp_mode, tp_price, price_mode="keep", price=0.0, expiration_mode="keep", expiration=0.0, stoplimit_mode="keep", stoplimit=0.0))]
     async fn modify_order(
         &self,
         ticket: u64,
@@ -1483,21 +1533,39 @@ impl PyReconnectingClient {
         sl_price: f64,
         tp_mode: &str,
         tp_price: f64,
+        price_mode: &str,
+        price: f64,
+        expiration_mode: &str,
+        expiration: f64,
+        stoplimit_mode: &str,
+        stoplimit: f64,
     ) -> PyResult<PyTradeResult> {
         let stop_loss = parse_level(sl_mode, sl_price)?;
         let take_profit = parse_level(tp_mode, tp_price)?;
+        let price_level = parse_level(price_mode, price)?;
+        let expiration_level = parse_level(expiration_mode, expiration)?;
+        let stoplimit_level = parse_level(stoplimit_mode, stoplimit)?;
         let handle = self.handle.clone();
         let res = self
             .run_gateway(async move {
                 handle
-                    .modify_order(ticket, magic, stop_loss, take_profit)
+                    .modify_order(
+                        ticket,
+                        magic,
+                        stop_loss,
+                        take_profit,
+                        price_level,
+                        expiration_level,
+                        stoplimit_level,
+                    )
                     .await
             })
             .await?;
         Ok(PyTradeResult::from(res))
     }
 
-    #[pyo3(signature = (ticket, sl_mode, sl_price, tp_mode, tp_price))]
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (ticket, sl_mode, sl_price, tp_mode, tp_price, price_mode="keep", price=0.0, expiration_mode="keep", expiration=0.0, stoplimit_mode="keep", stoplimit=0.0))]
     async fn order_modify(
         &self,
         ticket: u64,
@@ -1505,6 +1573,12 @@ impl PyReconnectingClient {
         sl_price: f64,
         tp_mode: &str,
         tp_price: f64,
+        price_mode: &str,
+        price: f64,
+        expiration_mode: &str,
+        expiration: f64,
+        stoplimit_mode: &str,
+        stoplimit: f64,
     ) -> PyResult<PyTradeResult> {
         self.modify_order(
             ticket,
@@ -1513,6 +1587,12 @@ impl PyReconnectingClient {
             sl_price,
             tp_mode,
             tp_price,
+            price_mode,
+            price,
+            expiration_mode,
+            expiration,
+            stoplimit_mode,
+            stoplimit,
         )
         .await
     }

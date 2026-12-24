@@ -1,3 +1,4 @@
+#![allow(clippy::disallowed_methods)]
 //! Microbenchmarks measuring latency and throughput across critical MT5 bridge components.
 //!
 //! Run with:
@@ -60,6 +61,9 @@ impl TradingBackend for DummyBackend {
         _magic: u64,
         _stop_loss: mt5_bridge::Level,
         _take_profit: mt5_bridge::Level,
+        _price: mt5_bridge::Level,
+        _expiration: mt5_bridge::Level,
+        _stoplimit: mt5_bridge::Level,
     ) -> Result<TradeResult> {
         Ok(TradeResult {
             retcode: 10009,
@@ -372,7 +376,7 @@ fn main() {
         pending_orders: vec![],
         deals: Some(snap_deals),
     };
-    let now = chrono::Utc::now().timestamp();
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
     bench("reconcile_snapshot (50 orders evaluated)", 500, || {
         let _ = black_box(recon_mgr.reconcile_snapshot_at(snapshot.clone(), now));
     });

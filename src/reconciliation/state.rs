@@ -62,6 +62,16 @@ pub struct SafetyPolicy {
     /// own protection externally can set this to `false` — not recommended, because the
     /// broker terminal itself may still accept unprotected orders.
     pub require_stop_loss: bool,
+    /// How long (seconds) a terminal (settled) order's idempotency key is retained before
+    /// it may be pruned from memory and durable storage. After this window elapses, a retry
+    /// with the same `client_order_id` is no longer recognized as a replay and is treated
+    /// as a new request. Default: 86400 (24 hours), matching the EA-side order cache cutoff.
+    pub idempotency_retention_seconds: i64,
+    /// Maximum number of tracked orders kept in memory. When exceeded, the oldest terminal
+    /// orders are pruned first (respecting `idempotency_retention_seconds`). Non-terminal
+    /// orders are never pruned by retention — they are only resolved through reconciliation.
+    /// Default: 512, matching the EA-side cache capacity.
+    pub max_tracked_orders: usize,
 }
 
 impl Default for SafetyPolicy {
@@ -72,6 +82,8 @@ impl Default for SafetyPolicy {
             require_deal_history: true,
             unknown_block_scope: UnknownBlockScope::Strategy,
             require_stop_loss: true,
+            idempotency_retention_seconds: 86400,
+            max_tracked_orders: 512,
         }
     }
 }

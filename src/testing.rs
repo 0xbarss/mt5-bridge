@@ -28,6 +28,9 @@ pub struct FakeEaConfig {
     pub reject_retcode: Option<u32>,
     pub disconnect_on_order_send: bool,
     pub execute_before_disconnect: bool,
+    pub capabilities: u32,
+    /// Artificial delay applied before handling `OrderSend` requests.
+    pub order_delay_ms: u64,
 }
 
 impl Default for FakeEaConfig {
@@ -39,6 +42,8 @@ impl Default for FakeEaConfig {
             reject_retcode: None,
             disconnect_on_order_send: false,
             execute_before_disconnect: false,
+            capabilities: crate::ffi::SUPPORTED_CAPABILITIES,
+            order_delay_ms: 0,
         }
     }
 }
@@ -51,6 +56,9 @@ struct ServerState {
     history_orders: Vec<Mt5Order>,
     ea_cache: HashMap<String, Mt5TradeResult>,
     disconnected_once: bool,
+    kill_switch_state: u8, // 0=Disabled, 1=Enabled, 2=Tripped
+    kill_switch_orders_blocked: u64,
+    kill_switch_reason: String,
 }
 
 impl ServerState {
@@ -63,6 +71,9 @@ impl ServerState {
             history_orders: Vec::new(),
             ea_cache: HashMap::new(),
             disconnected_once: false,
+            kill_switch_state: 0,
+            kill_switch_orders_blocked: 0,
+            kill_switch_reason: String::new(),
         }
     }
 }
@@ -295,7 +306,7 @@ impl FakeEaServer {
                                 cmd_id,
                                 1,
                                 req_id,
-                                &[],
+                                &config.capabilities.to_le_bytes(),
                             )
                             .await;
                             false
@@ -721,66 +732,92 @@ impl FakeEaServer {
                             false
                         }
                         x if x == ProtocolCmd::OrderSend as u16 => {
-                            let sym = read_wire_str(&mut reader).unwrap_or_default();
-                            let otype = reader.read_i32().unwrap_or(0);
-                            let vol = reader.read_f64().unwrap_or(0.0);
-                            let price = reader.read_f64().unwrap_or(0.0);
-                            let sl = reader.read_f64().unwrap_or(0.0);
-                            let tp = reader.read_f64().unwrap_or(0.0);
-                            let comment = read_wire_str(&mut reader).unwrap_or_default();
-                            let _dev = reader.read_u32().unwrap_or(10);
-                            let exp = reader.read_i64().unwrap_or(0);
-                            let magic = reader.read_u64().unwrap_or(0);
-
-                            if config.disconnect_on_order_send && !state.disconnected_once {
-                                state.disconnected_once = true;
-                                if config.execute_before_disconnect {
-                                    record_order(
-                                        &mut state, &sym, otype, vol, price, sl, tp, &comment,
-                                        magic, exp,
-                                    );
-                                }
-                                break;
+                            if config.order_delay_ms > 0 {
+                                tokio::time::sleep(std::time::Duration::from_millis(
+                                    config.order_delay_ms,
+                                ))
+                                .await;
                             }
-
-                            if let Some(retcode) = config.reject_retcode {
-                                let res = Mt5TradeResult {
-                                    retcode,
-                                    ..Default::default()
-                                };
+                            match execute_fake_order_send(&mut state, &config, &mut reader) {
+                                FakeOrderSendResult::Disconnect => break,
+                                FakeOrderSendResult::KillBlocked => {
+                                    let _ = write_frame(
+                                        &mut server_stream,
+                                        PacketKind::Response,
+                                        cmd_id,
+                                        -1,
+                                        req_id,
+                                        &[],
+                                    )
+                                    .await;
+                                    false
+                                }
+                                FakeOrderSendResult::Done(status, res) => {
+                                    let _ = write_frame(
+                                        &mut server_stream,
+                                        PacketKind::Response,
+                                        cmd_id,
+                                        status,
+                                        req_id,
+                                        as_bytes(&res),
+                                    )
+                                    .await;
+                                    false
+                                }
+                            }
+                        }
+                        x if x == ProtocolCmd::OrderSendBatch as u16 => {
+                            let count = reader.read_u32().unwrap_or(0) as usize;
+                            if count > crate::ffi::MAX_BATCH_ORDERS {
                                 let _ = write_frame(
                                     &mut server_stream,
                                     PacketKind::Response,
                                     cmd_id,
-                                    0,
+                                    -1,
                                     req_id,
-                                    as_bytes(&res),
+                                    &[],
                                 )
                                 .await;
                                 false
                             } else {
-                                let wire_key = parse_wire_id(&comment).map(str::to_string);
-                                let res = if let Some(cached) =
-                                    wire_key.as_ref().and_then(|k| state.ea_cache.get(k))
-                                {
-                                    *cached
-                                } else {
-                                    let executed = record_order(
-                                        &mut state, &sym, otype, vol, price, sl, tp, &comment,
-                                        magic, exp,
-                                    );
-                                    if let Some(k) = wire_key {
-                                        state.ea_cache.insert(k, executed);
+                                let mut resp = Vec::new();
+                                resp.extend_from_slice(&(count as u32).to_le_bytes());
+                                let mut should_break = false;
+                                for _ in 0..count {
+                                    let entry_len = reader.read_u16().unwrap_or(0) as usize;
+                                    let entry_bytes = reader.read_bytes(entry_len).unwrap_or(&[]);
+                                    let mut entry_reader = PayloadReader::new(entry_bytes);
+                                    match execute_fake_order_send(
+                                        &mut state,
+                                        &config,
+                                        &mut entry_reader,
+                                    ) {
+                                        FakeOrderSendResult::Disconnect => {
+                                            should_break = true;
+                                            break;
+                                        }
+                                        FakeOrderSendResult::KillBlocked => {
+                                            resp.extend_from_slice(&0u16.to_le_bytes());
+                                        }
+                                        FakeOrderSendResult::Done(_status, res) => {
+                                            let bytes = as_bytes(&res);
+                                            resp.extend_from_slice(
+                                                &(bytes.len() as u16).to_le_bytes(),
+                                            );
+                                            resp.extend_from_slice(bytes);
+                                        }
                                     }
-                                    executed
-                                };
+                                }
+                                if should_break {
+                                    break;
+                                }
                                 let _ = write_frame(
                                     &mut server_stream,
                                     PacketKind::Response,
                                     cmd_id,
                                     1,
                                     req_id,
-                                    as_bytes(&res),
+                                    &resp,
                                 )
                                 .await;
                                 false
@@ -837,21 +874,318 @@ impl FakeEaServer {
                         }
                         x if x == ProtocolCmd::OrderModify as u16 => {
                             let ticket = reader.read_u64().unwrap_or(0);
-                            let res = Mt5TradeResult {
-                                retcode: 10009,
-                                order: ticket,
-                                ..Default::default()
-                            };
-                            let _ = write_frame(
-                                &mut server_stream,
-                                PacketKind::Response,
-                                cmd_id,
-                                1,
-                                req_id,
-                                as_bytes(&res),
-                            )
-                            .await;
-                            false
+                            let sl_mode = reader.read_u8().unwrap_or(0);
+                            let _sl = reader.read_f64().unwrap_or(0.0);
+                            let tp_mode = reader.read_u8().unwrap_or(0);
+                            let _tp = reader.read_f64().unwrap_or(0.0);
+                            let _magic = reader.read_u64().unwrap_or(0);
+                            let price_mode = reader.read_u8().unwrap_or(0);
+                            let price = reader.read_f64().unwrap_or(0.0);
+                            let exp_mode = reader.read_u8().unwrap_or(0);
+                            let _expiration = reader.read_i64().unwrap_or(0);
+                            let stoplimit_mode = reader.read_u8().unwrap_or(0);
+                            let stoplimit = reader.read_f64().unwrap_or(0.0);
+
+                            // Validate: ticket must be non-zero, price/expiration/stoplimit
+                            // must be finite when explicitly set.
+                            let valid = ticket > 0
+                                && matches!(sl_mode, 0..=2)
+                                && matches!(tp_mode, 0..=2)
+                                && matches!(price_mode, 0..=2)
+                                && matches!(exp_mode, 0..=2)
+                                && matches!(stoplimit_mode, 0..=2)
+                                && (price_mode != 2 || price.is_finite())
+                                && (stoplimit_mode != 2 || stoplimit.is_finite());
+
+                            if !valid {
+                                let _ = write_frame(
+                                    &mut server_stream,
+                                    PacketKind::Response,
+                                    cmd_id,
+                                    -1,
+                                    req_id,
+                                    &[],
+                                )
+                                .await;
+                                false
+                            } else {
+                                let mut res = Mt5TradeResult {
+                                    retcode: 10009,
+                                    order: ticket,
+                                    ..Default::default()
+                                };
+                                // Synthetic: reflect the requested price when explicitly set.
+                                if price_mode == 2 {
+                                    res.price = price;
+                                }
+                                let _ = write_frame(
+                                    &mut server_stream,
+                                    PacketKind::Response,
+                                    cmd_id,
+                                    1,
+                                    req_id,
+                                    as_bytes(&res),
+                                )
+                                .await;
+                                false
+                            }
+                        }
+                        x if x == ProtocolCmd::OrderCalcMargin as u16 => {
+                            let side = reader.read_u8().unwrap_or(0);
+                            let sym = read_wire_str(&mut reader).unwrap_or_default();
+                            let volume = reader.read_f64().unwrap_or(0.0);
+                            let price = reader.read_f64().unwrap_or(0.0);
+
+                            let valid_side = matches!(side, 0 | 1);
+                            let valid = valid_side
+                                && !sym.is_empty()
+                                && volume.is_finite()
+                                && volume > 0.0
+                                && price.is_finite()
+                                && price > 0.0;
+
+                            if !valid {
+                                let _ = write_frame(
+                                    &mut server_stream,
+                                    PacketKind::Response,
+                                    cmd_id,
+                                    -1,
+                                    req_id,
+                                    &[],
+                                )
+                                .await;
+                                false
+                            } else {
+                                // Deterministic synthetic margin: notional * contract_size / leverage.
+                                let contract_size = 100_000.0;
+                                let leverage = 100.0;
+                                let margin = volume * price * contract_size / leverage;
+                                let mut p = Vec::new();
+                                p.extend_from_slice(&margin.to_le_bytes());
+                                let _ = write_frame(
+                                    &mut server_stream,
+                                    PacketKind::Response,
+                                    cmd_id,
+                                    1,
+                                    req_id,
+                                    &p,
+                                )
+                                .await;
+                                false
+                            }
+                        }
+                        x if x == ProtocolCmd::OrderCalcProfit as u16 => {
+                            let side = reader.read_u8().unwrap_or(0);
+                            let sym = read_wire_str(&mut reader).unwrap_or_default();
+                            let volume = reader.read_f64().unwrap_or(0.0);
+                            let open = reader.read_f64().unwrap_or(0.0);
+                            let close = reader.read_f64().unwrap_or(0.0);
+
+                            let valid_side = matches!(side, 0 | 1);
+                            let valid = valid_side
+                                && !sym.is_empty()
+                                && volume.is_finite()
+                                && volume > 0.0
+                                && open.is_finite()
+                                && open > 0.0
+                                && close.is_finite()
+                                && close > 0.0;
+
+                            if !valid {
+                                let _ = write_frame(
+                                    &mut server_stream,
+                                    PacketKind::Response,
+                                    cmd_id,
+                                    -1,
+                                    req_id,
+                                    &[],
+                                )
+                                .await;
+                                false
+                            } else {
+                                // Deterministic synthetic profit: (close - open) * volume * contract_size.
+                                let contract_size = 100_000.0;
+                                let points = close - open;
+                                let profit = match side {
+                                    0 => points * volume * contract_size,  // Buy
+                                    _ => -points * volume * contract_size, // Sell
+                                };
+                                let mut p = Vec::new();
+                                p.extend_from_slice(&profit.to_le_bytes());
+                                let _ = write_frame(
+                                    &mut server_stream,
+                                    PacketKind::Response,
+                                    cmd_id,
+                                    1,
+                                    req_id,
+                                    &p,
+                                )
+                                .await;
+                                false
+                            }
+                        }
+                        x if x == ProtocolCmd::OrderCheck as u16 => {
+                            let side = reader.read_u8().unwrap_or(0);
+                            let sym = read_wire_str(&mut reader).unwrap_or_default();
+                            let volume = reader.read_f64().unwrap_or(0.0);
+                            let price = reader.read_f64().unwrap_or(0.0);
+
+                            let valid_side = matches!(side, 0 | 1);
+                            let valid = valid_side
+                                && !sym.is_empty()
+                                && volume.is_finite()
+                                && volume > 0.0
+                                && price.is_finite()
+                                && price > 0.0;
+
+                            if !valid {
+                                let _ = write_frame(
+                                    &mut server_stream,
+                                    PacketKind::Response,
+                                    cmd_id,
+                                    -1,
+                                    req_id,
+                                    &[],
+                                )
+                                .await;
+                                false
+                            } else {
+                                // Deterministic synthetic check result.
+                                let contract_size = 100_000.0;
+                                let leverage = 100.0;
+                                let margin = volume * price * contract_size / leverage;
+                                let mut p = Vec::new();
+                                p.extend_from_slice(&10009u32.to_le_bytes()); // retcode
+                                p.extend_from_slice(&10_000.0f64.to_le_bytes()); // balance
+                                p.extend_from_slice(&10_000.0f64.to_le_bytes()); // equity
+                                p.extend_from_slice(&0.0f64.to_le_bytes()); // profit
+                                p.extend_from_slice(&margin.to_le_bytes()); // margin
+                                p.extend_from_slice(&(10_000.0 - margin).to_le_bytes()); // margin_free
+                                p.extend_from_slice(&0.0f64.to_le_bytes()); // margin_level
+                                let comment = b"OK";
+                                let mut cbuf = [0u8; 32];
+                                cbuf[..comment.len()].copy_from_slice(comment);
+                                p.extend_from_slice(&cbuf); // comment (32 bytes)
+                                let _ = write_frame(
+                                    &mut server_stream,
+                                    PacketKind::Response,
+                                    cmd_id,
+                                    1,
+                                    req_id,
+                                    &p,
+                                )
+                                .await;
+                                false
+                            }
+                        }
+                        x if x == ProtocolCmd::BookGet as u16 => {
+                            let sym = read_wire_str(&mut reader).unwrap_or_default();
+                            if sym.is_empty() {
+                                let _ = write_frame(
+                                    &mut server_stream,
+                                    PacketKind::Response,
+                                    cmd_id,
+                                    -1,
+                                    req_id,
+                                    &[],
+                                )
+                                .await;
+                                false
+                            } else {
+                                // Deterministic synthetic DOM snapshot: two bid levels, two ask levels.
+                                let mut p = Vec::new();
+                                let count: u32 = 4;
+                                p.extend_from_slice(&count.to_le_bytes());
+                                // Levels: [i32 book_type][f64 price][f64 volume][f64 volume_real] (28 bytes each)
+                                // Buy/bid side (book_type=1), highest first.
+                                p.extend_from_slice(&1i32.to_le_bytes()); // book_type=1 (buy/bid)
+                                p.extend_from_slice(&1.08490f64.to_le_bytes()); // price
+                                p.extend_from_slice(&10.0f64.to_le_bytes()); // volume
+                                p.extend_from_slice(&10.0f64.to_le_bytes()); // volume_real
+                                p.extend_from_slice(&1i32.to_le_bytes()); // book_type=1
+                                p.extend_from_slice(&1.08480f64.to_le_bytes()); // price
+                                p.extend_from_slice(&20.0f64.to_le_bytes()); // volume
+                                p.extend_from_slice(&20.0f64.to_le_bytes()); // volume_real
+                                                                             // Sell/ask side (book_type=2), lowest first.
+                                p.extend_from_slice(&2i32.to_le_bytes()); // book_type=2 (sell/ask)
+                                p.extend_from_slice(&1.08510f64.to_le_bytes()); // price
+                                p.extend_from_slice(&15.0f64.to_le_bytes()); // volume
+                                p.extend_from_slice(&15.0f64.to_le_bytes()); // volume_real
+                                p.extend_from_slice(&2i32.to_le_bytes()); // book_type=2
+                                p.extend_from_slice(&1.08520f64.to_le_bytes()); // price
+                                p.extend_from_slice(&25.0f64.to_le_bytes()); // volume
+                                p.extend_from_slice(&25.0f64.to_le_bytes()); // volume_real
+                                let _ = write_frame(
+                                    &mut server_stream,
+                                    PacketKind::Response,
+                                    cmd_id,
+                                    1,
+                                    req_id,
+                                    &p,
+                                )
+                                .await;
+                                false
+                            }
+                        }
+                        x if x == ProtocolCmd::KillSwitch as u16 => {
+                            let action = reader.read_u8().unwrap_or(0);
+                            let reason = read_wire_str(&mut reader).unwrap_or_default();
+
+                            // Reject invalid actions.
+                            if action > 3 {
+                                let _ = write_frame(
+                                    &mut server_stream,
+                                    PacketKind::Response,
+                                    cmd_id,
+                                    -1,
+                                    req_id,
+                                    &[],
+                                )
+                                .await;
+                                false
+                            } else {
+                                let new_state = match action {
+                                    0 => state.kill_switch_state, // Query: no change
+                                    1 => 0,                       // Disable
+                                    2 => 1,                       // Enable
+                                    3 => 2,                       // Trip
+                                    _ => state.kill_switch_state, // unreachable: action > 3 rejected above
+                                };
+
+                                state.kill_switch_state = new_state;
+                                if action == 0 {
+                                    // Query: keep existing reason unchanged.
+                                } else if !reason.is_empty() {
+                                    state.kill_switch_reason = reason;
+                                } else {
+                                    state.kill_switch_reason = match action {
+                                        1 => "Manually disabled".to_string(),
+                                        2 => "Manually enabled".to_string(),
+                                        3 => "Manually tripped".to_string(),
+                                        _ => String::new(),
+                                    };
+                                }
+
+                                let mut p = Vec::new();
+                                p.push(state.kill_switch_state);
+                                p.extend_from_slice(
+                                    &state.kill_switch_orders_blocked.to_le_bytes(),
+                                );
+                                p.extend_from_slice(
+                                    &(state.kill_switch_reason.len() as u32).to_le_bytes(),
+                                );
+                                p.extend_from_slice(state.kill_switch_reason.as_bytes());
+                                let _ = write_frame(
+                                    &mut server_stream,
+                                    PacketKind::Response,
+                                    cmd_id,
+                                    1,
+                                    req_id,
+                                    &p,
+                                )
+                                .await;
+                                false
+                            }
                         }
                         x if x == ProtocolCmd::PositionsGet as u16 => {
                             let magic = reader.read_u64().unwrap_or(0);
@@ -1265,6 +1599,101 @@ impl FakeEaServer {
 }
 
 #[allow(clippy::too_many_arguments)]
+enum FakeOrderSendResult {
+    Disconnect,
+    KillBlocked,
+    Done(i32, Mt5TradeResult),
+}
+
+fn execute_fake_order_send(
+    state: &mut ServerState,
+    config: &FakeEaConfig,
+    reader: &mut PayloadReader<'_>,
+) -> FakeOrderSendResult {
+    let sym = read_wire_str(reader).unwrap_or_default();
+    let otype = reader.read_i32().unwrap_or(0);
+    let vol = reader.read_f64().unwrap_or(0.0);
+    let price = reader.read_f64().unwrap_or(0.0);
+    let sl = reader.read_f64().unwrap_or(0.0);
+    let tp = reader.read_f64().unwrap_or(0.0);
+    let comment = read_wire_str(reader).unwrap_or_default();
+    let _dev = reader.read_u32().unwrap_or(10);
+    let exp = reader.read_i64().unwrap_or(0);
+    let magic = reader.read_u64().unwrap_or(0);
+    let filling = reader.read_u8().unwrap_or(0);
+    let stop_limit = reader.read_f64().unwrap_or(0.0);
+    let type_time = reader.read_u8().unwrap_or(0);
+    let position = reader.read_u64().unwrap_or(0);
+    let position_by = reader.read_u64().unwrap_or(0);
+
+    let kill_switch_active = state.kill_switch_state == 1 || state.kill_switch_state == 2;
+    if kill_switch_active {
+        state.kill_switch_orders_blocked += 1;
+        return FakeOrderSendResult::KillBlocked;
+    }
+
+    if config.disconnect_on_order_send && !state.disconnected_once {
+        state.disconnected_once = true;
+        if config.execute_before_disconnect {
+            record_order(
+                state,
+                &sym,
+                otype,
+                vol,
+                price,
+                sl,
+                tp,
+                &comment,
+                magic,
+                exp,
+                filling,
+                stop_limit,
+                type_time,
+                position,
+                position_by,
+            );
+        }
+        return FakeOrderSendResult::Disconnect;
+    }
+
+    if let Some(retcode) = config.reject_retcode {
+        let res = Mt5TradeResult {
+            retcode,
+            ..Default::default()
+        };
+        return FakeOrderSendResult::Done(0, res);
+    }
+
+    let wire_key = parse_wire_id(&comment).map(str::to_string);
+    let res = if let Some(cached) = wire_key.as_ref().and_then(|k| state.ea_cache.get(k)) {
+        *cached
+    } else {
+        let executed = record_order(
+            state,
+            &sym,
+            otype,
+            vol,
+            price,
+            sl,
+            tp,
+            &comment,
+            magic,
+            exp,
+            filling,
+            stop_limit,
+            type_time,
+            position,
+            position_by,
+        );
+        if let Some(k) = wire_key {
+            state.ea_cache.insert(k, executed);
+        }
+        executed
+    };
+    FakeOrderSendResult::Done(1, res)
+}
+
+#[allow(clippy::too_many_arguments)]
 fn record_order(
     state: &mut ServerState,
     sym: &str,
@@ -1276,13 +1705,58 @@ fn record_order(
     comment: &str,
     magic: u64,
     expiration: i64,
+    filling_wire: u8,
+    stop_limit: f64,
+    type_time_wire: u8,
+    position: u64,
+    position_by: u64,
 ) -> Mt5TradeResult {
+    let filling = if filling_wire > 0 {
+        filling_wire as i32 - 1
+    } else {
+        2
+    };
+    let type_time = if type_time_wire > 0 {
+        type_time_wire as i32 - 1
+    } else if expiration > 0 {
+        2
+    } else {
+        0
+    };
     if (2..=5).contains(&otype) {
         return record_pending_order(
-            state, sym, otype, vol, price, sl, tp, comment, magic, expiration,
+            state,
+            sym,
+            otype,
+            vol,
+            price,
+            sl,
+            tp,
+            comment,
+            magic,
+            expiration,
+            filling,
+            type_time,
+            stop_limit,
+            position,
+            position_by,
         );
     }
-    record_execution(state, sym, otype, vol, price, sl, tp, comment, magic)
+    record_execution(
+        state,
+        sym,
+        otype,
+        vol,
+        price,
+        sl,
+        tp,
+        comment,
+        magic,
+        filling,
+        stop_limit,
+        type_time,
+        position_by,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1297,6 +1771,11 @@ fn record_pending_order(
     comment: &str,
     magic: u64,
     expiration: i64,
+    filling: i32,
+    type_time: i32,
+    stop_limit: f64,
+    position: u64,
+    position_by: u64,
 ) -> Mt5TradeResult {
     let order_ticket = state.next_ticket;
     state.next_ticket += 1;
@@ -1307,10 +1786,12 @@ fn record_pending_order(
         time_setup_msc: time_setup * 1000,
         time_expiration: expiration,
         order_type: otype,
-        type_time: if expiration > 0 { 2 } else { 0 },
-        type_filling: 2,
+        type_time,
+        type_filling: filling,
         state: 1,
         magic,
+        position_id: position,
+        position_by_id: position_by,
         reason: 3,
         volume_initial: vol,
         volume_current: vol,
@@ -1318,6 +1799,7 @@ fn record_pending_order(
         sl,
         tp,
         price_current: 1.0852,
+        price_stoplimit: stop_limit,
         ..Default::default()
     };
     write_fixed_cstr(&mut ord.symbol, sym);
@@ -1343,6 +1825,10 @@ fn record_execution(
     tp: f64,
     comment: &str,
     magic: u64,
+    filling: i32,
+    stop_limit: f64,
+    type_time: i32,
+    position_by: u64,
 ) -> Mt5TradeResult {
     let order_ticket = state.next_ticket;
     let deal_ticket = state.next_ticket + 1;
@@ -1390,10 +1876,12 @@ fn record_execution(
         time_done: 1_700_000_200,
         time_done_msc: 1_700_000_200_000,
         order_type: otype,
-        type_filling: 2,
+        type_time,
+        type_filling: filling,
         state: 3,
         magic,
         position_id: order_ticket,
+        position_by_id: position_by,
         reason: 3,
         volume_initial: vol,
         volume_current: 0.0,
@@ -1401,6 +1889,7 @@ fn record_execution(
         sl,
         tp,
         price_current: exec_price,
+        price_stoplimit: stop_limit,
         ..Default::default()
     };
     write_fixed_cstr(&mut history_order.symbol, sym);
@@ -1419,6 +1908,7 @@ fn record_execution(
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::disallowed_methods)]
     use super::*;
     use crate::OrderRequest;
 
@@ -1840,5 +2330,100 @@ mod tests {
             .unwrap();
         assert_eq!(res.retcode, 10009);
         assert_eq!(client.positions().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn fake_ea_server_order_send_with_type_filling() {
+        use crate::types::FillingMode;
+
+        let client = FakeEaServer::connect(FakeEaConfig::default()).unwrap();
+
+        // Caller-selected FOK filling mode is accepted on the wire.
+        let fok = client
+            .order_send(
+                &OrderRequest::buy("EURUSD", 0.1)
+                    .stop_loss(1.0800)
+                    .magic(42)
+                    .type_filling(FillingMode::Fok),
+            )
+            .unwrap();
+        assert_eq!(fok.retcode, 10009);
+
+        // Caller-selected IOC filling mode is accepted on the wire.
+        let ioc = client
+            .order_send(
+                &OrderRequest::buy("EURUSD", 0.1)
+                    .stop_loss(1.0800)
+                    .magic(42)
+                    .type_filling(FillingMode::Ioc),
+            )
+            .unwrap();
+        assert_eq!(ioc.retcode, 10009);
+
+        // Caller-selected RETURN filling mode is accepted on the wire.
+        let ret = client
+            .order_send(
+                &OrderRequest::buy("EURUSD", 0.1)
+                    .stop_loss(1.0800)
+                    .magic(42)
+                    .type_filling(FillingMode::Return),
+            )
+            .unwrap();
+        assert_eq!(ret.retcode, 10009);
+
+        // Default (None) still works: EA auto-selects via GetSymbolFillingMode.
+        let auto = client
+            .order_send(&OrderRequest::buy("EURUSD", 0.1).stop_loss(1.0800).magic(42))
+            .unwrap();
+        assert_eq!(auto.retcode, 10009);
+
+        assert_eq!(client.positions().unwrap().len(), 4);
+    }
+
+    #[test]
+    fn fake_ea_server_order_send_optional_request_fields() {
+        use crate::types::{FillingMode, OrderType, OrderTypeTime};
+
+        let client = FakeEaServer::connect(FakeEaConfig::default()).unwrap();
+
+        let res = client
+            .order_send(
+                &OrderRequest::pending("EURUSD", OrderType::BuyLimit, 0.1, 1.0800)
+                    .stop_loss(1.0700)
+                    .magic(42)
+                    .stop_limit(1.0790)
+                    .type_filling(FillingMode::Ioc)
+                    .type_time(OrderTypeTime::Day)
+                    .position(555)
+                    .position_by(666),
+            )
+            .unwrap();
+        assert_eq!(res.retcode, 10008);
+
+        let orders = client.pending_orders().unwrap();
+        let order = orders.iter().find(|o| o.ticket == res.order).unwrap();
+        assert_eq!(order.type_filling, 1);
+        assert_eq!(order.type_time, 1);
+        assert!((order.price_stoplimit - 1.0790).abs() < 1e-9);
+        assert_eq!(order.position_id, 555);
+        assert_eq!(order.position_by_id, 666);
+
+        // Omitted optional fields fall back to the previous defaults.
+        let res2 = client
+            .order_send(
+                &OrderRequest::pending("EURUSD", OrderType::BuyLimit, 0.1, 1.0800)
+                    .stop_loss(1.0700)
+                    .magic(42),
+            )
+            .unwrap();
+        let orders = client.pending_orders().unwrap();
+        let order2 = orders.iter().find(|o| o.ticket == res2.order).unwrap();
+        assert_eq!(order2.type_time, 0);
+        assert_eq!(order2.type_filling, 2);
+        assert_eq!(order2.price_stoplimit, 0.0);
+        assert_eq!(order2.position_id, 0);
+        assert_eq!(order2.position_by_id, 0);
+
+        client.shutdown().unwrap();
     }
 }

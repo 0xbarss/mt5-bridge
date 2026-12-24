@@ -1,3 +1,8 @@
+//+------------------------------------------------------------------+
+//| MarketData_Symbols.mqh                                           |
+//| MT5 Bridge — symbol payload builder.                             |
+//+------------------------------------------------------------------+
+
 bool AppendSymbolPayload(uchar &data[], const string sym) {
     double point = SymbolInfoDouble(sym, SYMBOL_POINT);
     if (point <= 0.0) return false;

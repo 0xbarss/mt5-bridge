@@ -117,7 +117,9 @@ pub fn parse_calendar_events(buf: &[u8]) -> Result<Vec<CalendarEvent>, String> {
         if off + 8 > buf.len() {
             return Err("truncated calendar event id".to_string());
         }
-        let id = u64::from_le_bytes(buf[off..off + 8].try_into().unwrap());
+        let mut id_bytes = [0u8; 8];
+        id_bytes.copy_from_slice(&buf[off..off + 8]);
+        let id = u64::from_le_bytes(id_bytes);
         off += 8;
         // An id of 0 marks the end of the stream: the buffer is zero-initialised
         // and MT5 calendar ids are positive, so trailing zero padding is not a real event.
@@ -128,7 +130,9 @@ pub fn parse_calendar_events(buf: &[u8]) -> Result<Vec<CalendarEvent>, String> {
         if off + 8 > buf.len() {
             return Err("truncated calendar event time".to_string());
         }
-        let time = i64::from_le_bytes(buf[off..off + 8].try_into().unwrap());
+        let mut time_bytes = [0u8; 8];
+        time_bytes.copy_from_slice(&buf[off..off + 8]);
+        let time = i64::from_le_bytes(time_bytes);
         off += 8;
 
         let (country, n) = read_len_prefixed(&buf[off..])?;
@@ -171,7 +175,11 @@ fn read_len_prefixed(buf: &[u8]) -> Result<(String, usize), String> {
     if buf.len() < 4 {
         return Err("truncated length-prefixed string length".to_string());
     }
-    let len = u32::from_le_bytes(buf[0..4].try_into().unwrap()) as usize;
+    let len = {
+        let mut len_bytes = [0u8; 4];
+        len_bytes.copy_from_slice(&buf[0..4]);
+        u32::from_le_bytes(len_bytes) as usize
+    };
     if buf.len() < 4 + len {
         return Err("truncated length-prefixed string body".to_string());
     }
@@ -183,13 +191,18 @@ fn read_f64_option(buf: &[u8]) -> Result<Option<f64>, String> {
     if buf.len() < 9 {
         return Err("truncated calendar f64 option".to_string());
     }
-    let value = f64::from_le_bytes(buf[0..8].try_into().unwrap());
+    let value = {
+        let mut val_bytes = [0u8; 8];
+        val_bytes.copy_from_slice(&buf[0..8]);
+        f64::from_le_bytes(val_bytes)
+    };
     let present = buf[8];
     Ok(if present != 0 { Some(value) } else { None })
 }
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::disallowed_methods)]
     use super::*;
 
     fn pack_event(ev: &CalendarEvent) -> Vec<u8> {

@@ -18,14 +18,14 @@ mod constants;
 mod errors;
 mod numpy_out;
 mod order_manager;
-#[cfg(feature = "async")]
 mod session_gateway;
 mod streaming;
 #[cfg(feature = "wal")]
 mod wal;
 use constants::{
-    order_type_name, parse_copy_ticks_flags, parse_order_type, parse_timeframe, PyOrderTypeArg,
-    PyTimeframeArg,
+    order_type_name, parse_copy_ticks_flags, parse_filling_mode, parse_order_type, parse_timeframe,
+    parse_trade_action, parse_type_time, PyFillingModeArg, PyOrderTypeArg, PyOrderTypeTimeArg,
+    PyTimeframeArg, PyTradeActionArg,
 };
 use errors::to_py_err;
 use numpy_out::{
@@ -37,7 +37,6 @@ use std::time::Duration;
 
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
-#[cfg(feature = "async")]
 use pyo3::types::PyBytes;
 use pyo3::types::{PyList, PyType};
 use pyo3::Py;
@@ -45,18 +44,15 @@ use pyo3::Py;
 use mt5_bridge::client::{Mt5Client, Mt5Manager, TerminalConfig, TerminalHandle, TerminalStatus};
 use mt5_bridge::error::Mt5Error;
 use mt5_bridge::types::{
-    AccountInfo, Bar, BridgeStats, DealEntry, HistoryResult, HistoryState, Level, OrderRequest,
-    PingResult, Rate, SymbolInfo, TerminalInfo, Tick, TradeResult, VersionInfo,
+    AccountInfo, Bar, BridgeStats, DealEntry, HistoryResult, HistoryState, KillSwitchState,
+    KillSwitchStatus, Level, OrderBookLevel, OrderBookSnapshot, OrderCheckResult, OrderRequest,
+    PingResult, Rate, SymbolInfo, TerminalInfo, Tick, TradeResult, TradeSide, VersionInfo,
 };
 use mt5_bridge::{CalendarEvent, Deal, HistoryOrder, Position, WorkingOrder};
-#[cfg(feature = "async")]
 use std::os::raw::c_int;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-
-#[cfg(feature = "async")]
 use tokio::runtime::Runtime;
-#[cfg(feature = "async")]
 use tokio::sync::broadcast;
 
 #[pyclass]
@@ -829,6 +825,19 @@ impl PySymbolInfo {
     /// Monetary value of a 1-point price move for `volume` lots.
     fn point_value(&self, volume: f64) -> f64 {
         self.to_rust().point_value(volume)
+    }
+
+    /// Calculate the lot size for a given risk percentage and stop distance.
+    ///
+    /// `risk_percent` is the percentage of `balance` to risk (e.g. `1.0` = 1%).
+    /// `stop_distance` is the price distance from entry to stop loss (price units).
+    /// `balance` is the account balance in the account currency.
+    ///
+    /// Returns the lot size rounded down to the nearest valid lot step
+    /// (never exceeding the intended risk) and clamped to `[min_lot, max_lot]`.
+    fn calculate_lot_size(&self, risk_percent: f64, stop_distance: f64, balance: f64) -> f64 {
+        self.to_rust()
+            .calculate_lot_size(risk_percent, stop_distance, balance)
     }
 
     /// Normalizes `price` according to `trade_tick_size` and `digits`.
@@ -1676,6 +1685,214 @@ impl From<TradeResult> for PyTradeResult {
     }
 }
 
+/// Python-visible result of a dry-run pre-trade check (`order_check`).
+#[pyclass]
+#[derive(Clone)]
+pub struct PyOrderCheckResult {
+    #[pyo3(get, set)]
+    pub retcode: u32,
+    #[pyo3(get, set)]
+    pub balance: f64,
+    #[pyo3(get, set)]
+    pub equity: f64,
+    #[pyo3(get, set)]
+    pub profit: f64,
+    #[pyo3(get, set)]
+    pub margin: f64,
+    #[pyo3(get, set)]
+    pub margin_free: f64,
+    #[pyo3(get, set)]
+    pub margin_level: f64,
+    #[pyo3(get, set)]
+    pub comment: String,
+}
+
+#[pymethods]
+impl PyOrderCheckResult {
+    #[allow(clippy::too_many_arguments)]
+    #[new]
+    fn new(
+        retcode: u32,
+        balance: f64,
+        equity: f64,
+        profit: f64,
+        margin: f64,
+        margin_free: f64,
+        margin_level: f64,
+        comment: String,
+    ) -> Self {
+        Self {
+            retcode,
+            balance,
+            equity,
+            profit,
+            margin,
+            margin_free,
+            margin_level,
+            comment,
+        }
+    }
+
+    /// True when the terminal reports no error (0) or a success retcode.
+    fn is_ok(&self) -> bool {
+        self.retcode == 0 || self.retcode == 10008 || self.retcode == 10009
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "OrderCheckResult(retcode={}, balance={}, equity={}, profit={}, margin={}, margin_free={}, margin_level={}, comment={:?})",
+            self.retcode, self.balance, self.equity, self.profit, self.margin, self.margin_free, self.margin_level, self.comment
+        )
+    }
+}
+
+impl From<OrderCheckResult> for PyOrderCheckResult {
+    fn from(r: OrderCheckResult) -> Self {
+        Self {
+            retcode: r.retcode,
+            balance: r.balance,
+            equity: r.equity,
+            profit: r.profit,
+            margin: r.margin,
+            margin_free: r.margin_free,
+            margin_level: r.margin_level,
+            comment: r.comment,
+        }
+    }
+}
+
+/// Python-visible result of a kill switch status query (`kill_switch_status`).
+#[pyclass(name = "KillSwitchStatus")]
+#[derive(Clone)]
+pub struct PyKillSwitchStatus {
+    #[pyo3(get)]
+    pub state: PyKillSwitchState,
+    #[pyo3(get, set)]
+    pub orders_blocked: u64,
+    #[pyo3(get, set)]
+    pub reason: String,
+}
+
+#[pymethods]
+impl PyKillSwitchStatus {
+    #[new]
+    fn new(
+        state: Py<PyKillSwitchState>,
+        py: Python<'_>,
+        orders_blocked: u64,
+        reason: String,
+    ) -> Self {
+        let state_ref = state.borrow(py);
+        Self {
+            state: *state_ref,
+            orders_blocked,
+            reason,
+        }
+    }
+
+    /// True when the kill switch is actively blocking orders (Enabled or Tripped).
+    fn is_blocking(&self) -> bool {
+        self.state.is_blocking()
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "KillSwitchStatus(state={:?}, orders_blocked={}, reason={:?})",
+            self.state, self.orders_blocked, self.reason
+        )
+    }
+}
+
+impl From<KillSwitchStatus> for PyKillSwitchStatus {
+    fn from(s: KillSwitchStatus) -> Self {
+        Self {
+            state: PyKillSwitchState::from(s.state),
+            orders_blocked: s.orders_blocked,
+            reason: s.reason,
+        }
+    }
+}
+
+/// Python-visible DOM book level from a one-shot snapshot.
+#[pyclass(name = "OrderBookLevel")]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PyOrderBookLevel {
+    #[pyo3(get)]
+    pub book_type: i32,
+    #[pyo3(get)]
+    pub price: f64,
+    #[pyo3(get)]
+    pub volume: f64,
+    #[pyo3(get)]
+    pub volume_real: f64,
+}
+
+impl From<OrderBookLevel> for PyOrderBookLevel {
+    fn from(l: OrderBookLevel) -> Self {
+        Self {
+            book_type: l.book_type,
+            price: l.price,
+            volume: l.volume,
+            volume_real: l.volume_real,
+        }
+    }
+}
+
+#[pymethods]
+impl PyOrderBookLevel {
+    fn __repr__(&self) -> String {
+        format!(
+            "OrderBookLevel(book_type={}, price={}, volume={}, volume_real={})",
+            self.book_type, self.price, self.volume, self.volume_real
+        )
+    }
+}
+
+/// Python-visible kill switch state enum.
+#[pyclass(name = "KillSwitchState", eq, eq_int)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PyKillSwitchState {
+    Disabled = 0,
+    Enabled = 1,
+    Tripped = 2,
+}
+
+impl From<KillSwitchState> for PyKillSwitchState {
+    fn from(s: KillSwitchState) -> Self {
+        match s {
+            KillSwitchState::Disabled => Self::Disabled,
+            KillSwitchState::Enabled => Self::Enabled,
+            KillSwitchState::Tripped => Self::Tripped,
+        }
+    }
+}
+
+impl From<PyKillSwitchState> for KillSwitchState {
+    fn from(s: PyKillSwitchState) -> Self {
+        match s {
+            PyKillSwitchState::Disabled => Self::Disabled,
+            PyKillSwitchState::Enabled => Self::Enabled,
+            PyKillSwitchState::Tripped => Self::Tripped,
+        }
+    }
+}
+
+#[pymethods]
+impl PyKillSwitchState {
+    /// True when this kill switch state actively blocks orders.
+    fn is_blocking(&self) -> bool {
+        matches!(self, Self::Enabled | Self::Tripped)
+    }
+
+    fn __repr__(&self) -> &'static str {
+        match self {
+            Self::Disabled => "KillSwitchState.DISABLED",
+            Self::Enabled => "KillSwitchState.ENABLED",
+            Self::Tripped => "KillSwitchState.TRIPPED",
+        }
+    }
+}
+
 /// A streamed event from MT5: `(event_type, payload_bytes)`.
 #[pyclass]
 #[derive(Clone)]
@@ -2141,6 +2358,108 @@ impl From<CalendarEvent> for PyCalendarEvent {
     }
 }
 
+fn dict_get_opt<'py>(
+    dict: &Bound<'py, pyo3::types::PyDict>,
+    key: &str,
+) -> PyResult<Option<Bound<'py, PyAny>>> {
+    match dict.get_item(key)? {
+        Some(val) if !val.is_none() => Ok(Some(val)),
+        _ => Ok(None),
+    }
+}
+
+fn parse_order_request_dict(item: &Bound<'_, PyAny>) -> PyResult<OrderRequest> {
+    let dict = item
+        .cast::<pyo3::types::PyDict>()
+        .map_err(|_| pyo3::exceptions::PyTypeError::new_err("each batch request must be a dict"))?;
+    let symbol: String = dict_get_opt(dict, "symbol")?
+        .ok_or_else(|| {
+            pyo3::exceptions::PyKeyError::new_err("batch request missing required key 'symbol'")
+        })?
+        .extract()?;
+    let order_type_arg: PyOrderTypeArg = dict_get_opt(dict, "order_type")?
+        .ok_or_else(|| {
+            pyo3::exceptions::PyKeyError::new_err("batch request missing required key 'order_type'")
+        })?
+        .extract()?;
+    let volume: f64 = dict_get_opt(dict, "volume")?
+        .ok_or_else(|| {
+            pyo3::exceptions::PyKeyError::new_err("batch request missing required key 'volume'")
+        })?
+        .extract()?;
+    let price: f64 = dict_get_opt(dict, "price")?
+        .map(|v| v.extract())
+        .transpose()?
+        .unwrap_or(0.0);
+    let sl: f64 = dict_get_opt(dict, "sl")?
+        .map(|v| v.extract())
+        .transpose()?
+        .unwrap_or(0.0);
+    let tp: f64 = dict_get_opt(dict, "tp")?
+        .map(|v| v.extract())
+        .transpose()?
+        .unwrap_or(0.0);
+    let comment: String = dict_get_opt(dict, "comment")?
+        .map(|v| v.extract())
+        .transpose()?
+        .unwrap_or_default();
+    let deviation: Option<u32> = dict_get_opt(dict, "deviation")?
+        .map(|v| v.extract())
+        .transpose()?;
+    let expiration: Option<i64> = dict_get_opt(dict, "expiration")?
+        .map(|v| v.extract())
+        .transpose()?;
+    let magic: Option<u64> = dict_get_opt(dict, "magic")?
+        .map(|v| v.extract())
+        .transpose()?;
+    let client_order_id: Option<String> = dict_get_opt(dict, "client_order_id")?
+        .map(|v| v.extract())
+        .transpose()?;
+    let type_filling: Option<PyFillingModeArg> = dict_get_opt(dict, "type_filling")?
+        .map(|v| v.extract())
+        .transpose()?;
+    let stop_limit: f64 = dict_get_opt(dict, "stop_limit")?
+        .map(|v| v.extract())
+        .transpose()?
+        .unwrap_or(0.0);
+    let type_time: Option<PyOrderTypeTimeArg> = dict_get_opt(dict, "type_time")?
+        .map(|v| v.extract())
+        .transpose()?;
+    let position: Option<u64> = dict_get_opt(dict, "position")?
+        .map(|v| v.extract())
+        .transpose()?;
+    let position_by: Option<u64> = dict_get_opt(dict, "position_by")?
+        .map(|v| v.extract())
+        .transpose()?;
+    let trade_action: Option<PyTradeActionArg> = dict_get_opt(dict, "trade_action")?
+        .map(|v| v.extract())
+        .transpose()?;
+
+    Ok(OrderRequest {
+        symbol,
+        order_type: parse_order_type(order_type_arg)?,
+        volume,
+        price,
+        stop_loss: sl,
+        take_profit: tp,
+        comment,
+        deviation,
+        expiration,
+        magic,
+        client_order_id,
+        stop_limit,
+        type_filling: type_filling.map(parse_filling_mode).transpose()?,
+        type_time: type_time.map(parse_type_time).transpose()?,
+        position,
+        position_by,
+        trade_action: trade_action.map(parse_trade_action).transpose()?,
+    })
+}
+
+fn parse_order_requests_list(requests: &[Bound<'_, PyAny>]) -> PyResult<Vec<OrderRequest>> {
+    requests.iter().map(parse_order_request_dict).collect()
+}
+
 #[pyclass]
 #[derive(Clone)]
 pub(crate) struct Client {
@@ -2534,7 +2853,7 @@ impl Client {
     /// Bypasses `OrderManager` idempotency/unknown-state gating and `RiskEngine`
     /// portfolio limits. Prefer `OrderManager.submit_order` for managed trading.
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (symbol, order_type, volume, price, sl=0.0, tp=0.0, comment="", deviation=None, expiration=None, magic=None, client_order_id=None))]
+    #[pyo3(signature = (symbol, order_type, volume, price, sl=0.0, tp=0.0, comment="", deviation=None, expiration=None, magic=None, client_order_id=None, type_filling=None, stop_limit=0.0, type_time=None, position=None, position_by=None, trade_action=None))]
     fn order_send<'py>(
         &self,
         py: Python<'py>,
@@ -2549,8 +2868,17 @@ impl Client {
         expiration: Option<i64>,
         magic: Option<u64>,
         client_order_id: Option<String>,
+        type_filling: Option<PyFillingModeArg>,
+        stop_limit: f64,
+        type_time: Option<PyOrderTypeTimeArg>,
+        position: Option<u64>,
+        position_by: Option<u64>,
+        trade_action: Option<PyTradeActionArg>,
     ) -> PyResult<Py<PyTradeResult>> {
         let ot = parse_order_type(order_type)?;
+        let filling = type_filling.map(parse_filling_mode).transpose()?;
+        let time_policy = type_time.map(parse_type_time).transpose()?;
+        let action_policy = trade_action.map(parse_trade_action).transpose()?;
         let req = OrderRequest {
             symbol: symbol.to_string(),
             order_type: ot,
@@ -2563,11 +2891,36 @@ impl Client {
             expiration,
             magic,
             client_order_id,
+            stop_limit,
+            type_filling: filling,
+            type_time: time_policy,
+            position,
+            position_by,
+            trade_action: action_policy,
         };
         let result = py
             .detach(|| self.inner.order_send(&req))
             .map_err(to_py_err)?;
         Ok(PyTradeResult::from(result).into_pyobject(py)?.unbind())
+    }
+
+    /// Submit a batch of orders in a single named-pipe round-trip.
+    ///
+    /// Each entry in `requests` must be a dict with keys matching `order_send`
+    /// (`symbol`, `order_type`, `volume`, and optional `price`, `sl`, `tp`, etc.).
+    fn order_send_batch<'py>(
+        &self,
+        py: Python<'py>,
+        requests: Vec<Bound<'py, PyAny>>,
+    ) -> PyResult<Vec<Py<PyTradeResult>>> {
+        let parsed = parse_order_requests_list(&requests)?;
+        let results = py
+            .detach(|| self.inner.order_send_batch(&parsed))
+            .map_err(to_py_err)?;
+        results
+            .into_iter()
+            .map(|r| Ok(PyTradeResult::from(r).into_pyobject(py)?.unbind()))
+            .collect()
     }
 
     #[pyo3(signature = (ticket, volume=None, deviation=None, magic=None))]
@@ -2631,6 +2984,12 @@ impl Client {
         Ok(PyTradeResult::from(result).into_pyobject(py)?.unbind())
     }
 
+    /// Modify an open position or pending order.
+    ///
+    /// For pending orders, `price`, `expiration`, and `stoplimit` can also be changed.
+    /// Each level uses a mode (`"keep"`, `"clear"`, `"set"`) plus a value.
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (ticket, sl_mode, sl, tp_mode, tp, price_mode="keep", price=0.0, expiration_mode="keep", expiration=0.0, stoplimit_mode="keep", stoplimit=0.0))]
     fn order_modify<'py>(
         &self,
         py: Python<'py>,
@@ -2639,15 +2998,39 @@ impl Client {
         sl: f64,
         tp_mode: &str,
         tp: f64,
+        price_mode: &str,
+        price: f64,
+        expiration_mode: &str,
+        expiration: f64,
+        stoplimit_mode: &str,
+        stoplimit: f64,
     ) -> PyResult<Py<PyTradeResult>> {
         let stop_loss = parse_level(sl_mode, sl)?;
         let take_profit = parse_level(tp_mode, tp)?;
+        let price_level = parse_level(price_mode, price)?;
+        let expiration_level = parse_level(expiration_mode, expiration)?;
+        let stoplimit_level = parse_level(stoplimit_mode, stoplimit)?;
         let result = py
-            .detach(|| self.inner.order_modify(ticket, stop_loss, take_profit))
+            .detach(|| {
+                self.inner.order_modify(
+                    ticket,
+                    stop_loss,
+                    take_profit,
+                    price_level,
+                    expiration_level,
+                    stoplimit_level,
+                )
+            })
             .map_err(to_py_err)?;
         Ok(PyTradeResult::from(result).into_pyobject(py)?.unbind())
     }
 
+    /// Modify an open position or pending order, verifying strategy magic ownership.
+    ///
+    /// For pending orders, `price`, `expiration`, and `stoplimit` can also be changed.
+    /// Each level is a string: `"keep"`, `"clear"`, or `"set:<value>"`.
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (ticket, magic, sl_level="keep", tp_level="keep", price_level="keep", expiration_level="keep", stoplimit_level="keep"))]
     fn order_modify_with_magic<'py>(
         &self,
         py: Python<'py>,
@@ -2655,16 +3038,177 @@ impl Client {
         magic: u64,
         sl_level: &str,
         tp_level: &str,
+        price_level: &str,
+        expiration_level: &str,
+        stoplimit_level: &str,
     ) -> PyResult<Py<PyTradeResult>> {
         let stop_loss = parse_level_str(sl_level)?;
         let take_profit = parse_level_str(tp_level)?;
+        let price = parse_level_str(price_level)?;
+        let expiration = parse_level_str(expiration_level)?;
+        let stoplimit = parse_level_str(stoplimit_level)?;
         let result = py
             .detach(|| {
-                self.inner
-                    .order_modify_with_magic(ticket, magic, stop_loss, take_profit)
+                self.inner.order_modify_with_magic(
+                    ticket,
+                    magic,
+                    stop_loss,
+                    take_profit,
+                    price,
+                    expiration,
+                    stoplimit,
+                )
             })
             .map_err(to_py_err)?;
         Ok(PyTradeResult::from(result).into_pyobject(py)?.unbind())
+    }
+
+    /// Calculate the margin required for a hypothetical market order.
+    ///
+    /// `action` accepts `"buy"`, `"sell"`, an [`OrderType`](mt5_bridge::OrderType)
+    /// / `ORDER_TYPE_*` int, or an `mt5_bridge_py.constants.OrderType` value.
+    /// Non-market order types (limits, stops, stop-limits) are rejected.
+    fn order_calc_margin(
+        &self,
+        py: Python<'_>,
+        action: PyOrderTypeArg,
+        symbol: &str,
+        volume: f64,
+        price: f64,
+    ) -> PyResult<f64> {
+        let ot = parse_order_type(action)?;
+        let side = TradeSide::from_order_type(ot).ok_or_else(|| {
+            PyValueError::new_err(format!(
+                "order_calc_margin requires a market order type (buy/sell), got {ot:?}"
+            ))
+        })?;
+        let margin = py
+            .detach(|| self.inner.order_calc_margin(side, symbol, volume, price))
+            .map_err(to_py_err)?;
+        Ok(margin)
+    }
+
+    /// Calculate the profit of a hypothetical market order (`OrderCalcProfit`).
+    ///
+    /// `action` accepts `"buy"`, `"sell"`, an [`OrderType`](mt5_bridge::OrderType)
+    /// / `ORDER_TYPE_*` int, or an `mt5_bridge_py.constants.OrderType` value.
+    /// Non-market order types (limits, stops, stop-limits) are rejected.
+    fn order_calc_profit(
+        &self,
+        py: Python<'_>,
+        action: PyOrderTypeArg,
+        symbol: &str,
+        volume: f64,
+        open_price: f64,
+        close: f64,
+    ) -> PyResult<f64> {
+        let ot = parse_order_type(action)?;
+        let side = TradeSide::from_order_type(ot).ok_or_else(|| {
+            PyValueError::new_err(format!(
+                "order_calc_profit requires a market order type (buy/sell), got {ot:?}"
+            ))
+        })?;
+        let profit = py
+            .detach(|| {
+                self.inner
+                    .order_calc_profit(side, symbol, volume, open_price, close)
+            })
+            .map_err(to_py_err)?;
+        Ok(profit)
+    }
+
+    /// Dry-run a hypothetical market order against the terminal's pre-trade checks.
+    ///
+    /// `action` accepts `"buy"`, `"sell"`, an [`OrderType`](mt5_bridge::OrderType)
+    /// / `ORDER_TYPE_*` int, or an `mt5_bridge_py.constants.OrderType` value.
+    /// Non-market order types (limits, stops, stop-limits) are rejected.
+    fn order_check(
+        &self,
+        py: Python<'_>,
+        action: PyOrderTypeArg,
+        symbol: &str,
+        volume: f64,
+        price: f64,
+    ) -> PyResult<PyOrderCheckResult> {
+        let ot = parse_order_type(action)?;
+        let side = TradeSide::from_order_type(ot).ok_or_else(|| {
+            PyValueError::new_err(format!(
+                "order_check requires a market order type (buy/sell), got {ot:?}"
+            ))
+        })?;
+        let result = py
+            .detach(|| self.inner.order_check(side, symbol, volume, price))
+            .map_err(to_py_err)?;
+        Ok(PyOrderCheckResult::from(result))
+    }
+
+    /// Calculate the lot size for a given risk percentage and stop distance.
+    ///
+    /// Pure client-side position sizing: risks `risk_percent` of `balance`
+    /// against a stop `stop_distance` price units away on `symbol`. Returns
+    /// the lot size rounded down to the nearest valid lot step (never
+    /// exceeding the intended risk) and clamped to `[min_lot, max_lot]`.
+    fn calculate_lot_size(
+        &self,
+        py: Python<'_>,
+        symbol: &str,
+        risk_percent: f64,
+        stop_distance: f64,
+        balance: f64,
+    ) -> PyResult<f64> {
+        let lot = py
+            .detach(|| {
+                self.inner
+                    .calculate_lot_size(symbol, risk_percent, stop_distance, balance)
+            })
+            .map_err(to_py_err)?;
+        Ok(lot)
+    }
+
+    /// Query the runtime kill switch status from the EA.
+    ///
+    /// Returns a `KillSwitchStatus` with the current state, the number of
+    /// orders blocked since the EA started, and the latest reason string.
+    fn kill_switch_status<'py>(&self, py: Python<'py>) -> PyResult<Py<PyKillSwitchStatus>> {
+        let status = py
+            .detach(|| self.inner.kill_switch_status())
+            .map_err(to_py_err)?;
+        Ok(PyKillSwitchStatus::from(status).into_pyobject(py)?.unbind())
+    }
+
+    /// Set the runtime kill switch state on the EA.
+    ///
+    /// `state` accepts a `KillSwitchState` value (`Disabled`, `Enabled`,
+    /// `Tripped`). An optional `reason` string is recorded by the EA for auditing.
+    fn kill_switch_set(
+        &self,
+        py: Python<'_>,
+        state: Py<PyKillSwitchState>,
+        reason: &str,
+    ) -> PyResult<()> {
+        let state_ref = state.borrow(py);
+        let ks = match *state_ref {
+            PyKillSwitchState::Disabled => KillSwitchState::Disabled,
+            PyKillSwitchState::Enabled => KillSwitchState::Enabled,
+            PyKillSwitchState::Tripped => KillSwitchState::Tripped,
+        };
+        py.detach(|| self.inner.kill_switch_set(ks, reason))
+            .map_err(to_py_err)
+    }
+
+    /// Query a one-shot DOM snapshot for a symbol.
+    ///
+    /// Returns a list of book levels, each with `book_type`, `price`, `volume`,
+    /// and `volume_real`. `book_type` `1` = buy/bid side, `2` = sell/ask side.
+    fn book_get(&self, py: Python<'_>, symbol: &str) -> PyResult<Vec<PyOrderBookLevel>> {
+        let snapshot: OrderBookSnapshot = py
+            .detach(|| self.inner.book_get(symbol))
+            .map_err(to_py_err)?;
+        Ok(snapshot
+            .levels
+            .into_iter()
+            .map(|l: OrderBookLevel| PyOrderBookLevel::from(l))
+            .collect())
     }
 
     #[pyo3(signature = (magic=None, symbol=None, group=None, ticket=None))]
@@ -2858,47 +3402,33 @@ impl Client {
         }
         Ok(py_list.into_any().unbind())
     }
-
-    #[cfg(feature = "async")]
     fn subscribe_ticks(&self, py: Python<'_>, symbol: &str) -> PyResult<bool> {
         py.detach(|| self.inner.subscribe_ticks(symbol))
             .map_err(to_py_err)?;
         Ok(true)
     }
-
-    #[cfg(feature = "async")]
     fn unsubscribe_ticks(&self, py: Python<'_>, symbol: &str) -> PyResult<()> {
         py.detach(|| self.inner.unsubscribe_ticks(symbol))
             .map_err(to_py_err)
     }
-
-    #[cfg(feature = "async")]
     fn subscribe_trade(&self, py: Python<'_>) -> PyResult<bool> {
         py.detach(|| self.inner.subscribe_trade())
             .map_err(to_py_err)?;
         Ok(true)
     }
-
-    #[cfg(feature = "async")]
     fn unsubscribe_trade(&self, py: Python<'_>) -> PyResult<()> {
         py.detach(|| self.inner.unsubscribe_trade())
             .map_err(to_py_err)
     }
-
-    #[cfg(feature = "async")]
     fn subscribe_book(&self, py: Python<'_>, symbol: &str) -> PyResult<bool> {
         py.detach(|| self.inner.subscribe_book(symbol))
             .map_err(to_py_err)?;
         Ok(true)
     }
-
-    #[cfg(feature = "async")]
     fn unsubscribe_book(&self, py: Python<'_>, symbol: &str) -> PyResult<()> {
         py.detach(|| self.inner.unsubscribe_book(symbol))
             .map_err(to_py_err)
     }
-
-    #[cfg(feature = "async")]
     fn subscribe_bars(
         &self,
         py: Python<'_>,
@@ -2910,8 +3440,6 @@ impl Client {
             .map_err(to_py_err)?;
         Ok(true)
     }
-
-    #[cfg(feature = "async")]
     fn unsubscribe_bars(
         &self,
         py: Python<'_>,
@@ -2924,7 +3452,6 @@ impl Client {
     }
 
     /// Subscribe to pushed ticks with a typed `TickSubscription` (`StreamMode.Latest` or `StreamMode.Lossless`).
-    #[cfg(feature = "async")]
     #[pyo3(signature = (symbol, mode=None))]
     fn tick_subscription(
         &self,
@@ -2944,7 +3471,6 @@ impl Client {
     }
 
     /// Subscribe to pushed depth-of-market book events with a typed `BookSubscription`.
-    #[cfg(feature = "async")]
     fn book_subscription(
         &self,
         py: Python<'_>,
@@ -2960,7 +3486,6 @@ impl Client {
     }
 
     /// Subscribe to pushed broker trade events with a typed `TradeSubscription`.
-    #[cfg(feature = "async")]
     fn trade_subscription(&self, py: Python<'_>) -> PyResult<streaming::PyTradeSubscription> {
         let sub = py
             .detach(|| self.inner.subscribe_trade())
@@ -2971,7 +3496,6 @@ impl Client {
     }
 
     /// Start a polling `TickStream` with configurable interval, buffer size, and backpressure policy.
-    #[cfg(feature = "async")]
     #[pyo3(signature = (symbol, poll_interval_ms=50, buffer_size=1024, backpressure=None))]
     fn stream_ticks(
         &self,
@@ -2995,7 +3519,6 @@ impl Client {
     }
 
     /// Start a polling `BarStream` for closed (and optionally incomplete) OHLCV bars.
-    #[cfg(feature = "async")]
     #[pyo3(signature = (symbol, timeframe, poll_interval_ms=1000, include_incomplete=false))]
     fn stream_bars(
         &self,
@@ -3019,8 +3542,6 @@ impl Client {
         })
     }
 }
-
-#[cfg(feature = "async")]
 #[pyclass]
 #[derive(Clone)]
 pub struct AsyncClient {
@@ -3031,8 +3552,6 @@ pub struct AsyncClient {
     /// process-global static) preserves callback isolation across terminals.
     event_callback: Arc<std::sync::Mutex<Option<Py<PyAny>>>>,
 }
-
-#[cfg(feature = "async")]
 #[pymethods]
 impl AsyncClient {
     /// Connect to MetaTrader 5 using only a pipe authentication secret token,
@@ -3419,7 +3938,7 @@ impl AsyncClient {
     /// Bypasses `OrderManager` idempotency/unknown-state gating and `RiskEngine`
     /// portfolio limits. Prefer `OrderManager.submit_order` for managed trading.
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (symbol, order_type, volume, price, sl=0.0, tp=0.0, comment="", deviation=None, expiration=None, magic=None, client_order_id=None))]
+    #[pyo3(signature = (symbol, order_type, volume, price, sl=0.0, tp=0.0, comment="", deviation=None, expiration=None, magic=None, client_order_id=None, type_filling=None, stop_limit=0.0, type_time=None, position=None, position_by=None, trade_action=None))]
     async fn order_send(
         &self,
         symbol: &str,
@@ -3433,9 +3952,18 @@ impl AsyncClient {
         expiration: Option<i64>,
         magic: Option<u64>,
         client_order_id: Option<String>,
+        type_filling: Option<PyFillingModeArg>,
+        stop_limit: f64,
+        type_time: Option<PyOrderTypeTimeArg>,
+        position: Option<u64>,
+        position_by: Option<u64>,
+        trade_action: Option<PyTradeActionArg>,
     ) -> PyResult<PyTradeResult> {
         let inner = Arc::clone(&self.inner);
         let ot = parse_order_type(order_type)?;
+        let filling = type_filling.map(parse_filling_mode).transpose()?;
+        let time_policy = type_time.map(parse_type_time).transpose()?;
+        let action_policy = trade_action.map(parse_trade_action).transpose()?;
         let symbol = symbol.to_string();
         let comment = comment.to_string();
         let result = self
@@ -3452,11 +3980,31 @@ impl AsyncClient {
                     expiration,
                     magic,
                     client_order_id,
+                    stop_limit,
+                    type_filling: filling,
+                    type_time: time_policy,
+                    position,
+                    position_by,
+                    trade_action: action_policy,
                 };
                 inner.order_send(&req)
             })
             .await?;
         Ok(PyTradeResult::from(result))
+    }
+
+    /// Submit a batch of orders in a single named-pipe round-trip.
+    async fn order_send_batch(&self, requests: Vec<Py<PyAny>>) -> PyResult<Vec<PyTradeResult>> {
+        let parsed = Python::attach(|py| {
+            let bound: Vec<Bound<'_, PyAny>> =
+                requests.iter().map(|r| r.bind(py).clone()).collect();
+            parse_order_requests_list(&bound)
+        })?;
+        let inner = Arc::clone(&self.inner);
+        let results = self
+            .run_blocking(move || inner.order_send_batch(&parsed))
+            .await?;
+        Ok(results.into_iter().map(PyTradeResult::from).collect())
     }
 
     /// Close or partially close a position, or cancel a pending order, by ticket.
@@ -3515,6 +4063,10 @@ impl AsyncClient {
     }
 
     /// Modify Stop Loss and/or Take Profit of an open position or pending order.
+    ///
+    /// For pending orders, `price`, `expiration`, and `stoplimit` can also be changed.
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (ticket, sl_mode, sl, tp_mode, tp, price_mode="keep", price=0.0, expiration_mode="keep", expiration=0.0, stoplimit_mode="keep", stoplimit=0.0))]
     async fn order_modify(
         &self,
         ticket: u64,
@@ -3522,33 +4074,218 @@ impl AsyncClient {
         sl: f64,
         tp_mode: &str,
         tp: f64,
+        price_mode: &str,
+        price: f64,
+        expiration_mode: &str,
+        expiration: f64,
+        stoplimit_mode: &str,
+        stoplimit: f64,
     ) -> PyResult<PyTradeResult> {
         let stop_loss = parse_level(sl_mode, sl)?;
         let take_profit = parse_level(tp_mode, tp)?;
+        let price_level = parse_level(price_mode, price)?;
+        let expiration_level = parse_level(expiration_mode, expiration)?;
+        let stoplimit_level = parse_level(stoplimit_mode, stoplimit)?;
         let inner = Arc::clone(&self.inner);
         let result = self
-            .run_blocking(move || inner.order_modify(ticket, stop_loss, take_profit))
+            .run_blocking(move || {
+                inner.order_modify(
+                    ticket,
+                    stop_loss,
+                    take_profit,
+                    price_level,
+                    expiration_level,
+                    stoplimit_level,
+                )
+            })
             .await?;
         Ok(PyTradeResult::from(result))
     }
 
     /// Modify Stop Loss and/or Take Profit, verifying strategy magic ownership.
+    ///
+    /// For pending orders, `price`, `expiration`, and `stoplimit` can also be changed.
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (ticket, magic, sl_level="keep", tp_level="keep", price_level="keep", expiration_level="keep", stoplimit_level="keep"))]
     async fn order_modify_with_magic(
         &self,
         ticket: u64,
         magic: u64,
         sl_level: &str,
         tp_level: &str,
+        price_level: &str,
+        expiration_level: &str,
+        stoplimit_level: &str,
     ) -> PyResult<PyTradeResult> {
         let stop_loss = parse_level_str(sl_level)?;
         let take_profit = parse_level_str(tp_level)?;
+        let price = parse_level_str(price_level)?;
+        let expiration = parse_level_str(expiration_level)?;
+        let stoplimit = parse_level_str(stoplimit_level)?;
         let inner = Arc::clone(&self.inner);
         let result = self
             .run_blocking(move || {
-                inner.order_modify_with_magic(ticket, magic, stop_loss, take_profit)
+                inner.order_modify_with_magic(
+                    ticket,
+                    magic,
+                    stop_loss,
+                    take_profit,
+                    price,
+                    expiration,
+                    stoplimit,
+                )
             })
             .await?;
         Ok(PyTradeResult::from(result))
+    }
+
+    /// Calculate the margin required for a hypothetical market order.
+    ///
+    /// `action` accepts `"buy"`, `"sell"`, an [`OrderType`](mt5_bridge::OrderType)
+    /// / `ORDER_TYPE_*` int, or an `mt5_bridge_py.constants.OrderType` value.
+    /// Non-market order types (limits, stops, stop-limits) are rejected.
+    async fn order_calc_margin(
+        &self,
+        action: PyOrderTypeArg,
+        symbol: &str,
+        volume: f64,
+        price: f64,
+    ) -> PyResult<f64> {
+        let ot = parse_order_type(action)?;
+        let side = TradeSide::from_order_type(ot).ok_or_else(|| {
+            PyValueError::new_err(format!(
+                "order_calc_margin requires a market order type (buy/sell), got {ot:?}"
+            ))
+        })?;
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        let margin = self
+            .run_blocking(move || inner.order_calc_margin(side, &symbol, volume, price))
+            .await?;
+        Ok(margin)
+    }
+
+    /// Calculate the profit of a hypothetical market order (`OrderCalcProfit`).
+    ///
+    /// `action` accepts `"buy"`, `"sell"`, an [`OrderType`](mt5_bridge::OrderType)
+    /// / `ORDER_TYPE_*` int, or an `mt5_bridge_py.constants.OrderType` value.
+    /// Non-market order types (limits, stops, stop-limits) are rejected.
+    async fn order_calc_profit(
+        &self,
+        action: PyOrderTypeArg,
+        symbol: &str,
+        volume: f64,
+        open_price: f64,
+        close: f64,
+    ) -> PyResult<f64> {
+        let ot = parse_order_type(action)?;
+        let side = TradeSide::from_order_type(ot).ok_or_else(|| {
+            PyValueError::new_err(format!(
+                "order_calc_profit requires a market order type (buy/sell), got {ot:?}"
+            ))
+        })?;
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        let profit = self
+            .run_blocking(move || inner.order_calc_profit(side, &symbol, volume, open_price, close))
+            .await?;
+        Ok(profit)
+    }
+
+    /// Dry-run a hypothetical market order against the terminal's pre-trade checks.
+    ///
+    /// `action` accepts `"buy"`, `"sell"`, an [`OrderType`](mt5_bridge::OrderType)
+    /// / `ORDER_TYPE_*` int, or an `mt5_bridge_py.constants.OrderType` value.
+    /// Non-market order types (limits, stops, stop-limits) are rejected.
+    async fn order_check(
+        &self,
+        action: PyOrderTypeArg,
+        symbol: &str,
+        volume: f64,
+        price: f64,
+    ) -> PyResult<PyOrderCheckResult> {
+        let ot = parse_order_type(action)?;
+        let side = TradeSide::from_order_type(ot).ok_or_else(|| {
+            PyValueError::new_err(format!(
+                "order_check requires a market order type (buy/sell), got {ot:?}"
+            ))
+        })?;
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        let result = self
+            .run_blocking(move || inner.order_check(side, &symbol, volume, price))
+            .await?;
+        Ok(PyOrderCheckResult::from(result))
+    }
+
+    /// Calculate the lot size for a given risk percentage and stop distance.
+    ///
+    /// Pure client-side position sizing: risks `risk_percent` of `balance`
+    /// against a stop `stop_distance` price units away on `symbol`. Returns
+    /// the lot size rounded down to the nearest valid lot step (never
+    /// exceeding the intended risk) and clamped to `[min_lot, max_lot]`.
+    async fn calculate_lot_size(
+        &self,
+        symbol: &str,
+        risk_percent: f64,
+        stop_distance: f64,
+        balance: f64,
+    ) -> PyResult<f64> {
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        let lot = self
+            .run_blocking(move || {
+                inner.calculate_lot_size(&symbol, risk_percent, stop_distance, balance)
+            })
+            .await?;
+        Ok(lot)
+    }
+
+    /// Query the runtime kill switch status from the EA.
+    ///
+    /// Returns a `KillSwitchStatus` with the current state, the number of
+    /// orders blocked since the EA started, and the latest reason string.
+    async fn kill_switch_status(&self) -> PyResult<PyKillSwitchStatus> {
+        let inner = Arc::clone(&self.inner);
+        let status = self
+            .run_blocking(move || inner.kill_switch_status())
+            .await?;
+        Ok(PyKillSwitchStatus::from(status))
+    }
+
+    /// Set the runtime kill switch state on the EA.
+    ///
+    /// `state` accepts a `KillSwitchState` value (`Disabled`, `Enabled`,
+    /// `Tripped`). An optional `reason` string is recorded by the EA for auditing.
+    async fn kill_switch_set(&self, state: Py<PyKillSwitchState>, reason: &str) -> PyResult<()> {
+        let inner = Arc::clone(&self.inner);
+        let reason = reason.to_string();
+        self.run_blocking(move || {
+            Python::attach(|py| {
+                let state_ref = state.borrow(py);
+                let ks = match *state_ref {
+                    PyKillSwitchState::Disabled => KillSwitchState::Disabled,
+                    PyKillSwitchState::Enabled => KillSwitchState::Enabled,
+                    PyKillSwitchState::Tripped => KillSwitchState::Tripped,
+                };
+                inner.kill_switch_set(ks, &reason)
+            })
+        })
+        .await
+    }
+
+    /// Query a one-shot DOM snapshot for a symbol.
+    async fn book_get(&self, symbol: &str) -> PyResult<Vec<PyOrderBookLevel>> {
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        let snapshot: OrderBookSnapshot =
+            self.run_blocking(move || inner.book_get(&symbol)).await?;
+        let levels = snapshot
+            .levels
+            .into_iter()
+            .map(|l: OrderBookLevel| PyOrderBookLevel::from(l))
+            .collect();
+        Ok(levels)
     }
 
     /// Query open positions, optionally filtered by magic, symbol, group mask, or ticket.
@@ -3897,12 +4634,13 @@ impl AsyncClient {
     /// event delivered by the client's event pump.
     fn events(&self) -> PyResult<PyEventStream> {
         let rx = self.events_tx.subscribe();
-        Ok(PyEventStream { rx })
+        Ok(PyEventStream {
+            rx: Arc::new(tokio::sync::Mutex::new(rx)),
+        })
     }
 
     /// Register a Python callable `(event_type: int, payload: bytes) -> None`
     /// invoked by this client's event pump whenever a streamed event arrives.
-    #[cfg(feature = "async")]
     fn register_event_callback(&self, callback: Py<PyAny>) -> PyResult<c_int> {
         let Ok(mut guard) = self.event_callback.lock() else {
             return Err(PyRuntimeError::new_err("event callback lock poisoned"));
@@ -3914,7 +4652,6 @@ impl AsyncClient {
     /// Poll the client event queue for the next available event.
     ///
     /// Returns `(event_type, payload)` or `None` on timeout.
-    #[cfg(feature = "async")]
     fn poll_event(&self, py: Python<'_>, timeout_ms: u32) -> PyResult<Option<Py<PyEvent>>> {
         match self.inner.poll_event(timeout_ms).map_err(to_py_err)? {
             Some((event_type, payload)) => Ok(Some(
@@ -3927,19 +4664,15 @@ impl AsyncClient {
     }
 
     /// Total events dropped by the bounded transport event queue due to overflow.
-    #[cfg(feature = "async")]
     fn events_dropped_total(&self) -> PyResult<u64> {
         Ok(self.inner.events_dropped_total())
     }
 
     /// Total orphaned events currently held by the client event queue.
-    #[cfg(feature = "async")]
     fn get_orphan_count(&self) -> PyResult<u64> {
         Ok(self.inner.get_orphan_count())
     }
 }
-
-#[cfg(feature = "async")]
 impl AsyncClient {
     fn connect_blocking(
         f: impl FnOnce() -> Result<Mt5Client, PyErr> + Send + 'static,
@@ -3971,13 +4704,17 @@ impl AsyncClient {
                     tokio::task::spawn_blocking(move || inner_poll.poll_event(100)).await
                 {
                     if let Some(slot) = callback_slot.upgrade() {
-                        if let Ok(guard) = slot.lock() {
-                            if let Some(cb) = guard.as_ref() {
-                                let _ = pyo3::Python::try_attach(|py| {
-                                    let args = (event_type, PyBytes::new(py, &payload));
-                                    let _ = cb.call1(py, args);
-                                });
-                            }
+                        let callback = pyo3::Python::try_attach(|py| {
+                            slot.lock()
+                                .ok()
+                                .and_then(|guard| guard.as_ref().map(|cb| cb.clone_ref(py)))
+                        })
+                        .flatten();
+                        if let Some(cb) = callback {
+                            let _ = pyo3::Python::try_attach(|py| {
+                                let args = (event_type, PyBytes::new(py, &payload));
+                                let _ = cb.call1(py, args);
+                            });
                         }
                     }
                     let _ = tx.send(PyEvent::new(event_type, payload));
@@ -4004,8 +4741,6 @@ impl AsyncClient {
         run_on_runtime(&self.runtime, move || f().map_err(to_py_err)).await
     }
 }
-
-#[cfg(feature = "async")]
 async fn run_on_runtime<T: Send + 'static>(
     runtime: &Runtime,
     f: impl FnOnce() -> Result<T, PyErr> + Send + 'static,
@@ -4018,40 +4753,43 @@ async fn run_on_runtime<T: Send + 'static>(
 
 /// Async event stream returned by [`AsyncClient::events`]. Supports
 /// `async for event in client.events(): ...`.
-#[cfg(feature = "async")]
 #[pyclass]
 pub struct PyEventStream {
-    rx: broadcast::Receiver<PyEvent>,
+    rx: Arc<tokio::sync::Mutex<broadcast::Receiver<PyEvent>>>,
 }
-
-#[cfg(feature = "async")]
 #[pymethods]
 impl PyEventStream {
     fn __aiter__(slf: PyRef<'_, Self>) -> PyResult<PyRef<'_, Self>> {
         Ok(slf)
     }
 
-    fn __anext__(&mut self, py: Python<'_>) -> PyResult<Option<Py<PyAny>>> {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(100);
-        loop {
-            match self.rx.try_recv() {
-                Ok(event) => {
-                    let obj: Py<PyAny> = event.into_pyobject(py)?.unbind().into();
-                    return Ok(Some(obj));
-                }
-                Err(broadcast::error::TryRecvError::Lagged(_)) => {
-                    let obj: Py<PyAny> = PyEvent::new(0, vec![]).into_pyobject(py)?.unbind().into();
-                    return Ok(Some(obj));
-                }
-                Err(broadcast::error::TryRecvError::Closed) => return Ok(None),
-                Err(broadcast::error::TryRecvError::Empty) => {
-                    if std::time::Instant::now() >= deadline {
-                        return Ok(None);
+    fn __anext__(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let rx = Arc::clone(&self.rx);
+        let coroutine = pyo3::impl_::coroutine::new_coroutine(
+            pyo3::intern!(py, "__anext__"),
+            None,
+            None,
+            async move {
+                let assume_attached =
+                    unsafe { pyo3::impl_::coroutine::AssumeAttachedInCoroutine::new() };
+                let event = {
+                    let mut guard = rx.lock().await;
+                    match guard.recv().await {
+                        Ok(event) => Some(event),
+                        Err(broadcast::error::RecvError::Lagged(_)) => {
+                            Some(PyEvent::new(0, vec![]))
+                        }
+                        Err(broadcast::error::RecvError::Closed) => None,
                     }
-                    std::thread::sleep(std::time::Duration::from_millis(10));
+                };
+                let py = assume_attached.py();
+                match event {
+                    Some(event) => Ok(Py::new(py, event)?.into_any()),
+                    None => Err(pyo3::exceptions::PyStopAsyncIteration::new_err(())),
                 }
-            }
-        }
+            },
+        );
+        Ok(Py::new(py, coroutine)?.into_any())
     }
 }
 
@@ -4430,16 +5168,12 @@ impl PyTerminalHandle {
         )
     }
 }
-
-#[cfg(feature = "async")]
 #[pyclass(name = "AsyncTerminalHandle")]
 #[derive(Clone)]
 pub struct PyAsyncTerminalHandle {
     inner: TerminalHandle,
     async_client: AsyncClient,
 }
-
-#[cfg(feature = "async")]
 #[pymethods]
 impl PyAsyncTerminalHandle {
     #[getter]
@@ -4508,7 +5242,6 @@ impl PyAsyncTerminalHandle {
 #[derive(Clone)]
 pub struct PyMt5Manager {
     inner: Arc<Mt5Manager>,
-    #[cfg(feature = "async")]
     runtime: Arc<Runtime>,
 }
 
@@ -4545,13 +5278,11 @@ fn connect_manager_sync(manager: &Mt5Manager, config: TerminalConfig) -> PyResul
 impl PyMt5Manager {
     #[new]
     fn new() -> PyResult<Self> {
-        #[cfg(feature = "async")]
         let runtime = Arc::new(Runtime::new().map_err(|e| {
             PyRuntimeError::new_err(format!("failed to create Tokio runtime: {e}"))
         })?);
         Ok(Self {
             inner: Arc::new(Mt5Manager::new()),
-            #[cfg(feature = "async")]
             runtime,
         })
     }
@@ -4631,8 +5362,6 @@ impl PyMt5Manager {
         format!("Mt5Manager(terminals={})", self.inner.len())
     }
 }
-
-#[cfg(feature = "async")]
 #[pymethods]
 impl PyMt5Manager {
     #[pyo3(signature = (id, pipe_name="mt5bridge", secret=None, login=0, password="", server=""))]
@@ -4693,8 +5422,6 @@ impl PyMt5Manager {
         .await
     }
 }
-
-#[cfg(feature = "async")]
 impl PyMt5Manager {
     async fn connect_config_async_impl(
         &self,
@@ -4711,8 +5438,7 @@ impl PyMt5Manager {
         })
     }
 }
-
-#[cfg(feature = "async")]
+#[cfg(feature = "testing")]
 fn build_fake_config(
     balance: f64,
     equity: f64,
@@ -4720,6 +5446,7 @@ fn build_fake_config(
     reject_retcode: Option<u32>,
     disconnect_on_order_send: bool,
     execute_before_disconnect: bool,
+    order_delay_ms: u64,
 ) -> mt5_bridge::testing::FakeEaConfig {
     mt5_bridge::testing::FakeEaConfig {
         balance,
@@ -4728,10 +5455,11 @@ fn build_fake_config(
         reject_retcode,
         disconnect_on_order_send,
         execute_before_disconnect,
+        order_delay_ms,
+        ..Default::default()
     }
 }
-
-#[cfg(feature = "async")]
+#[cfg(feature = "testing")]
 #[pyfunction]
 #[pyo3(signature = (
     balance=10000.0,
@@ -4739,8 +5467,10 @@ fn build_fake_config(
     currency="USD",
     reject_retcode=None,
     disconnect_on_order_send=false,
-    execute_before_disconnect=false
+    execute_before_disconnect=false,
+    order_delay_ms=0
 ))]
+#[allow(clippy::too_many_arguments)]
 fn connect_fake(
     py: Python<'_>,
     balance: f64,
@@ -4749,6 +5479,7 @@ fn connect_fake(
     reject_retcode: Option<u32>,
     disconnect_on_order_send: bool,
     execute_before_disconnect: bool,
+    order_delay_ms: u64,
 ) -> PyResult<Client> {
     let cfg = build_fake_config(
         balance,
@@ -4757,6 +5488,7 @@ fn connect_fake(
         reject_retcode,
         disconnect_on_order_send,
         execute_before_disconnect,
+        order_delay_ms,
     );
     let client = py
         .detach(|| mt5_bridge::testing::FakeEaServer::connect(cfg))
@@ -4765,8 +5497,7 @@ fn connect_fake(
         inner: Arc::new(client),
     })
 }
-
-#[cfg(feature = "async")]
+#[cfg(feature = "testing")]
 #[pyfunction]
 #[pyo3(signature = (
     balance=10000.0,
@@ -4774,7 +5505,8 @@ fn connect_fake(
     currency="USD",
     reject_retcode=None,
     disconnect_on_order_send=false,
-    execute_before_disconnect=false
+    execute_before_disconnect=false,
+    order_delay_ms=0
 ))]
 fn connect_fake_async(
     balance: f64,
@@ -4783,6 +5515,7 @@ fn connect_fake_async(
     reject_retcode: Option<u32>,
     disconnect_on_order_send: bool,
     execute_before_disconnect: bool,
+    order_delay_ms: u64,
 ) -> PyResult<AsyncClient> {
     let cfg = build_fake_config(
         balance,
@@ -4791,13 +5524,13 @@ fn connect_fake_async(
         reject_retcode,
         disconnect_on_order_send,
         execute_before_disconnect,
+        order_delay_ms,
     );
     AsyncClient::connect_blocking(move || {
         mt5_bridge::testing::FakeEaServer::connect(cfg).map_err(to_py_err)
     })
 }
-
-#[cfg(feature = "async")]
+#[cfg(feature = "testing")]
 #[pyfunction]
 #[pyo3(signature = (
     *,
@@ -4807,6 +5540,7 @@ fn connect_fake_async(
     reject_retcode=None,
     disconnect_on_order_send=false,
     execute_before_disconnect=false,
+    order_delay_ms=0,
     strategy_magic=mt5_bridge::EA_DEFAULT_MAGIC,
     initial_backoff_ms=100,
     max_backoff_ms=10000,
@@ -4822,6 +5556,7 @@ fn connect_fake_reconnecting(
     reject_retcode: Option<u32>,
     disconnect_on_order_send: bool,
     execute_before_disconnect: bool,
+    order_delay_ms: u64,
     strategy_magic: u64,
     initial_backoff_ms: u64,
     max_backoff_ms: u64,
@@ -4836,6 +5571,7 @@ fn connect_fake_reconnecting(
         reject_retcode,
         disconnect_on_order_send,
         execute_before_disconnect,
+        order_delay_ms,
         strategy_magic,
         initial_backoff_ms,
         max_backoff_ms,
@@ -4881,9 +5617,7 @@ fn _mt5_bridge_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
     backend::register(m)?;
     #[cfg(feature = "wal")]
     wal::register(m)?;
-    #[cfg(feature = "async")]
     session_gateway::register(m)?;
-    #[cfg(feature = "async")]
     {
         let testing_mod = PyModule::new(m.py(), "testing")?;
         testing_mod.add_function(wrap_pyfunction!(connect_fake, &testing_mod)?)?;
@@ -4892,15 +5626,12 @@ fn _mt5_bridge_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
         m.add_submodule(&testing_mod)?;
     }
     m.add_class::<Client>()?;
-    #[cfg(feature = "async")]
     m.add_class::<AsyncClient>()?;
-    #[cfg(feature = "async")]
     m.add_class::<PyEventStream>()?;
     m.add_class::<PyMt5Manager>()?;
     m.add_class::<PyTerminalConfig>()?;
     m.add_class::<PyTerminalStatus>()?;
     m.add_class::<PyTerminalHandle>()?;
-    #[cfg(feature = "async")]
     m.add_class::<PyAsyncTerminalHandle>()?;
     m.add_class::<PyAccountInfo>()?;
     m.add_class::<PyTerminalInfo>()?;
@@ -4915,6 +5646,10 @@ fn _mt5_bridge_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyPingResult>()?;
     m.add_class::<PyBridgeStats>()?;
     m.add_class::<PyTradeResult>()?;
+    m.add_class::<PyOrderCheckResult>()?;
+    m.add_class::<PyKillSwitchStatus>()?;
+    m.add_class::<PyKillSwitchState>()?;
+    m.add_class::<PyOrderBookLevel>()?;
     m.add_class::<PyPosition>()?;
     m.add_class::<PyWorkingOrder>()?;
     m.add_class::<PyHistoryOrder>()?;

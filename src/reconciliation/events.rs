@@ -62,6 +62,12 @@ pub enum OrderEvent {
         client_order_id: String,
         mismatches: Vec<MismatchKind>,
     },
+    /// A tracked position was partially closed; remaining volume stays open.
+    PartiallyClosed {
+        client_order_id: String,
+        closed_volume: f64,
+        remaining_volume: f64,
+    },
     /// A tracked position or order was closed.
     Closed {
         client_order_id: String,

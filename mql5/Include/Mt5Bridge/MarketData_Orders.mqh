@@ -1,3 +1,8 @@
+//+------------------------------------------------------------------+
+//| MarketData_Orders.mqh                                            |
+//| MT5 Bridge — working orders handler.                             |
+//+------------------------------------------------------------------+
+
 void HandleOrdersGet(long h, const uchar &payload[], uint len) {
     int off = 0;
     ulong magic_filter = 0;

@@ -1,3 +1,8 @@
+//+------------------------------------------------------------------+
+//| MarketData_Terminal.mqh                                          |
+//| MT5 Bridge — terminal info handler.                              |
+//+------------------------------------------------------------------+
+
 void HandlePing(long h) {
     long server_time = (long)TimeTradeServer();
     ulong monotonic_us = GetMicrosecondCount();
@@ -11,6 +16,8 @@ void HandlePing(long h) {
 void HandleStats(long h) {
     uchar data[];
     PackU32(data, PROTOCOL_VERSION);
+    PackU64(data, g_ticks_dropped_total);
+    PackU64(data, g_trades_dropped_total);
     SendOkData(h, data, (uint)ArraySize(data));
 }
 void HandleTerminalInfo(long h) {

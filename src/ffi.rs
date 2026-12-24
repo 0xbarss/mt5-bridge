@@ -3,6 +3,7 @@
 //! All structs are marked `#[repr(C, packed)]` to match the wire layout
 //! in the MQL5 serialiser. When the `schema` feature is enabled, they
 //! additionally derive `schemars::JsonSchema` for JSON Schema export.
+#![allow(clippy::disallowed_methods)]
 
 use static_assertions::{assert_eq_size, const_assert_eq};
 
@@ -150,6 +151,34 @@ pub struct Mt5TradeResult {
     pub comment: [u8; 32],
     pub request_id: u64,
     pub retcode_external: u32,
+}
+
+/// Wire format for a dry-run order check result (84 bytes).
+///
+/// `comment` is a fixed 32-byte NUL-padded buffer.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[repr(C, packed)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Mt5OrderCheckResult {
+    pub retcode: u32,
+    pub balance: f64,
+    pub equity: f64,
+    pub profit: f64,
+    pub margin: f64,
+    pub margin_free: f64,
+    pub margin_level: f64,
+    pub comment: [u8; 32],
+}
+
+/// Wire format for a single DOM snapshot level (28 bytes).
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[repr(C, packed)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Mt5BookLevel {
+    pub book_type: i32,
+    pub price: f64,
+    pub volume: f64,
+    pub volume_real: f64,
 }
 
 /// Wire format for open position (184 bytes).
@@ -530,7 +559,7 @@ pub const MT5_MAX_BARS_PER_FETCH: usize =
     (MT5_MAX_FRAME_BYTES - 64) / std::mem::size_of::<Mt5Rate>();
 
 // Wire protocol handshake version matching mt5_bridge.mq5.
-pub const PROTOCOL_VERSION: u32 = 9;
+pub const PROTOCOL_VERSION: u32 = 10;
 
 pub const MT5_OK: i32 = 1;
 pub const MT5_ERR_GENERAL: i32 = 0;
@@ -572,6 +601,8 @@ const_assert_eq!(std::mem::size_of::<Mt5SymInfo>(), 569);
 const_assert_eq!(std::mem::size_of::<Mt5Rate>(), 60);
 const_assert_eq!(std::mem::size_of::<Mt5Tick>(), 52);
 const_assert_eq!(std::mem::size_of::<Mt5TradeResult>(), 104);
+const_assert_eq!(std::mem::size_of::<Mt5OrderCheckResult>(), 84);
+const_assert_eq!(std::mem::size_of::<Mt5BookLevel>(), 28);
 const_assert_eq!(std::mem::size_of::<Mt5Position>(), 184);
 const_assert_eq!(std::mem::size_of::<Mt5Order>(), 244);
 const_assert_eq!(std::mem::size_of::<Mt5Deal>(), 204);
@@ -591,6 +622,8 @@ assert_eq_size!(Mt5SymInfo, [u8; 569]);
 assert_eq_size!(Mt5Rate, [u8; 60]);
 assert_eq_size!(Mt5Tick, [u8; 52]);
 assert_eq_size!(Mt5TradeResult, [u8; 104]);
+assert_eq_size!(Mt5OrderCheckResult, [u8; 84]);
+assert_eq_size!(Mt5BookLevel, [u8; 28]);
 assert_eq_size!(Mt5Position, [u8; 184]);
 assert_eq_size!(Mt5Order, [u8; 244]);
 assert_eq_size!(Mt5Deal, [u8; 204]);
@@ -603,6 +636,46 @@ assert_eq_size!(Mt5Stats, [u8; 64]);
 
 /// Callback signature invoked when an asynchronous bridge event arrives.
 pub type Mt5EventCallback = unsafe extern "C" fn(u16, *const u8, u32);
+
+// ── Capability bitmask (CMD_INIT success payload trailing u32) ───────────────
+
+/// EA supports `CMD_ORDER_CHECK`.
+pub const CAP_ORDER_CHECK: u32 = 1 << 0;
+/// EA supports hypothetical margin/profit calculation commands.
+pub const CAP_ORDER_CALC: u32 = 1 << 1;
+/// EA supports `CMD_ORDER_SEND_BATCH`.
+pub const CAP_BATCH: u32 = 1 << 2;
+/// EA supports one-shot `CMD_BOOK_GET` snapshots.
+pub const CAP_BOOK_GET: u32 = 1 << 3;
+/// EA supports runtime kill switch commands.
+pub const CAP_KILL_SWITCH: u32 = 1 << 4;
+/// EA supports `TRADE_ACTION_CLOSE_BY` / `position_by`.
+pub const CAP_CLOSE_BY: u32 = 1 << 5;
+/// EA supports the extended optional trade request fields.
+pub const CAP_TRADE_FIELDS_V2: u32 = 1 << 6;
+/// EA validates the canonical full-request fingerprint on cached idempotent resends.
+pub const CAP_EXTENDED_IDEMPOTENCY: u32 = 1 << 7;
+/// EA advertises an optional MQL5 Service command pipe at `<pipe>_cmd`.
+pub const CAP_SPLIT_PIPE: u32 = 1 << 8;
+
+/// Bitmask of capabilities this bridge build can advertise.
+pub const SUPPORTED_CAPABILITIES: u32 = CAP_ORDER_CHECK
+    | CAP_ORDER_CALC
+    | CAP_BATCH
+    | CAP_BOOK_GET
+    | CAP_KILL_SWITCH
+    | CAP_CLOSE_BY
+    | CAP_TRADE_FIELDS_V2
+    | CAP_EXTENDED_IDEMPOTENCY;
+
+/// Request-header status flag: the order is fire-and-forget
+/// (`Mt5Client::order_send_async`). The EA replies through the
+/// trade-event stream instead of on the pipe, so the caller must
+/// correlate the fill out of band (for example by `client_order_id`).
+pub const PIPE_FLAG_ORDER_ASYNC: i32 = 1 << 0;
+
+/// Hard cap on entries accepted by a single `CMD_ORDER_SEND_BATCH` request.
+pub const MAX_BATCH_ORDERS: usize = 64;
 
 /// Protocol command IDs defined in `mt5_bridge.mq5`.
 #[repr(u32)]
@@ -643,10 +716,18 @@ pub enum ProtocolCmd {
     HistoryOrdersTotal = 33,
     HistoryOrdersGet = 34,
     Version = 35,
+    OrderCheck = 36,
+    OrderCalcMargin = 37,
+    OrderCalcProfit = 38,
+    OrderSendBatch = 39,
+    BookGet = 40,
+    KillSwitch = 41,
+    OrderCloseBy = 42,
 }
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::disallowed_methods)]
     use super::*;
 
     #[test]

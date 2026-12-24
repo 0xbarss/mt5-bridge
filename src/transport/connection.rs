@@ -10,10 +10,13 @@ use tokio::io::{split, AsyncRead, AsyncWrite};
 use tokio::sync::{mpsc, oneshot, watch, Mutex};
 use tokio::task::JoinHandle;
 
-#[cfg(windows)]
-use crate::error::Result;
+use crate::error::{Mt5Error, Result};
 #[cfg(windows)]
 use crate::transport::named_pipe::connect_named_pipe;
+#[cfg(windows)]
+use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, HANDLE};
+#[cfg(windows)]
+use windows_sys::Win32::System::Threading::{OpenEventW, SetEvent, EVENT_MODIFY_STATE};
 
 /// Default bounded event channel capacity for the bulk (tick/book) lane.
 pub const DEFAULT_EVENT_QUEUE_CAPACITY: usize = 8192;
@@ -49,6 +52,8 @@ pub struct ConnectionConfig {
     pub order_timeout: Duration,
     pub query_timeout: Duration,
     pub rates_timeout: Duration,
+    /// Use the optional service command pipe when the EA advertises `CAP_SPLIT_PIPE`.
+    pub split_pipe: bool,
 }
 
 impl Default for ConnectionConfig {
@@ -57,6 +62,14 @@ impl Default for ConnectionConfig {
             .ok()
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| "mt5bridge".to_string());
+        let split_pipe = std::env::var("MT5_SPLIT_PIPE")
+            .map(|raw| {
+                !matches!(
+                    raw.trim().to_ascii_lowercase().as_str(),
+                    "0" | "false" | "no" | "off"
+                )
+            })
+            .unwrap_or(true);
         Self {
             pipe_name,
             connect_retries: 10,
@@ -64,6 +77,7 @@ impl Default for ConnectionConfig {
             order_timeout: env_timeout_secs("MT5_ORDER_TIMEOUT_SEC", 20),
             query_timeout: env_timeout_secs("MT5_QUERY_TIMEOUT_SEC", 5),
             rates_timeout: env_timeout_secs("MT5_RATES_TIMEOUT_SEC", 60),
+            split_pipe,
         }
     }
 }
@@ -98,9 +112,7 @@ struct ConnectionMetrics {
     bar_drops: AtomicU64,
     last_error: AtomicI32,
     orphans: AtomicU64,
-    last_write_start_us: AtomicU64,
-    last_write_end_us: AtomicU64,
-    last_response_at_us: AtomicU64,
+    last_request_timings: std::sync::Mutex<(u64, u64, u64)>,
 }
 
 impl ConnectionMetrics {
@@ -114,9 +126,7 @@ impl ConnectionMetrics {
             bar_drops: AtomicU64::new(0),
             last_error: AtomicI32::new(0),
             orphans: AtomicU64::new(0),
-            last_write_start_us: AtomicU64::new(0),
-            last_write_end_us: AtomicU64::new(0),
-            last_response_at_us: AtomicU64::new(0),
+            last_request_timings: std::sync::Mutex::new((0, 0, 0)),
         }
     }
 
@@ -126,11 +136,55 @@ impl ConnectionMetrics {
 }
 
 struct ConnectionShared {
+    trace_conn_id: u64,
     alive: AtomicBool,
     next_req_id: AtomicU32,
     pending: Mutex<HashMap<u32, PendingEntry>>,
     metrics: ConnectionMetrics,
 }
+
+/// Named auto-reset Win32 event signalled after each request write.
+#[cfg(windows)]
+struct WakeEvent {
+    handle: HANDLE,
+}
+
+#[cfg(windows)]
+impl WakeEvent {
+    fn open(name: &str) -> Result<Self> {
+        let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+        let handle = unsafe { OpenEventW(EVENT_MODIFY_STATE, 0, wide.as_ptr()) };
+        if handle.is_null() {
+            let code = unsafe { GetLastError() };
+            return Err(crate::error::Mt5Error::Other(format!(
+                "failed to open wake event '{name}' (Win32 error {code})"
+            )));
+        }
+        Ok(Self { handle })
+    }
+
+    fn signal(&self) {
+        unsafe {
+            SetEvent(self.handle);
+        }
+    }
+}
+
+#[cfg(windows)]
+impl Drop for WakeEvent {
+    fn drop(&mut self) {
+        if !self.handle.is_null() {
+            unsafe {
+                CloseHandle(self.handle);
+            }
+        }
+    }
+}
+
+#[cfg(windows)]
+unsafe impl Send for WakeEvent {}
+#[cfg(windows)]
+unsafe impl Sync for WakeEvent {}
 
 /// Full-duplex multiplexed Named Pipe connection for a single MT5 terminal.
 pub struct PipeConnection {
@@ -138,6 +192,9 @@ pub struct PipeConnection {
     shared: Arc<ConnectionShared>,
     reader_task: Mutex<Option<JoinHandle<()>>>,
     config: ConnectionConfig,
+    /// Optional wake event signalled after each successful request write.
+    #[cfg(windows)]
+    wake_event: Option<WakeEvent>,
     /// Bulk lane sender (ticks and book updates), kept for queue-depth stats.
     event_tx: Option<mpsc::Sender<TransportEvent>>,
     /// Priority lane sender (trade and bar events), kept for queue-depth stats.
@@ -166,17 +223,33 @@ impl PipeConnection {
         event_tx: Option<mpsc::Sender<TransportEvent>>,
         priority_tx: Option<mpsc::Sender<TransportEvent>>,
     ) -> Result<Self> {
+        Self::connect_with_priority_and_wake(config, event_tx, priority_tx, None).await
+    }
+
+    /// Connect to a Windows Named Pipe server and open an optional named wake
+    /// event that is signalled after every successful request write.
+    pub async fn connect_with_priority_and_wake(
+        config: ConnectionConfig,
+        event_tx: Option<mpsc::Sender<TransportEvent>>,
+        priority_tx: Option<mpsc::Sender<TransportEvent>>,
+        wake_event_name: Option<&str>,
+    ) -> Result<Self> {
         let client = connect_named_pipe(
             &config.pipe_name,
             config.connect_retries,
             config.connect_retry_delay,
         )
         .await?;
-        Ok(Self::from_stream_with_priority(
+        let wake_event = match wake_event_name {
+            Some(name) => Some(WakeEvent::open(name)?),
+            None => None,
+        };
+        Ok(Self::from_stream_with_priority_and_wake(
             client,
             config,
             event_tx,
             priority_tx,
+            wake_event,
         ))
     }
 }
@@ -200,10 +273,29 @@ impl PipeConnection {
         event_tx: Option<mpsc::Sender<TransportEvent>>,
         priority_tx: Option<mpsc::Sender<TransportEvent>>,
     ) -> Self {
+        Self::from_stream_with_priority_and_wake(
+            stream,
+            config,
+            event_tx,
+            priority_tx,
+            #[cfg(windows)]
+            None,
+        )
+    }
+
+    fn from_stream_with_priority_and_wake<S: AsyncRead + AsyncWrite + Send + Unpin + 'static>(
+        stream: S,
+        config: ConnectionConfig,
+        event_tx: Option<mpsc::Sender<TransportEvent>>,
+        priority_tx: Option<mpsc::Sender<TransportEvent>>,
+        #[cfg(windows)] wake_event: Option<WakeEvent>,
+    ) -> Self {
         let depth_event_tx = event_tx.clone();
         let depth_priority_tx = priority_tx.clone();
         let (mut reader, writer) = split(stream);
+        static NEXT_CONN_ID: AtomicU64 = AtomicU64::new(1);
         let shared = Arc::new(ConnectionShared {
+            trace_conn_id: NEXT_CONN_ID.fetch_add(1, Ordering::Relaxed),
             alive: AtomicBool::new(true),
             next_req_id: AtomicU32::new(1),
             pending: Mutex::new(HashMap::new()),
@@ -219,6 +311,11 @@ impl PipeConnection {
                     Ok(frame) => frame,
                     Err(_) => break,
                 };
+                crate::latency_trace::record(
+                    crate::latency_trace::TracePoint::T9FrameRead,
+                    task_shared.trace_conn_id,
+                    frame.header.request_id,
+                );
 
                 let kind = frame.header.kind;
                 let id = frame.header.id;
@@ -297,6 +394,8 @@ impl PipeConnection {
             shared,
             reader_task: Mutex::new(Some(reader_task)),
             config,
+            #[cfg(windows)]
+            wake_event,
             event_tx: depth_event_tx,
             priority_tx: depth_priority_tx,
             closed_tx,
@@ -327,20 +426,12 @@ impl PipeConnection {
     }
 
     pub fn last_request_timings(&self) -> (u64, u64, u64) {
-        (
-            self.shared
-                .metrics
-                .last_write_start_us
-                .load(Ordering::Relaxed),
-            self.shared
-                .metrics
-                .last_write_end_us
-                .load(Ordering::Relaxed),
-            self.shared
-                .metrics
-                .last_response_at_us
-                .load(Ordering::Relaxed),
-        )
+        *self
+            .shared
+            .metrics
+            .last_request_timings
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
     }
 
     pub fn stats(&self) -> Mt5Stats {
@@ -413,47 +504,84 @@ impl PipeConnection {
             );
         }
 
-        let write_ok = {
-            let mut writer = self.writer.lock().await;
+        let deadline = tokio::time::Instant::now() + timeout;
+
+        enum WriteStatus {
+            Ok,
+            Error,
+            TimedOut,
+        }
+
+        let (write_status, write_start_us, write_end_us) = {
+            let Ok(mut writer) = tokio::time::timeout_at(deadline, self.writer.lock()).await else {
+                let mut guard = self.shared.pending.lock().await;
+                guard.remove(&req_id);
+                return RequestOutcome::SendFailed;
+            };
             if !self.is_alive() {
                 let mut guard = self.shared.pending.lock().await;
                 guard.remove(&req_id);
                 return RequestOutcome::NotConnected;
             }
-            self.shared
-                .metrics
-                .last_write_start_us
-                .store(self.shared.metrics.now_us(), Ordering::Relaxed);
-            let res = write_frame(
-                &mut *writer,
-                PacketKind::Request,
-                cmd as u16,
-                0,
-                req_id,
-                payload,
+            let write_start_us = self.shared.metrics.now_us();
+            let res = tokio::time::timeout_at(
+                deadline,
+                write_frame(
+                    &mut *writer,
+                    PacketKind::Request,
+                    cmd as u16,
+                    0,
+                    req_id,
+                    payload,
+                ),
             )
-            .await
-            .is_ok();
-            self.shared
-                .metrics
-                .last_write_end_us
-                .store(self.shared.metrics.now_us(), Ordering::Relaxed);
-            res
+            .await;
+            let write_end_us = self.shared.metrics.now_us();
+            let status = match res {
+                Ok(Ok(())) => {
+                    crate::latency_trace::record(
+                        crate::latency_trace::TracePoint::T2PipeWriteDone,
+                        self.shared.trace_conn_id,
+                        req_id,
+                    );
+                    #[cfg(windows)]
+                    if let Some(ev) = &self.wake_event {
+                        ev.signal();
+                    }
+                    WriteStatus::Ok
+                }
+                Ok(Err(_)) => WriteStatus::Error,
+                Err(_) => WriteStatus::TimedOut,
+            };
+            (status, write_start_us, write_end_us)
         };
 
-        if !write_ok {
-            self.kill().await;
-            let mut guard = self.shared.pending.lock().await;
-            guard.remove(&req_id);
-            return RequestOutcome::SendFailed;
+        match write_status {
+            WriteStatus::Ok => {}
+            WriteStatus::Error => {
+                self.kill().await;
+                let mut guard = self.shared.pending.lock().await;
+                guard.remove(&req_id);
+                return RequestOutcome::SendFailed;
+            }
+            WriteStatus::TimedOut => {
+                self.kill().await;
+                let mut guard = self.shared.pending.lock().await;
+                guard.remove(&req_id);
+                return RequestOutcome::UnknownExecution;
+            }
         }
 
-        let outcome = match tokio::time::timeout(timeout, rx).await {
+        let outcome = match tokio::time::timeout_at(deadline, rx).await {
             Ok(Ok((status, data))) => {
-                self.shared
+                let response_at_us = self.shared.metrics.now_us();
+                *self
+                    .shared
                     .metrics
-                    .last_response_at_us
-                    .store(self.shared.metrics.now_us(), Ordering::Relaxed);
+                    .last_request_timings
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner()) =
+                    (write_start_us, write_end_us, response_at_us);
                 if status < 0 {
                     self.shared
                         .metrics
@@ -472,13 +600,77 @@ impl PipeConnection {
             }
         };
 
+        crate::latency_trace::record(
+            crate::latency_trace::TracePoint::T10CallerResumed,
+            self.shared.trace_conn_id,
+            req_id,
+        );
         outcome
+    }
+
+    /// Send a request frame without awaiting a correlated response.
+    ///
+    /// Allocates a pipe `request_id`, writes the frame, and returns the id.
+    /// No `PendingEntry` is recorded, so any reply from the peer is treated
+    /// as an orphan by the reader task. The caller correlates the outcome
+    /// out of band (for example through the trade-event stream).
+    pub async fn send_request_nowait(
+        &self,
+        cmd: ProtocolCmd,
+        status: i32,
+        payload: &[u8],
+    ) -> Result<u32> {
+        if !self.is_alive() {
+            self.shared
+                .metrics
+                .last_error
+                .store(MT5_ERR_PIPE_DISCONNECTED, Ordering::Relaxed);
+            return Err(Mt5Error::TransmissionFailed(
+                "Bridge pipe is disconnected".to_string(),
+            ));
+        }
+
+        self.shared
+            .metrics
+            .requests_total
+            .fetch_add(1, Ordering::Relaxed);
+
+        let mut req_id = self.shared.next_req_id.fetch_add(1, Ordering::Relaxed);
+        if req_id == 0 {
+            req_id = self.shared.next_req_id.fetch_add(1, Ordering::Relaxed);
+        }
+
+        let mut writer = self.writer.lock().await;
+        if !self.is_alive() {
+            return Err(Mt5Error::TransmissionFailed(
+                "Bridge pipe is disconnected".to_string(),
+            ));
+        }
+
+        write_frame(
+            &mut *writer,
+            PacketKind::Request,
+            cmd as u16,
+            status,
+            req_id,
+            payload,
+        )
+        .await?;
+
+        #[cfg(windows)]
+        if let Some(ev) = &self.wake_event {
+            ev.signal();
+        }
+
+        Ok(req_id)
     }
 }
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::disallowed_methods)]
     use super::*;
+    use crate::ffi::PIPE_FLAG_ORDER_ASYNC;
     use crate::protocol::{read_frame, write_frame};
 
     #[tokio::test]
@@ -566,6 +758,36 @@ mod tests {
             .await;
         assert_eq!(out, RequestOutcome::UnknownExecution);
         server_task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn send_request_nowait_writes_frame_and_returns_id_without_pending() {
+        let (client_stream, mut server_stream) = tokio::io::duplex(4096);
+        let conn = PipeConnection::from_stream(client_stream, ConnectionConfig::default(), None);
+
+        let server_task = tokio::spawn(async move {
+            let req = read_frame(&mut server_stream).await.unwrap();
+            assert_eq!(req.header.kind, PacketKind::Request as u8);
+            let id = req.header.id;
+            let status = req.header.status;
+            assert_eq!(id, ProtocolCmd::OrderSend as u16);
+            assert_eq!(status, PIPE_FLAG_ORDER_ASYNC);
+            assert_eq!(req.payload, b"order");
+            req.header.request_id
+        });
+
+        let req_id = conn
+            .send_request_nowait(ProtocolCmd::OrderSend, PIPE_FLAG_ORDER_ASYNC, b"order")
+            .await
+            .unwrap();
+        assert_ne!(req_id, 0);
+        let server_id = server_task.await.unwrap();
+        assert_eq!(server_id, req_id);
+        // No PendingEntry is recorded, so nothing is awaiting a reply.
+        assert_eq!(conn.orphan_count(), 0);
+
+        conn.kill().await;
+        assert!(!conn.is_alive());
     }
 
     #[tokio::test]
@@ -826,5 +1048,32 @@ mod tests {
 
         server_task.await.unwrap();
         conn.kill().await;
+    }
+
+    #[tokio::test]
+    async fn request_write_timeout_kills_connection_and_returns_unknown_execution() {
+        // Tiny duplex buffer (16 bytes) with no reader causes write_frame to stall.
+        let (client_stream, _server_stream) = tokio::io::duplex(16);
+        let conn = PipeConnection::from_stream(client_stream, ConnectionConfig::default(), None);
+
+        let payload = vec![0xABu8; 256];
+        let out = conn
+            .request(ProtocolCmd::OrderSend, &payload, Duration::from_millis(50))
+            .await;
+        assert_eq!(out, RequestOutcome::UnknownExecution);
+        assert!(!conn.is_alive());
+    }
+
+    #[tokio::test]
+    async fn request_writer_lock_timeout_returns_send_failed_without_killing() {
+        let (client_stream, _server_stream) = tokio::io::duplex(1024);
+        let conn = PipeConnection::from_stream(client_stream, ConnectionConfig::default(), None);
+
+        let _held_lock = conn.writer.lock().await;
+        let out = conn
+            .request(ProtocolCmd::Ping, &[], Duration::from_millis(30))
+            .await;
+        assert_eq!(out, RequestOutcome::SendFailed);
+        assert!(conn.is_alive());
     }
 }

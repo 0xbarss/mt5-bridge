@@ -283,7 +283,7 @@ fn utc_date() -> i64 {
         .unwrap_or_default();
     let secs = now.as_secs() as i64;
     // Days since epoch; crude but sufficient for daily reset boundaries without a
-    // hard chrono dependency in the risk crate core.
+    // hard time dependency in the risk crate core.
     let days = secs / 86400;
     // Approximate YYYYMMDD: only used for equality comparison across calls.
     days * 10000
@@ -291,6 +291,7 @@ fn utc_date() -> i64 {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::disallowed_methods)]
     use super::*;
     use crate::types::OrderType;
     use std::collections::HashSet;
@@ -333,6 +334,12 @@ mod tests {
             expiration: None,
             magic: None,
             client_order_id: None,
+            stop_limit: 0.0,
+            type_filling: None,
+            type_time: None,
+            position: None,
+            position_by: None,
+            trade_action: None,
         }
     }
 

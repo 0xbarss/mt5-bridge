@@ -15,8 +15,9 @@ use crate::client::Mt5Client;
 use crate::error::Result;
 use crate::gateway::executor::BlockingExecutor;
 use crate::types::{
-    AccountInfo, Bar, CopyTicksFlags, Deal, HistoryOrder, Rate, TerminalInfo, Tick, Timeframe,
-    VersionInfo,
+    AccountInfo, Bar, CopyTicksFlags, Deal, HistoryOrder, KillSwitchState, KillSwitchStatus,
+    OrderBookSnapshot, OrderCheckResult, OrderRequest, Rate, TerminalInfo, Tick, Timeframe,
+    TradeResult, TradeSide, VersionInfo,
 };
 use std::sync::Arc;
 use std::time::Duration;
@@ -289,10 +290,138 @@ impl AsyncMt5Client {
             })
             .await
     }
+
+    /// Calculate the margin required for a hypothetical market order.
+    ///
+    /// Wraps [`Mt5Client::order_calc_margin`] in a blocking task.
+    pub async fn order_calc_margin(
+        &self,
+        side: TradeSide,
+        symbol: &str,
+        volume: f64,
+        price: f64,
+    ) -> Result<f64> {
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        self.pool
+            .run(Duration::from_secs(10), "order_calc_margin", move || {
+                inner.order_calc_margin(side, &symbol, volume, price)
+            })
+            .await
+    }
+
+    /// Calculate the profit of a hypothetical market order.
+    ///
+    /// Wraps [`Mt5Client::order_calc_profit`] in a blocking task.
+    pub async fn order_calc_profit(
+        &self,
+        side: TradeSide,
+        symbol: &str,
+        volume: f64,
+        open: f64,
+        close: f64,
+    ) -> Result<f64> {
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        self.pool
+            .run(Duration::from_secs(10), "order_calc_profit", move || {
+                inner.order_calc_profit(side, &symbol, volume, open, close)
+            })
+            .await
+    }
+
+    /// Dry-run a hypothetical market order against the terminal's pre-trade checks.
+    ///
+    /// Wraps [`Mt5Client::order_check`] in a blocking task.
+    pub async fn order_check(
+        &self,
+        side: TradeSide,
+        symbol: &str,
+        volume: f64,
+        price: f64,
+    ) -> Result<OrderCheckResult> {
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        self.pool
+            .run(Duration::from_secs(10), "order_check", move || {
+                inner.order_check(side, &symbol, volume, price)
+            })
+            .await
+    }
+
+    /// Calculate the lot size for a given risk percentage and stop distance.
+    ///
+    /// Wraps [`Mt5Client::calculate_lot_size`] in a blocking task.
+    pub async fn calculate_lot_size(
+        &self,
+        symbol: &str,
+        risk_percent: f64,
+        stop_distance: f64,
+        balance: f64,
+    ) -> Result<f64> {
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        self.pool
+            .run(Duration::from_secs(10), "calculate_lot_size", move || {
+                inner.calculate_lot_size(&symbol, risk_percent, stop_distance, balance)
+            })
+            .await
+    }
+
+    /// Query the runtime kill switch status from the EA.
+    ///
+    /// Wraps [`Mt5Client::kill_switch_status`] in a blocking task.
+    pub async fn kill_switch_status(&self) -> Result<KillSwitchStatus> {
+        let inner = Arc::clone(&self.inner);
+        self.pool
+            .run(Duration::from_secs(10), "kill_switch_status", move || {
+                inner.kill_switch_status()
+            })
+            .await
+    }
+
+    /// Set the runtime kill switch state on the EA.
+    ///
+    /// Wraps [`Mt5Client::kill_switch_set`] in a blocking task.
+    pub async fn kill_switch_set(&self, state: KillSwitchState, reason: &str) -> Result<()> {
+        let inner = Arc::clone(&self.inner);
+        let reason = reason.to_string();
+        self.pool
+            .run(Duration::from_secs(10), "kill_switch_set", move || {
+                inner.kill_switch_set(state, &reason)
+            })
+            .await
+    }
+
+    /// Query a one-shot DOM snapshot for a symbol.
+    ///
+    /// Wraps [`Mt5Client::book_get`] in a blocking task.
+    pub async fn book_get(&self, symbol: &str) -> Result<OrderBookSnapshot> {
+        let inner = Arc::clone(&self.inner);
+        let symbol = symbol.to_string();
+        self.pool
+            .run(Duration::from_secs(10), "book_get", move || {
+                inner.book_get(&symbol)
+            })
+            .await
+    }
+
+    /// Submit multiple trading orders in a single pipe round-trip.
+    ///
+    /// Wraps [`Mt5Client::order_send_batch`] in a blocking task.
+    pub async fn order_send_batch(&self, requests: Vec<OrderRequest>) -> Result<Vec<TradeResult>> {
+        let inner = Arc::clone(&self.inner);
+        self.pool
+            .run(Duration::from_secs(30), "order_send_batch", move || {
+                inner.order_send_batch(&requests)
+            })
+            .await
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::disallowed_methods)]
     use super::*;
 
     #[tokio::test]

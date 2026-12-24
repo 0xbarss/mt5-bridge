@@ -1,3 +1,4 @@
+#![allow(clippy::disallowed_methods)]
 //! Integration tests for bracket, break-even, and trailing-stop trade management (A4).
 //!
 //! Uses a mock [`TradingBackend`](crate::backend::TradingBackend) to capture
@@ -58,6 +59,9 @@ impl TradingBackend for MockBackend {
         _magic: u64,
         stop_loss: Level,
         take_profit: Level,
+        _price: Level,
+        _expiration: Level,
+        _stoplimit: Level,
     ) -> Result<TradeResult> {
         self.modifies
             .lock()

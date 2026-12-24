@@ -1,4 +1,5 @@
 //! Python exception hierarchy and MT5 retcode helpers.
+#![allow(clippy::disallowed_methods)]
 
 use std::sync::Mutex;
 
@@ -157,7 +158,10 @@ fn error_code(err: &RustMt5Error) -> i32 {
         | RustMt5Error::OrdersFailed(status)
         | RustMt5Error::DealsFailed(status)
         | RustMt5Error::HistoryOrdersTotalFailed(status)
-        | RustMt5Error::HistoryOrdersFailed(status) => *status,
+        | RustMt5Error::HistoryOrdersFailed(status)
+        | RustMt5Error::OrderCalcMarginFailed { status, .. }
+        | RustMt5Error::OrderCalcProfitFailed { status, .. }
+        | RustMt5Error::OrderCheckFailed { status, .. } => *status,
         _ => -1,
     }
 }
@@ -273,6 +277,25 @@ pub(crate) fn to_py_err(err: RustMt5Error) -> PyErr {
         | RustMt5Error::HistoryOrdersFailed(status) => make_err::<Mt5Error>(msg, |py, e| {
             set_attr(py, e, "status", status);
         }),
+        RustMt5Error::OrderCalcMarginFailed { symbol, status } => {
+            make_err::<Mt5Error>(msg, |py, e| {
+                set_attr(py, e, "symbol", symbol);
+                set_attr(py, e, "status", status);
+            })
+        }
+        RustMt5Error::OrderCalcProfitFailed { symbol, status } => {
+            make_err::<Mt5Error>(msg, |py, e| {
+                set_attr(py, e, "symbol", symbol);
+                set_attr(py, e, "status", status);
+            })
+        }
+        RustMt5Error::OrderCheckFailed { symbol, status } => make_err::<Mt5Error>(msg, |py, e| {
+            set_attr(py, e, "symbol", symbol);
+            set_attr(py, e, "status", status);
+        }),
+        RustMt5Error::KillSwitchRejected(reason) => make_err::<Mt5Error>(msg, |py, e| {
+            set_attr(py, e, "reason", reason);
+        }),
         RustMt5Error::SymbolInfoFailed(symbol)
         | RustMt5Error::SymbolTickFailed(symbol)
         | RustMt5Error::SymbolSelectFailed(symbol) => make_err::<Mt5Error>(msg, |py, e| {
@@ -308,7 +331,6 @@ pub(crate) fn to_py_err(err: RustMt5Error) -> PyErr {
 }
 
 /// Convert a Rust [`mt5_bridge::StreamError`] into a Python [`StreamError`] subclass.
-#[cfg(feature = "async")]
 pub(crate) fn stream_err_to_py(err: mt5_bridge::StreamError) -> PyErr {
     let msg = err.to_string();
     match err {

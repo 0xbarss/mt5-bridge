@@ -1,3 +1,8 @@
+//+------------------------------------------------------------------+
+//| MarketData_Dispatch.mqh                                          |
+//| MT5 Bridge — request dispatch router.                            |
+//+------------------------------------------------------------------+
+
 bool DispatchRequest(long h) {
     // Read 16-byte request header: [uint32 length][uint8 kind][uint8 _pad][uint16 id][int32 status][uint32 request_id]
     uchar hdr[];
@@ -10,6 +15,8 @@ bool DispatchRequest(long h) {
 
     g_current_cmd    = cmd;
     g_current_req_id = req_id;
+    g_current_req_flags = UnpackU32(hdr, 8);
+    TraceStamp(4, req_id);
 
     if (pay_len > MAX_PAYLOAD_SIZE) {
         Print("MT5Bridge: request payload length ", pay_len, " exceeds limit (", MAX_PAYLOAD_SIZE, ") for cmd=", cmd, " req_id=", g_current_req_id);
@@ -30,10 +37,11 @@ bool DispatchRequest(long h) {
 
     switch (cmd) {
         case CMD_INIT:              HandleInit(h, payload, pay_len);              break;
-        case CMD_SHUTDOWN:          HandleShutdown(h); return false;  /* disconnect */
+        case CMD_SHUTDOWN:          HandleShutdown(h); return true;   /* deferred disconnect */
         case CMD_RATES:             HandleCopyRates(h, payload, pay_len);         break;
         case CMD_ACCOUNT:           HandleAccount(h);                             break;
-        case CMD_ORDER_SEND:        HandleOrderSend(h, payload, pay_len);         break;
+        case CMD_ORDER_SEND:        HandleOrderSend(h, payload, pay_len, (g_current_req_flags & PIPE_FLAG_ORDER_ASYNC) != 0); break;
+        case CMD_ORDER_SEND_BATCH:  HandleOrderSendBatch(h, payload, pay_len);    break;
         case CMD_ORDER_CLOSE:       HandleOrderClose(h, payload, pay_len);        break;
         case CMD_ORDER_MODIFY:      HandleOrderModify(h, payload, pay_len);       break;
         case CMD_SYM_TICK:          HandleSymbolInfoTick(h, payload, pay_len);    break;
@@ -43,6 +51,7 @@ bool DispatchRequest(long h) {
         case CMD_DEALS_GET:         HandleDealsGet(h, payload, pay_len);         break;
         case CMD_HISTORY_ORDERS_TOTAL: HandleHistoryOrdersTotal(h, payload, pay_len); break;
         case CMD_HISTORY_ORDERS_GET: HandleHistoryOrdersGet(h, payload, pay_len);   break;
+#ifndef MT5BRIDGE_SERVICE
         case CMD_SUBSCRIBE_TICKS:   HandleSubscribeTicks(h, payload, pay_len);   break;
         case CMD_UNSUBSCRIBE_TICKS: HandleUnsubscribeTicks(h, payload, pay_len); break;
         case CMD_SUBSCRIBE_TRADE:   HandleSubscribeTrade(h);                     break;
@@ -51,6 +60,7 @@ bool DispatchRequest(long h) {
         case CMD_UNSUBSCRIBE_BOOK:  HandleUnsubscribeBook(h, payload, pay_len);  break;
         case CMD_SUBSCRIBE_BARS:    HandleSubscribeBars(h, payload, pay_len);    break;
         case CMD_UNSUBSCRIBE_BARS:  HandleUnsubscribeBars(h, payload, pay_len);  break;
+#endif
         case CMD_PING:              HandlePing(h);                               break;
         case CMD_SYMBOLS_TOTAL:     HandleSymbolsTotal(h);                       break;
         case CMD_SYMBOLS_GET:       HandleSymbolsGet(h, payload, pay_len);       break;
@@ -60,6 +70,11 @@ bool DispatchRequest(long h) {
         case CMD_STATS:              HandleStats(h);                             break;
         case CMD_TERMINAL_INFO:      HandleTerminalInfo(h);                      break;
         case CMD_VERSION:            HandleVersion(h);                           break;
+        case CMD_ORDER_CALC_MARGIN:  HandleOrderCalcMargin(h, payload, pay_len); break;
+        case CMD_ORDER_CALC_PROFIT:  HandleOrderCalcProfit(h, payload, pay_len); break;
+        case CMD_ORDER_CHECK:        HandleOrderCheck(h, payload, pay_len);      break;
+        case CMD_BOOK_GET:           HandleBookGet(h, payload, pay_len);         break;
+        case CMD_KILL_SWITCH:        HandleKillSwitch(h, payload, pay_len);      break;
         case CMD_RATES_FROM:         HandleCopyRatesFrom(h, payload, pay_len);   break;
         case CMD_RATES_FROM_POS:     HandleCopyRatesFromPos(h, payload, pay_len); break;
         case CMD_TICKS_FROM:         HandleCopyTicksFrom(h, payload, pay_len);    break;
@@ -69,5 +84,6 @@ bool DispatchRequest(long h) {
             SendError(h);
             break;
     }
+    TraceStamp(7, req_id);
     return true;
 }

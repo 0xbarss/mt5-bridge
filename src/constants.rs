@@ -45,6 +45,7 @@ pub const DEFAULT_MAGIC: u64 = 424242;
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::disallowed_methods)]
     use super::*;
     use static_assertions::const_assert;
 

@@ -1,5 +1,5 @@
 use crate::error::{Mt5Error, Result};
-use crate::types::order_enums::OrderType;
+use crate::types::order_enums::{FillingMode, OrderType, OrderTypeTime, TradeAction};
 use crate::types::symbol::SymbolInfo;
 use crate::types::wire_id::{
     truncate_utf8, wire_id, MAX_CLIENT_ORDER_ID_BYTES, MT5_COMMENT_MAX_BYTES, WIRE_COMMENT_PREFIX,
@@ -21,6 +21,25 @@ pub struct OrderRequest {
     pub expiration: Option<i64>,
     pub magic: Option<u64>,
     pub client_order_id: Option<String>,
+    /// Trigger price for stop-limit orders (0 for all other order types).
+    #[serde(default)]
+    pub stop_limit: f64,
+    /// Caller-selected filling policy; `None` lets the EA choose per symbol.
+    #[serde(default)]
+    pub type_filling: Option<FillingMode>,
+    /// Caller-selected lifetime policy; `None` lets the EA choose.
+    #[serde(default)]
+    pub type_time: Option<OrderTypeTime>,
+    /// Position ticket for close-by operations.
+    #[serde(default)]
+    pub position: Option<u64>,
+    /// Opposite position ticket for close-by operations.
+    #[serde(default)]
+    pub position_by: Option<u64>,
+    /// Trade request action; `None` defaults to `Deal`. `CloseBy` requires
+    /// both `position` and `position_by` to be set.
+    #[serde(default)]
+    pub trade_action: Option<TradeAction>,
 }
 
 impl OrderRequest {
@@ -38,6 +57,12 @@ impl OrderRequest {
             expiration: None,
             magic: None,
             client_order_id: None,
+            stop_limit: 0.0,
+            type_filling: None,
+            type_time: None,
+            position: None,
+            position_by: None,
+            trade_action: None,
         }
     }
 
@@ -55,6 +80,12 @@ impl OrderRequest {
             expiration: None,
             magic: None,
             client_order_id: None,
+            stop_limit: 0.0,
+            type_filling: None,
+            type_time: None,
+            position: None,
+            position_by: None,
+            trade_action: None,
         }
     }
 
@@ -77,6 +108,12 @@ impl OrderRequest {
             expiration: None,
             magic: None,
             client_order_id: None,
+            stop_limit: 0.0,
+            type_filling: None,
+            type_time: None,
+            position: None,
+            position_by: None,
+            trade_action: None,
         }
     }
 
@@ -120,6 +157,36 @@ impl OrderRequest {
         self
     }
 
+    pub fn stop_limit(mut self, stop_limit: f64) -> Self {
+        self.stop_limit = stop_limit;
+        self
+    }
+
+    pub fn type_filling(mut self, mode: FillingMode) -> Self {
+        self.type_filling = Some(mode);
+        self
+    }
+
+    pub fn type_time(mut self, mode: OrderTypeTime) -> Self {
+        self.type_time = Some(mode);
+        self
+    }
+
+    pub fn position(mut self, position: u64) -> Self {
+        self.position = Some(position);
+        self
+    }
+
+    pub fn position_by(mut self, position_by: u64) -> Self {
+        self.position_by = Some(position_by);
+        self
+    }
+
+    pub fn trade_action(mut self, action: TradeAction) -> Self {
+        self.trade_action = Some(action);
+        self
+    }
+
     // ---- Typed constructors (alongside the primitive API) ----
 
     /// Create a new market Buy order request with typed units.
@@ -136,6 +203,12 @@ impl OrderRequest {
             expiration: None,
             magic: None,
             client_order_id: None,
+            stop_limit: 0.0,
+            type_filling: None,
+            type_time: None,
+            position: None,
+            position_by: None,
+            trade_action: None,
         }
     }
 
@@ -153,6 +226,12 @@ impl OrderRequest {
             expiration: None,
             magic: None,
             client_order_id: None,
+            stop_limit: 0.0,
+            type_filling: None,
+            type_time: None,
+            position: None,
+            position_by: None,
+            trade_action: None,
         }
     }
 
@@ -175,6 +254,12 @@ impl OrderRequest {
             expiration: None,
             magic: None,
             client_order_id: None,
+            stop_limit: 0.0,
+            type_filling: None,
+            type_time: None,
+            position: None,
+            position_by: None,
+            trade_action: None,
         }
     }
 
@@ -255,6 +340,12 @@ impl OrderRequest {
             expiration: None,
             magic: None,
             client_order_id: None,
+            stop_limit: 0.0,
+            type_filling: None,
+            type_time: None,
+            position: None,
+            position_by: None,
+            trade_action: None,
         }
     }
 
@@ -275,6 +366,12 @@ impl OrderRequest {
             expiration: None,
             magic: None,
             client_order_id: None,
+            stop_limit: 0.0,
+            type_filling: None,
+            type_time: None,
+            position: None,
+            position_by: None,
+            trade_action: None,
         }
     }
 }
@@ -317,6 +414,12 @@ pub struct OrderRequestBuilder {
     expiration: Option<i64>,
     magic: Option<u64>,
     client_order_id: Option<String>,
+    stop_limit: f64,
+    type_filling: Option<FillingMode>,
+    type_time: Option<OrderTypeTime>,
+    position: Option<u64>,
+    position_by: Option<u64>,
+    trade_action: Option<TradeAction>,
 }
 
 impl OrderRequestBuilder {
@@ -339,6 +442,12 @@ impl OrderRequestBuilder {
             expiration: None,
             magic: None,
             client_order_id: None,
+            stop_limit: 0.0,
+            type_filling: None,
+            type_time: None,
+            position: None,
+            position_by: None,
+            trade_action: None,
         }
     }
 
@@ -390,6 +499,36 @@ impl OrderRequestBuilder {
         self
     }
 
+    pub fn stop_limit(mut self, stop_limit: f64) -> Self {
+        self.stop_limit = stop_limit;
+        self
+    }
+
+    pub fn type_filling(mut self, mode: FillingMode) -> Self {
+        self.type_filling = Some(mode);
+        self
+    }
+
+    pub fn type_time(mut self, mode: OrderTypeTime) -> Self {
+        self.type_time = Some(mode);
+        self
+    }
+
+    pub fn position(mut self, position: u64) -> Self {
+        self.position = Some(position);
+        self
+    }
+
+    pub fn position_by(mut self, position_by: u64) -> Self {
+        self.position_by = Some(position_by);
+        self
+    }
+
+    pub fn trade_action(mut self, action: TradeAction) -> Self {
+        self.trade_action = Some(action);
+        self
+    }
+
     /// Build the [`OrderRequest`], running validation first.
     ///
     /// Returns an error if the request fails [`OrderRequest::validate`]
@@ -407,6 +546,12 @@ impl OrderRequestBuilder {
             expiration: self.expiration,
             magic: self.magic,
             client_order_id: self.client_order_id,
+            stop_limit: self.stop_limit,
+            type_filling: self.type_filling,
+            type_time: self.type_time,
+            position: self.position,
+            position_by: self.position_by,
+            trade_action: self.trade_action,
         };
         req.validate()?;
         Ok(req)
@@ -495,24 +640,138 @@ impl OrderRequest {
                 self.take_profit
             )));
         }
+        if self.stop_limit < 0.0 || self.stop_limit.is_nan() || self.stop_limit.is_infinite() {
+            return Err(Mt5Error::Other(format!(
+                "Invalid stop limit {}: stop limit cannot be negative or NaN",
+                self.stop_limit
+            )));
+        }
+        if self.price > 0.0 && !self.order_type.is_pending() {
+            match self.order_type {
+                OrderType::Buy => {
+                    if self.stop_loss > 0.0 && self.stop_loss >= self.price {
+                        return Err(Mt5Error::Other(format!(
+                            "Invalid stop loss {}: for a Buy order SL must be below entry price {}",
+                            self.stop_loss, self.price
+                        )));
+                    }
+                    if self.take_profit > 0.0 && self.take_profit <= self.price {
+                        return Err(Mt5Error::Other(format!(
+                            "Invalid take profit {}: for a Buy order TP must be above entry price {}",
+                            self.take_profit, self.price
+                        )));
+                    }
+                }
+                OrderType::Sell => {
+                    if self.stop_loss > 0.0 && self.stop_loss <= self.price {
+                        return Err(Mt5Error::Other(format!(
+                            "Invalid stop loss {}: for a Sell order SL must be above entry price {}",
+                            self.stop_loss, self.price
+                        )));
+                    }
+                    if self.take_profit > 0.0 && self.take_profit >= self.price {
+                        return Err(Mt5Error::Other(format!(
+                            "Invalid take profit {}: for a Sell order TP must be below entry price {}",
+                            self.take_profit, self.price
+                        )));
+                    }
+                }
+                _ => {}
+            }
+        }
+        if matches!(
+            self.order_type,
+            OrderType::BuyStopLimit | OrderType::SellStopLimit
+        ) && self.stop_limit <= 0.0
+        {
+            return Err(Mt5Error::Other(format!(
+                "Stop-limit order requires a positive stop limit price (got {})",
+                self.stop_limit
+            )));
+        }
+        if matches!(
+            self.type_time,
+            Some(OrderTypeTime::Specified | OrderTypeTime::SpecifiedDay)
+        ) {
+            match self.expiration {
+                Some(exp) if exp > 0 => {}
+                _ => {
+                    return Err(Mt5Error::Other(
+                        "Specified order expiration requires a positive expiration timestamp"
+                            .to_string(),
+                    ))
+                }
+            }
+        }
+        if matches!(self.trade_action, Some(TradeAction::CloseBy)) {
+            match (self.position, self.position_by) {
+                (Some(p), Some(pb)) if p > 0 && pb > 0 => {}
+                _ => {
+                    return Err(Mt5Error::Other(
+                        "Close-By order requires both position and position_by to be set"
+                            .to_string(),
+                    ))
+                }
+            }
+        }
         Ok(())
     }
 
-    /// Additional checks that apply to an order **on its way to the venue**.
+    /// Additional checks that apply to an order **on its way to the venue**, used by
+    /// [`crate::OrderManager::submit_order`] when [`crate::SafetyPolicy::require_stop_loss`] is set.
     ///
     /// A stop loss is mandatory: `0.0` is the "no stop" sentinel the terminal
     /// understands, so an order with it would be placed unprotected. The
-    /// Expert Advisor rejects such orders too, but the check belongs here as
-    /// well — one layer before the wire.
+    /// Expert Advisor rejects such orders too (`InpRequireStopLoss`), but the check
+    /// belongs here as well — one layer before the wire.
     pub fn validate_for_submit(&self) -> Result<(), Mt5Error> {
+        self.validate_for_submit_with_policy(true)
+    }
+
+    /// Submit-time validation with a configurable stop-loss requirement.
+    ///
+    /// `require_stop_loss = false` permits protective-stop-free orders when the
+    /// EA policy allows it; all other request validation still applies.
+    pub fn validate_for_submit_with_policy(&self, require_stop_loss: bool) -> Result<(), Mt5Error> {
         self.validate()?;
-        if self.stop_loss <= 0.0 {
+        if require_stop_loss && self.stop_loss <= 0.0 {
             return Err(Mt5Error::Other(format!(
                 "Invalid stop loss {}: a stop loss is required for every order",
                 self.stop_loss
             )));
         }
         Ok(())
+    }
+
+    /// Deterministic canonical fingerprint of every execution-relevant field.
+    ///
+    /// Two requests with the same fingerprint are equivalent for idempotency
+    /// and reconciliation comparisons. The decimal formatting is fixed so the
+    /// same string can be reproduced by the EA-side cache validation.
+    ///
+    /// The fingerprint uses the raw `comment` field rather than [`Self::effective_comment`]
+    /// because `client_order_id` is the idempotency lookup key (compared separately
+    /// before the fingerprint check) and must not influence the fingerprint itself.
+    pub fn canonical_fingerprint(&self) -> String {
+        format!(
+            "v1|symbol={}|type={}|volume={:.8}|price={:.8}|sl={:.8}|tp={:.8}|stop_limit={:.8}|comment={}|deviation={}|expiration={}|magic={}|filling={}|time={}|position={}|position_by={}|trade_action={}",
+            self.symbol.to_ascii_uppercase(),
+            self.order_type as i32,
+            self.volume,
+            self.price,
+            self.stop_loss,
+            self.take_profit,
+            self.stop_limit,
+            self.comment,
+            self.deviation.unwrap_or(10),
+            self.expiration.unwrap_or(0),
+            self.magic.unwrap_or(0),
+            self.type_filling.map_or(0, |m| m.wire_code()),
+            self.type_time.map_or(0, |m| m.wire_code()),
+            self.position.unwrap_or(0),
+            self.position_by.unwrap_or(0),
+            self.trade_action.map_or(0, |a| a.wire_code()),
+        )
     }
 
     /// Validates the order request against live symbol specifications:
@@ -553,7 +812,212 @@ impl OrderRequest {
                     )));
                 }
             }
+            if self.stop_limit > 0.0 {
+                let steps = self.stop_limit / info.trade_tick_size;
+                if (steps - steps.round()).abs() > 1e-4 {
+                    return Err(Mt5Error::Other(format!(
+                        "Stop limit {} is not aligned to tick size {}",
+                        self.stop_limit, info.trade_tick_size
+                    )));
+                }
+            }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validate_for_submit_with_policy_allows_no_sl_when_opted_out() {
+        let req = OrderRequest::buy("EURUSD", 0.1); // stop_loss = 0.0
+        assert!(req.validate_for_submit_with_policy(false).is_ok());
+    }
+
+    #[test]
+    fn validate_for_submit_with_policy_rejects_no_sl_when_required() {
+        let req = OrderRequest::buy("EURUSD", 0.1); // stop_loss = 0.0
+        let err = req.validate_for_submit_with_policy(true).unwrap_err();
+        assert!(
+            err.to_string().contains("stop loss is required"),
+            "error should mention stop loss: {err}"
+        );
+    }
+
+    #[test]
+    fn validate_for_submit_with_policy_accepts_sl_when_required() {
+        let req = OrderRequest::buy("EURUSD", 0.1).stop_loss(1.0800);
+        assert!(req.validate_for_submit_with_policy(true).is_ok());
+    }
+
+    #[test]
+    fn validate_for_submit_rejects_no_sl_by_default() {
+        let req = OrderRequest::buy("EURUSD", 0.1); // stop_loss = 0.0
+        let err = req.validate_for_submit().unwrap_err();
+        assert!(
+            err.to_string().contains("stop loss is required"),
+            "error should mention stop loss: {err}"
+        );
+    }
+
+    // --- Stop loss / take profit must be on the correct side of entry price ---
+
+    #[test]
+    fn validate_rejects_buy_sl_at_or_above_price() {
+        let req = OrderRequest::buy("EURUSD", 0.1)
+            .price(1.0800)
+            .stop_loss(1.0800);
+        let err = req.validate().unwrap_err();
+        assert!(
+            err.to_string().contains("SL must be below entry price"),
+            "error should mention SL below price: {err}"
+        );
+    }
+
+    #[test]
+    fn validate_rejects_buy_sl_above_price() {
+        let req = OrderRequest::buy("EURUSD", 0.1)
+            .price(1.0800)
+            .stop_loss(1.0850);
+        let err = req.validate().unwrap_err();
+        assert!(
+            err.to_string().contains("SL must be below entry price"),
+            "error should mention SL below price: {err}"
+        );
+    }
+
+    #[test]
+    fn validate_accepts_buy_sl_below_price() {
+        let req = OrderRequest::buy("EURUSD", 0.1)
+            .price(1.0800)
+            .stop_loss(1.0750);
+        assert!(req.validate().is_ok());
+    }
+
+    #[test]
+    fn validate_rejects_buy_tp_at_or_below_price() {
+        let req = OrderRequest::buy("EURUSD", 0.1)
+            .price(1.0800)
+            .take_profit(1.0800);
+        let err = req.validate().unwrap_err();
+        assert!(
+            err.to_string().contains("TP must be above entry price"),
+            "error should mention TP above price: {err}"
+        );
+    }
+
+    #[test]
+    fn validate_accepts_buy_tp_above_price() {
+        let req = OrderRequest::buy("EURUSD", 0.1)
+            .price(1.0800)
+            .take_profit(1.0850);
+        assert!(req.validate().is_ok());
+    }
+
+    #[test]
+    fn validate_rejects_sell_sl_at_or_below_price() {
+        let req = OrderRequest::sell("EURUSD", 0.1)
+            .price(1.0800)
+            .stop_loss(1.0800);
+        let err = req.validate().unwrap_err();
+        assert!(
+            err.to_string().contains("SL must be above entry price"),
+            "error should mention SL above price: {err}"
+        );
+    }
+
+    #[test]
+    fn validate_rejects_sell_sl_below_price() {
+        let req = OrderRequest::sell("EURUSD", 0.1)
+            .price(1.0800)
+            .stop_loss(1.0750);
+        let err = req.validate().unwrap_err();
+        assert!(
+            err.to_string().contains("SL must be above entry price"),
+            "error should mention SL above price: {err}"
+        );
+    }
+
+    #[test]
+    fn validate_accepts_sell_sl_above_price() {
+        let req = OrderRequest::sell("EURUSD", 0.1)
+            .price(1.0800)
+            .stop_loss(1.0850);
+        assert!(req.validate().is_ok());
+    }
+
+    #[test]
+    fn validate_rejects_sell_tp_at_or_above_price() {
+        let req = OrderRequest::sell("EURUSD", 0.1)
+            .price(1.0800)
+            .take_profit(1.0800);
+        let err = req.validate().unwrap_err();
+        assert!(
+            err.to_string().contains("TP must be below entry price"),
+            "error should mention TP below price: {err}"
+        );
+    }
+
+    #[test]
+    fn validate_accepts_sell_tp_below_price() {
+        let req = OrderRequest::sell("EURUSD", 0.1)
+            .price(1.0800)
+            .take_profit(1.0750);
+        assert!(req.validate().is_ok());
+    }
+
+    #[test]
+    fn validate_skips_sl_tp_side_check_for_pending_orders() {
+        // BuyLimit: SL/TP side checks don't apply to pending orders.
+        // OrderType is set in constructor, so we construct directly:
+        let req = OrderRequest {
+            symbol: "EURUSD".into(),
+            order_type: OrderType::BuyLimit,
+            volume: 0.1,
+            price: 1.0800,
+            stop_loss: 1.0800,
+            take_profit: 1.0800,
+            comment: String::new(),
+            deviation: None,
+            expiration: None,
+            magic: None,
+            client_order_id: None,
+            stop_limit: 0.0,
+            type_filling: None,
+            type_time: None,
+            position: None,
+            position_by: None,
+            trade_action: None,
+        };
+        assert!(req.validate().is_ok());
+    }
+
+    #[test]
+    fn validate_skips_sl_tp_side_check_when_price_zero() {
+        // price = 0 means no side check (e.g. market order where EA sets price)
+        let req = OrderRequest::buy("EURUSD", 0.1)
+            .stop_loss(1.0800)
+            .take_profit(1.0800);
+        assert!(req.validate().is_ok());
+    }
+
+    #[test]
+    fn validate_ignores_sl_zero_for_side_check() {
+        // sl = 0 means "no stop" — side check is skipped
+        let req = OrderRequest::buy("EURUSD", 0.1)
+            .price(1.0800)
+            .stop_loss(0.0);
+        assert!(req.validate().is_ok());
+    }
+
+    #[test]
+    fn validate_ignores_tp_zero_for_side_check() {
+        // tp = 0 means "no take profit" — side check is skipped
+        let req = OrderRequest::buy("EURUSD", 0.1)
+            .price(1.0800)
+            .take_profit(0.0);
+        assert!(req.validate().is_ok());
     }
 }

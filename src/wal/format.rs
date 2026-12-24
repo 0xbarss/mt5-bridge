@@ -25,6 +25,7 @@ pub const REC_SNAPSHOT: u8 = 0x03;
 pub const REC_PRUNE: u8 = 0x04;
 pub const REC_POSITION: u8 = 0x05;
 pub const REC_TRADE_RULE: u8 = 0x06;
+pub const REC_OPERATION: u8 = 0x07;
 
 pub const FLAG_SYNC: u8 = 0x01;
 
@@ -197,6 +198,8 @@ impl OrderType {
             OrderType::SellLimit => 3,
             OrderType::BuyStop => 4,
             OrderType::SellStop => 5,
+            OrderType::BuyStopLimit => 6,
+            OrderType::SellStopLimit => 7,
         }
     }
     pub(crate) fn from_byte(b: u8) -> std::io::Result<Self> {
@@ -207,47 +210,12 @@ impl OrderType {
             3 => OrderType::SellLimit,
             4 => OrderType::BuyStop,
             5 => OrderType::SellStop,
+            6 => OrderType::BuyStopLimit,
+            7 => OrderType::SellStopLimit,
             other => {
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::InvalidData,
                     format!("invalid OrderType discriminant {other}"),
-                ))
-            }
-        })
-    }
-}
-
-impl OrderState {
-    pub(crate) fn to_byte(self) -> u8 {
-        match self {
-            OrderState::Created => 0,
-            OrderState::Submitting => 1,
-            OrderState::Accepted => 2,
-            OrderState::PartiallyFilled => 3,
-            OrderState::Filled => 4,
-            OrderState::Cancelled => 5,
-            OrderState::Rejected => 6,
-            OrderState::Unknown => 7,
-            OrderState::Reconciled => 8,
-            OrderState::Mismatched => 9,
-        }
-    }
-    pub(crate) fn from_byte(b: u8) -> std::io::Result<Self> {
-        Ok(match b {
-            0 => OrderState::Created,
-            1 => OrderState::Submitting,
-            2 => OrderState::Accepted,
-            3 => OrderState::PartiallyFilled,
-            4 => OrderState::Filled,
-            5 => OrderState::Cancelled,
-            6 => OrderState::Rejected,
-            7 => OrderState::Unknown,
-            8 => OrderState::Reconciled,
-            9 => OrderState::Mismatched,
-            other => {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::InvalidData,
-                    format!("invalid OrderState discriminant {other}"),
                 ))
             }
         })
@@ -513,11 +481,13 @@ impl TrackedOrder {
             write_u64(w, *k)?;
             v.to_bytes(w)?;
         }
+        write_string(w, &self.canonical_fingerprint)?;
+        write_f64(w, self.closed_volume)?;
         Ok(())
     }
 
-    /// Deserialize a `TrackedOrder` from binary bytes.
-    pub(crate) fn from_bytes<R: Read>(r: &mut R) -> std::io::Result<Self> {
+    /// Deserialize a legacy `TrackedOrder` (without trailing fingerprint/closed fields).
+    pub(crate) fn from_bytes_legacy<R: Read>(r: &mut R) -> std::io::Result<Self> {
         Ok(Self {
             client_order_id: read_string(r)?,
             wire_id: read_string(r)?,
@@ -553,25 +523,145 @@ impl TrackedOrder {
                 }
                 fills
             },
+            canonical_fingerprint: String::new(),
+            closed_volume: 0.0,
+        })
+    }
+
+    /// Deserialize a `TrackedOrder` from binary bytes.
+    ///
+    /// The trailing canonical fingerprint and closed volume are optional for
+    /// compatibility with records written by earlier versions.
+    pub(crate) fn from_bytes<R: Read>(r: &mut R) -> std::io::Result<Self> {
+        let mut order = Self::from_bytes_legacy(r)?;
+        match read_string(r) {
+            Ok(fingerprint) => {
+                order.canonical_fingerprint = fingerprint;
+                order.closed_volume = read_f64(r)?;
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::UnexpectedEof => {}
+            Err(err) => return Err(err),
+        }
+        Ok(order)
+    }
+}
+
+// ----- OperationRecord -----
+
+impl crate::types::OperationKind {
+    pub(crate) fn to_byte(self) -> u8 {
+        match self {
+            crate::types::OperationKind::Send => 0,
+            crate::types::OperationKind::Close => 1,
+            crate::types::OperationKind::PartialClose => 2,
+            crate::types::OperationKind::ModifySl => 3,
+            crate::types::OperationKind::ModifyTp => 4,
+            crate::types::OperationKind::CancelPending => 5,
+            crate::types::OperationKind::CloseBy => 6,
+        }
+    }
+
+    pub(crate) fn from_byte(b: u8) -> std::io::Result<Self> {
+        Ok(match b {
+            0 => crate::types::OperationKind::Send,
+            1 => crate::types::OperationKind::Close,
+            2 => crate::types::OperationKind::PartialClose,
+            3 => crate::types::OperationKind::ModifySl,
+            4 => crate::types::OperationKind::ModifyTp,
+            5 => crate::types::OperationKind::CancelPending,
+            6 => crate::types::OperationKind::CloseBy,
+            other => {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    format!("invalid OperationKind discriminant {other}"),
+                ))
+            }
+        })
+    }
+}
+
+impl crate::types::OperationStatus {
+    pub(crate) fn to_byte(self) -> u8 {
+        match self {
+            crate::types::OperationStatus::Pending => 0,
+            crate::types::OperationStatus::Succeeded => 1,
+            crate::types::OperationStatus::Failed => 2,
+            crate::types::OperationStatus::Unknown => 3,
+        }
+    }
+
+    pub(crate) fn from_byte(b: u8) -> std::io::Result<Self> {
+        Ok(match b {
+            0 => crate::types::OperationStatus::Pending,
+            1 => crate::types::OperationStatus::Succeeded,
+            2 => crate::types::OperationStatus::Failed,
+            3 => crate::types::OperationStatus::Unknown,
+            other => {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    format!("invalid OperationStatus discriminant {other}"),
+                ))
+            }
+        })
+    }
+}
+
+impl crate::types::OperationRecord {
+    pub(crate) fn to_bytes<W: Write>(&self, w: &mut W) -> std::io::Result<()> {
+        write_string(w, &self.id)?;
+        write_u64(w, self.ticket)?;
+        write_u8(w, self.kind.to_byte())?;
+        write_u8(w, self.status.to_byte())?;
+        write_string(w, &self.request_fingerprint)?;
+        write_u8(w, self.before_state.to_byte())?;
+        write_u8(w, self.intended_after_state.to_byte())?;
+        write_u8(w, self.reconciled as u8)?;
+        write_string(w, &self.detail)?;
+        write_i64(w, self.created_at)?;
+        write_i64(w, self.updated_at)?;
+        Ok(())
+    }
+
+    pub(crate) fn from_bytes<R: Read>(r: &mut R) -> std::io::Result<Self> {
+        Ok(Self {
+            id: read_string(r)?,
+            ticket: read_u64(r)?,
+            kind: crate::types::OperationKind::from_byte(read_u8(r)?)?,
+            status: crate::types::OperationStatus::from_byte(read_u8(r)?)?,
+            request_fingerprint: read_string(r)?,
+            before_state: crate::types::order_enums::OrderState::from_byte(read_u8(r)?)?,
+            intended_after_state: crate::types::order_enums::OrderState::from_byte(read_u8(r)?)?,
+            reconciled: read_u8(r)? != 0,
+            detail: read_string(r)?,
+            created_at: read_i64(r)?,
+            updated_at: read_i64(r)?,
         })
     }
 }
 
 // ----- convenience wrappers -----
 
-pub(crate) fn encode_trade_rule(rule: &TradeRule) -> Vec<u8> {
+pub(crate) fn encode_operation(op: &crate::types::OperationRecord) -> std::io::Result<Vec<u8>> {
     let mut buf = Vec::new();
-    rule.to_bytes(&mut buf).expect("infallible write to Vec");
-    buf
+    op.to_bytes(&mut buf)?;
+    Ok(buf)
+}
+pub(crate) fn decode_operation(bytes: &[u8]) -> std::io::Result<crate::types::OperationRecord> {
+    crate::types::OperationRecord::from_bytes(&mut &bytes[..])
+}
+pub(crate) fn encode_trade_rule(rule: &TradeRule) -> std::io::Result<Vec<u8>> {
+    let mut buf = Vec::new();
+    rule.to_bytes(&mut buf)?;
+    Ok(buf)
 }
 pub(crate) fn decode_trade_rule(bytes: &[u8]) -> std::io::Result<TradeRule> {
     TradeRule::from_bytes(&mut &bytes[..])
 }
 
-pub(crate) fn encode_tracked_order(order: &TrackedOrder) -> Vec<u8> {
+pub(crate) fn encode_tracked_order(order: &TrackedOrder) -> std::io::Result<Vec<u8>> {
     let mut buf = Vec::new();
-    order.to_bytes(&mut buf).expect("infallible write to Vec");
-    buf
+    order.to_bytes(&mut buf)?;
+    Ok(buf)
 }
 pub(crate) fn decode_tracked_order(bytes: &[u8]) -> std::io::Result<TrackedOrder> {
     TrackedOrder::from_bytes(&mut &bytes[..])
@@ -579,19 +669,22 @@ pub(crate) fn decode_tracked_order(bytes: &[u8]) -> std::io::Result<TrackedOrder
 pub(crate) fn decode_tracked_orders(bytes: &[u8]) -> std::io::Result<Vec<TrackedOrder>> {
     read_vec(&mut &bytes[..], TrackedOrder::from_bytes)
 }
-pub(crate) fn encode_string_vec(items: &[String]) -> Vec<u8> {
+pub(crate) fn encode_string_vec(items: &[String]) -> std::io::Result<Vec<u8>> {
     let mut buf = Vec::new();
-    write_vec(&mut buf, items, |w, s| write_string(w, s)).expect("infallible write to Vec");
-    buf
+    write_vec(&mut buf, items, |w, s| write_string(w, s))?;
+    Ok(buf)
 }
 pub(crate) fn decode_string_vec(bytes: &[u8]) -> std::io::Result<Vec<String>> {
     read_vec(&mut &bytes[..], read_string)
 }
-pub(crate) fn encode_position_record(pos: &PositionRef, state: &PositionState) -> Vec<u8> {
+pub(crate) fn encode_position_record(
+    pos: &PositionRef,
+    state: &PositionState,
+) -> std::io::Result<Vec<u8>> {
     let mut buf = Vec::new();
-    pos.to_bytes(&mut buf).expect("infallible write to Vec");
-    write_u8(&mut buf, state.to_byte()).expect("infallible write to Vec");
-    buf
+    pos.to_bytes(&mut buf)?;
+    write_u8(&mut buf, state.to_byte())?;
+    Ok(buf)
 }
 pub(crate) fn decode_position_record(
     bytes: &[u8],
@@ -610,6 +703,7 @@ pub type LoadResult = (
     Vec<crate::types::TrackedOrder>,
     HashMap<u64, (PositionRef, PositionState)>,
     Vec<TradeRule>,
+    Vec<crate::types::OperationRecord>,
 );
 
 pub(crate) fn io_err(what: &str, path: &Path, e: std::io::Error) -> Mt5Error {

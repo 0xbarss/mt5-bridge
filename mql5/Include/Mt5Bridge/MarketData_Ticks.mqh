@@ -1,3 +1,8 @@
+//+------------------------------------------------------------------+
+//| MarketData_Ticks.mqh                                             |
+//| MT5 Bridge — ticks response builders.                            |
+//+------------------------------------------------------------------+
+
 void SendTicksResponse(long h, const MqlTick &ticks[], int send_ticks) {
     if (send_ticks <= 0) {
         uchar e[1];
@@ -5,22 +10,81 @@ void SendTicksResponse(long h, const MqlTick &ticks[], int send_ticks) {
         return;
     }
 
-    // Serialise as packed wire format: i64 (time_msc UTC) + 3*f64 + u64 + u32 + f64 = 52 bytes
-    // (matches Mt5Tick in src/ffi.rs).
+    // Pre-allocate exact buffer: 52 bytes per tick (i64 + 3*f64 + u64 + u32 + f64).
+    // Avoids O(n^2) ArrayResize copying from per-tick Pack* calls.
+    int data_size = send_ticks * 52;
     uchar data[];
+    ArrayResize(data, data_size);
+
+    // Compute UTC offset once (constant within a single batch).
+    long offset_ms = 0;
+    if (InpConvertToUTC && send_ticks > 0) {
+        offset_ms = GetServerUtcOffset((datetime)ticks[0].time) * 1000;
+    }
+
+    int offset = 0;
     for (int i = 0; i < send_ticks; i++) {
-        long offset_ms = InpConvertToUTC ? GetServerUtcOffset((datetime)ticks[i].time) * 1000 : 0;
         long tick_ms = (long)ticks[i].time_msc;
         if (tick_ms <= 0) {
             tick_ms = (long)ticks[i].time * 1000;
         }
-        PackI64(data, tick_ms - offset_ms);
-        PackF64(data, ticks[i].bid);
-        PackF64(data, ticks[i].ask);
-        PackF64(data, ticks[i].last);
-        PackU64(data, ticks[i].volume);
-        PackU32(data, ticks[i].flags);
-        PackF64(data, ticks[i].volume_real);
+        long utc_ms = tick_ms - offset_ms;
+
+        // Pack i64 time_msc (8 bytes, little-endian)
+        data[offset]     = (uchar)( utc_ms        & 0xFF);
+        data[offset + 1] = (uchar)((utc_ms >> 8)  & 0xFF);
+        data[offset + 2] = (uchar)((utc_ms >> 16) & 0xFF);
+        data[offset + 3] = (uchar)((utc_ms >> 24) & 0xFF);
+        data[offset + 4] = (uchar)((utc_ms >> 32) & 0xFF);
+        data[offset + 5] = (uchar)((utc_ms >> 40) & 0xFF);
+        data[offset + 6] = (uchar)((utc_ms >> 48) & 0xFF);
+        data[offset + 7] = (uchar)((utc_ms >> 56) & 0xFF);
+        offset += 8;
+
+        // Pack f64 bid
+        DoubleBytes db; db.v = ticks[i].bid;
+        uchar tmp[8];
+        StructToCharArray(db, tmp);
+        ArrayCopy(data, tmp, offset, 0, 8);
+        offset += 8;
+
+        // Pack f64 ask
+        db.v = ticks[i].ask;
+        StructToCharArray(db, tmp);
+        ArrayCopy(data, tmp, offset, 0, 8);
+        offset += 8;
+
+        // Pack f64 last
+        db.v = ticks[i].last;
+        StructToCharArray(db, tmp);
+        ArrayCopy(data, tmp, offset, 0, 8);
+        offset += 8;
+
+        // Pack u64 volume (8 bytes, little-endian)
+        ulong vol = ticks[i].volume;
+        data[offset]     = (uchar)( vol        & 0xFF);
+        data[offset + 1] = (uchar)((vol >> 8)  & 0xFF);
+        data[offset + 2] = (uchar)((vol >> 16) & 0xFF);
+        data[offset + 3] = (uchar)((vol >> 24) & 0xFF);
+        data[offset + 4] = (uchar)((vol >> 32) & 0xFF);
+        data[offset + 5] = (uchar)((vol >> 40) & 0xFF);
+        data[offset + 6] = (uchar)((vol >> 48) & 0xFF);
+        data[offset + 7] = (uchar)((vol >> 56) & 0xFF);
+        offset += 8;
+
+        // Pack u32 flags (4 bytes, little-endian)
+        uint flags = ticks[i].flags;
+        data[offset]   = (uchar)( flags       & 0xFF);
+        data[offset+1] = (uchar)((flags >> 8)  & 0xFF);
+        data[offset+2] = (uchar)((flags >> 16) & 0xFF);
+        data[offset+3] = (uchar)((flags >> 24) & 0xFF);
+        offset += 4;
+
+        // Pack f64 volume_real
+        db.v = ticks[i].volume_real;
+        StructToCharArray(db, tmp);
+        ArrayCopy(data, tmp, offset, 0, 8);
+        offset += 8;
     }
     SendResponse(h, send_ticks, data, (uint)ArraySize(data));
 }
@@ -84,6 +148,15 @@ void HandleCopyTicksFrom(long h, const uchar &payload[], uint len) {
     if (send_ticks > count) {
         send_ticks = count;
     }
+
+    // Cap single-frame response below Wine's ~64KB named pipe write buffer limit
+    // (~1260 ticks @ 52 B/tick). status -2 signals the client to bisect into smaller chunks.
+    if (filled > 1200) {
+        uchar e[1];
+        SendResponse(h, -2, e, 0);
+        return;
+    }
+
     SendTicksResponse(h, ticks, send_ticks);
 }
 void HandleCopyTicksRange(long h, const uchar &payload[], uint len) {
@@ -133,9 +206,10 @@ void HandleCopyTicksRange(long h, const uchar &payload[], uint len) {
         return;
     }
 
-    // Cap single-frame response below MAX_PAYLOAD_SIZE (16 MiB / 52 B ~= 319k ticks);
-    // status -2 signals the client to bisect the time range into smaller chunks.
-    if (filled > 350000) {
+    // Cap single-frame response below Wine's ~64KB named pipe write buffer limit
+    // (~1260 ticks @ 52 B/tick). status -2 signals the client to bisect the time
+    // range into smaller chunks (client-side copy_ticks_range bisection).
+    if (filled > 1200) {
         uchar e[1];
         SendResponse(h, -2, e, 0);
         return;

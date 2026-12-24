@@ -1,3 +1,7 @@
+//+------------------------------------------------------------------+
+//| MarketData_Account.mqh                                           |
+//| MT5 Bridge — account info handler.                               |
+//+------------------------------------------------------------------+
 void HandleAccount(long h) {
     uchar data[];
     PackI64(data, AccountInfoInteger(ACCOUNT_LOGIN));

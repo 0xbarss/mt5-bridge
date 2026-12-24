@@ -1,3 +1,4 @@
+#![allow(clippy::disallowed_methods)]
 use mt5_bridge::{Mt5Client, Timeframe};
 use std::env;
 

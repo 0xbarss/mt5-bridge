@@ -65,11 +65,17 @@ pub struct TrackedOrder {
     /// Individual deal fills attributed to this order.
     #[serde(default)]
     pub fills: BTreeMap<u64, Fill>,
+    /// Canonical fingerprint of the original request for full-field idempotency checks.
+    #[serde(default)]
+    pub canonical_fingerprint: String,
+    /// Volume of the tracked position confirmed closed by close/reconciliation operations.
+    #[serde(default)]
+    pub closed_volume: f64,
 }
 
 impl TrackedOrder {
     pub fn new(req: &OrderRequest, client_order_id: impl Into<String>) -> Self {
-        let now = chrono::Utc::now().timestamp();
+        let now = time::OffsetDateTime::now_utc().unix_timestamp();
         let client_order_id = client_order_id.into();
         Self {
             wire_id: wire_id(&client_order_id),
@@ -97,18 +103,20 @@ impl TrackedOrder {
             mismatches: Vec::new(),
             rejection: None,
             fills: BTreeMap::new(),
+            canonical_fingerprint: req.canonical_fingerprint(),
+            closed_volume: 0.0,
         }
     }
 
     /// Mark the order as actively being submitted over the IPC bridge.
     pub fn mark_submitting(&mut self) {
         self.state = OrderState::Submitting;
-        self.updated_at = chrono::Utc::now().timestamp();
+        self.updated_at = time::OffsetDateTime::now_utc().unix_timestamp();
     }
 
     /// Update order state from a synchronous TradeResult response.
     pub fn update_from_trade_result(&mut self, res: &TradeResult) {
-        self.updated_at = chrono::Utc::now().timestamp();
+        self.updated_at = time::OffsetDateTime::now_utc().unix_timestamp();
         self.order_ticket = res.order;
         self.deal_ticket = res.deal;
         if res.deal > 0 && !self.deal_tickets.contains(&res.deal) {
@@ -145,12 +153,12 @@ impl TrackedOrder {
     pub fn update_from_trade_event(&mut self, ev: &TradeEvent) -> EventEffect {
         if matches!(
             self.state,
-            OrderState::Filled | OrderState::Cancelled | OrderState::Rejected
+            OrderState::Filled | OrderState::Cancelled | OrderState::Rejected | OrderState::Closed
         ) {
             return EventEffect::TerminalStateIgnored;
         }
 
-        self.updated_at = chrono::Utc::now().timestamp();
+        self.updated_at = time::OffsetDateTime::now_utc().unix_timestamp();
         if ev.order > 0 && self.order_ticket == 0 {
             self.order_ticket = ev.order;
         }
@@ -202,7 +210,7 @@ impl TrackedOrder {
     pub fn mark_unknown(&mut self, reason: impl Into<String>) {
         self.state = OrderState::Unknown;
         self.error_message = Some(reason.into());
-        self.updated_at = chrono::Utc::now().timestamp();
+        self.updated_at = time::OffsetDateTime::now_utc().unix_timestamp();
     }
 
     /// Returns `true` while the outcome of the request is still undetermined
@@ -317,7 +325,7 @@ impl TrackedOrder {
         self.mismatches = mm;
         self.reset_absence();
         self.error_message = None;
-        self.updated_at = chrono::Utc::now().timestamp();
+        self.updated_at = time::OffsetDateTime::now_utc().unix_timestamp();
     }
 
     /// Reconcile against a live position, **comparing** symbol, direction, volume, SL, TP and
@@ -331,15 +339,21 @@ impl TrackedOrder {
         let mut mm = Vec::new();
         self.check_symbol(&pos.symbol, &mut mm);
         self.check_direction(pos.is_buy(), &mut mm);
-        self.check_volume(self.requested_volume, pos.volume, &mut mm);
+        let expected_open = (self.requested_volume - self.closed_volume).max(0.0);
+        self.check_volume(expected_open, pos.volume, &mut mm);
         self.check_protection(pos.stop_loss, pos.take_profit, &mut mm);
         self.check_magic(pos.magic, &mut mm);
 
         self.position_ticket = pos.ticket;
-        self.filled_volume = pos.volume;
-        self.remaining_volume = (self.requested_volume - pos.volume).max(0.0);
+        self.filled_volume = (pos.volume + self.closed_volume).max(self.filled_volume);
+        self.remaining_volume = (self.requested_volume - self.filled_volume).max(0.0);
         self.average_price = pos.price_open;
-        self.finish_reconcile(OrderState::Reconciled, mm.clone());
+        let ok_state = if self.closed_volume > 1e-6 {
+            OrderState::PartiallyClosed
+        } else {
+            OrderState::Reconciled
+        };
+        self.finish_reconcile(ok_state, mm.clone());
         mm
     }
 
@@ -408,18 +422,33 @@ impl TrackedOrder {
             self.check_volume(self.requested_volume, filled, &mut mm);
             if let Some(pos) = position {
                 self.check_protection(pos.stop_loss, pos.take_profit, &mut mm);
+                if filled - pos.volume > 1e-6 {
+                    self.closed_volume = (filled - pos.volume).max(0.0);
+                    ok_state = OrderState::PartiallyClosed;
+                } else {
+                    ok_state = OrderState::Reconciled;
+                }
+            } else if matches!(self.state, OrderState::PartiallyClosed | OrderState::Closed) {
+                self.closed_volume = filled;
+                ok_state = OrderState::Closed;
+            } else {
+                ok_state = OrderState::Reconciled;
             }
-            ok_state = OrderState::Reconciled;
         }
         self.finish_reconcile(ok_state, mm.clone());
         mm
     }
 
-    /// Returns `true` if this order has reached a final state (Filled, Cancelled, Rejected).
+    /// Volume still open on the position associated with this order after partial closes.
+    pub fn position_remaining_volume(&self) -> f64 {
+        (self.filled_volume - self.closed_volume).max(0.0)
+    }
+
+    /// Returns `true` if this order has reached a final state (Filled, Cancelled, Rejected, Closed).
     pub fn is_terminal(&self) -> bool {
         matches!(
             self.state,
-            OrderState::Filled | OrderState::Cancelled | OrderState::Rejected
+            OrderState::Filled | OrderState::Cancelled | OrderState::Rejected | OrderState::Closed
         )
     }
 

@@ -1,7 +1,7 @@
 use crate::backend::TradingBackend;
 use crate::error::Result;
-use crate::reconciliation::manager::{OrderManager, StrategyMagic};
-use crate::reconciliation::state::{LifecycleState, ReconciliationReport};
+use crate::reconciliation::manager::{OrderManager, PrepareSubmitOutcome, StrategyMagic};
+use crate::reconciliation::state::{LifecycleState, ReconciliationReport, UnknownBlockScope};
 use crate::types::{Level, OrderRequest, TrackedOrder, TradeEvent, TradeResult};
 use arc_swap::ArcSwap;
 use std::collections::BTreeMap;
@@ -65,11 +65,15 @@ pub struct SharedOrderManager {
     snapshot: Arc<ArcSwap<OrderSnapshot>>,
     /// The strategy magic never changes after construction, so it is cached outside the lock.
     strategy_magic: StrategyMagic,
+    unknown_block_scope: UnknownBlockScope,
+    global_submit_gate: Arc<Mutex<()>>,
+    symbol_submit_gates: Arc<Mutex<BTreeMap<String, Arc<Mutex<()>>>>>,
 }
 
 impl SharedOrderManager {
     pub fn new(manager: OrderManager) -> Self {
         let strategy_magic = manager.magic();
+        let unknown_block_scope = manager.unknown_block_scope();
         let initial = OrderSnapshot {
             lifecycle: manager.lifecycle(),
             orders: manager.orders_snapshot(),
@@ -78,7 +82,22 @@ impl SharedOrderManager {
             inner: Arc::new(Mutex::new(manager)),
             snapshot: Arc::new(ArcSwap::from_pointee(initial)),
             strategy_magic,
+            unknown_block_scope,
+            global_submit_gate: Arc::new(Mutex::new(())),
+            symbol_submit_gates: Arc::new(Mutex::new(BTreeMap::new())),
         }
+    }
+
+    fn submit_gate(&self, symbol: &str) -> Arc<Mutex<()>> {
+        if self.unknown_block_scope == UnknownBlockScope::Strategy {
+            return Arc::clone(&self.global_submit_gate);
+        }
+        let key = symbol.to_ascii_uppercase();
+        let mut gates = self
+            .symbol_submit_gates
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        Arc::clone(gates.entry(key).or_insert_with(|| Arc::new(Mutex::new(()))))
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, OrderManager> {
@@ -137,13 +156,42 @@ impl SharedOrderManager {
         self.mutate(|manager| manager.set_lifecycle(state));
     }
 
-    /// See [`OrderManager::submit_order`]. The lock is held for the whole call.
+    /// Submit an order idempotently without holding the manager lock across `order_send`.
+    ///
+    /// A per-symbol (or global, for `UnknownBlockScope::Strategy`) submission gate serializes
+    /// concurrent same-symbol submissions so the second waits for the first's commit instead of
+    /// seeing `Submitting` as an unresolved blocker, while unrelated symbols proceed concurrently.
     pub fn submit_order<B: TradingBackend + ?Sized>(
         &self,
         client: &B,
         req: OrderRequest,
     ) -> Result<TrackedOrder> {
-        self.mutate(|manager| manager.submit_order(client, req))
+        struct InFlightGuard<'a> {
+            shared: &'a SharedOrderManager,
+            cid: Option<String>,
+        }
+        impl Drop for InFlightGuard<'_> {
+            fn drop(&mut self) {
+                if let Some(cid) = self.cid.take() {
+                    let mut manager = self.shared.lock();
+                    manager.cancel_in_flight(&cid);
+                }
+            }
+        }
+
+        let gate = self.submit_gate(&req.symbol);
+        let _gate = gate.lock().unwrap_or_else(|e| e.into_inner());
+        let prepared = match self.mutate(|manager| manager.prepare_submit(req))? {
+            PrepareSubmitOutcome::Existing(existing) => return Ok(existing),
+            PrepareSubmitOutcome::Prepared(prepared) => prepared,
+        };
+        let mut guard = InFlightGuard {
+            shared: self,
+            cid: Some(prepared.client_order_id.clone()),
+        };
+        let outcome = client.order_send(&prepared.request);
+        guard.cid = None;
+        self.mutate(|manager| manager.commit_submit(prepared, outcome))
     }
 
     /// See [`OrderManager::retry_order`].
@@ -156,12 +204,20 @@ impl SharedOrderManager {
         self.mutate(|manager| manager.retry_order(client, previous_client_order_id, req))
     }
 
-    /// See [`OrderManager::reconcile`].
+    /// Reconcile against live broker state without holding the manager lock during broker I/O.
     pub fn reconcile<B: TradingBackend + ?Sized>(
         &self,
         client: &B,
     ) -> Result<ReconciliationReport> {
-        self.mutate(|manager| manager.reconcile(client))
+        let now = time::OffsetDateTime::now_utc().unix_timestamp();
+        let oldest_unresolved = self.lock().prepare_reconcile();
+        let snapshot_res = OrderManager::fetch_snapshot_for_magic(
+            client,
+            self.strategy_magic.get(),
+            oldest_unresolved,
+            now,
+        );
+        self.mutate(|manager| manager.commit_reconcile(snapshot_res, now))
     }
 
     /// Call [`reconcile`](Self::reconcile) every `interval` until no order is unresolved or
@@ -196,7 +252,6 @@ impl SharedOrderManager {
     /// Note that each reconciliation pass acquires and releases the internal lock, allowing other
     /// tasks to submit or query orders between intervals. The underlying [`TradingBackend`] calls
     /// within [`reconcile`](Self::reconcile) remain synchronous.
-    #[cfg(feature = "async")]
     pub async fn reconcile_until_settled_async<B: TradingBackend + ?Sized>(
         &self,
         client: &B,
@@ -224,14 +279,28 @@ impl SharedOrderManager {
     }
 
     /// See [`OrderManager::modify_order`].
+    #[allow(clippy::too_many_arguments)]
     pub fn modify_order<B: TradingBackend + ?Sized>(
         &self,
         client: &B,
         ticket: u64,
         stop_loss: Level,
         take_profit: Level,
+        price: Level,
+        expiration: Level,
+        stoplimit: Level,
     ) -> Result<TradeResult> {
-        self.mutate(|manager| manager.modify_order(client, ticket, stop_loss, take_profit))
+        self.mutate(|manager| {
+            manager.modify_order(
+                client,
+                ticket,
+                stop_loss,
+                take_profit,
+                price,
+                expiration,
+                stoplimit,
+            )
+        })
     }
 
     /// See [`OrderManager::acknowledge_mismatch`].

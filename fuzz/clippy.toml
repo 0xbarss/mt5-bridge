@@ -1,0 +1,7 @@
+# Clippy configuration for mt5-bridge-fuzz.
+#
+# Fuzz targets are test/codegen targets, not production code.
+# The libfuzzer-sys `fuzz_target!` macro generates code that uses expect()
+# internally, which is fine for fuzzing.
+
+disallowed-methods = []

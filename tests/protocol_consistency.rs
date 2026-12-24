@@ -1,3 +1,4 @@
+#![allow(clippy::disallowed_methods)]
 //! Cross-language drift checks.
 //!
 //! The wire protocol is implemented twice: Rust (`src/ffi.rs`) and the MQL5 EA
@@ -106,6 +107,13 @@ fn command_ids_agree_across_rust_and_ea() {
         ("CMD_HISTORY_ORDERS_TOTAL", ProtocolCmd::HistoryOrdersTotal),
         ("CMD_HISTORY_ORDERS_GET", ProtocolCmd::HistoryOrdersGet),
         ("CMD_VERSION", ProtocolCmd::Version),
+        ("CMD_ORDER_CHECK", ProtocolCmd::OrderCheck),
+        ("CMD_ORDER_CALC_MARGIN", ProtocolCmd::OrderCalcMargin),
+        ("CMD_ORDER_CALC_PROFIT", ProtocolCmd::OrderCalcProfit),
+        ("CMD_ORDER_SEND_BATCH", ProtocolCmd::OrderSendBatch),
+        ("CMD_BOOK_GET", ProtocolCmd::BookGet),
+        ("CMD_KILL_SWITCH", ProtocolCmd::KillSwitch),
+        ("CMD_ORDER_CLOSE_BY", ProtocolCmd::OrderCloseBy),
     ];
     for (name, cmd) in table {
         assert_eq!(define(&ea, name), cmd as u64, "EA {name}");
@@ -133,6 +141,16 @@ fn command_ids_agree_across_rust_and_ea() {
         ea.contains("case CMD_HISTORY_ORDERS_GET:") && ea.contains("void HandleHistoryOrdersGet(")
     );
     assert!(ea.contains("case CMD_VERSION:") && ea.contains("void HandleVersion("));
+    assert!(
+        ea.contains("case CMD_ORDER_CALC_MARGIN:") && ea.contains("void HandleOrderCalcMargin(")
+    );
+    assert!(
+        ea.contains("case CMD_ORDER_CALC_PROFIT:") && ea.contains("void HandleOrderCalcProfit(")
+    );
+    assert!(ea.contains("case CMD_ORDER_CHECK:") && ea.contains("void HandleOrderCheck("));
+    assert!(ea.contains("case CMD_ORDER_SEND_BATCH:") && ea.contains("void HandleOrderSendBatch("));
+    assert!(ea.contains("case CMD_BOOK_GET:") && ea.contains("void HandleBookGet("));
+    assert!(ea.contains("case CMD_KILL_SWITCH:") && ea.contains("void HandleKillSwitch("));
     assert!(ea.contains("case CMD_SUBSCRIBE_TICKS:") && ea.contains("void HandleSubscribeTicks("));
     assert!(ea.contains("case CMD_SUBSCRIBE_TRADE:") && ea.contains("void HandleSubscribeTrade("));
     assert!(ea.contains("case CMD_SUBSCRIBE_BARS:") && ea.contains("void HandleSubscribeBars("));
@@ -718,25 +736,27 @@ fn ea_deals_request_layout_matches_rust_wire_order() {
     );
 
     // EA response field order == Mt5Deal field order.
+    // HandleDealsGet uses inline byte packing (no Pack* helpers) to avoid O(n^2)
+    // ArrayResize; verify field order matches Rust Mt5Deal layout.
     let packs: Vec<usize> = [
-        "PackU64(data, ticket)",
-        "DEAL_ORDER",
-        "DEAL_POSITION_ID",
-        "PackI64(data, deal_time)",
-        "PackI64(data, deal_time_msc)",
-        "PackI32(data, (int)deal_type)",
-        "PackI32(data, (int)deal_entry)",
-        "PackU64(data, deal_magic)",
-        "DEAL_VOLUME",
-        "DEAL_PRICE",
-        "DEAL_COMMISSION",
-        "DEAL_SWAP",
-        "DEAL_PROFIT",
-        "DEAL_FEE",
-        "PackI32(data, (int)deal_reason)",
-        "PackFixedString32(data, sym)",
-        "DEAL_COMMENT",
-        "DEAL_EXTERNAL_ID",
+        "// Pack U64 ticket",
+        "// Pack U64 order",
+        "// Pack U64 position_id",
+        "long v = deal_time;",
+        "v = deal_time_msc;",
+        "// Pack I32 deal_type",
+        "// Pack I32 deal_entry",
+        "// Pack U64 magic",
+        "// Pack F64 volume",
+        "// Pack F64 price",
+        "// Pack F64 commission",
+        "// Pack F64 swap",
+        "// Pack F64 profit",
+        "// Pack F64 fee",
+        "// Pack I32 deal_reason",
+        "StringToCharArray(sym, data, str_offset, 31);",
+        "StringToCharArray(comment, data, str_offset + 32, 31);",
+        "StringToCharArray(external_id, data, str_offset + 64, 31);",
     ]
     .iter()
     .map(|k| h.rfind(k).unwrap_or_else(|| panic!("EA missing {k}")))
@@ -795,11 +815,14 @@ fn rust_ea_default_magic_matches_ea_input() {
     let ea = ea_source();
     let value = ea
         .lines()
-        .find(|l| l.contains("InpMagicNumber") && l.trim_start().starts_with("input"))
+        .find(|l| {
+            l.contains("InpMagicNumber")
+                && (l.trim_start().starts_with("input") || l.trim_start().starts_with("MT5_INPUT"))
+        })
         .and_then(|l| l.split('=').nth(1))
         .and_then(|s| s.split(';').next())
         .and_then(|s| s.trim().parse::<u64>().ok())
-        .expect("failed to extract InpMagicNumber default from mt5_bridge.mq5");
+        .expect("failed to extract InpMagicNumber default from shared MQL5 inputs");
     assert_eq!(value, mt5_bridge::constants::EA_DEFAULT_MAGIC);
 }
 
@@ -808,10 +831,13 @@ fn rust_ea_enforce_magic_defaults_to_true() {
     let ea = ea_source();
     let value = ea
         .lines()
-        .find(|l| l.contains("InpEnforceMagicNumber") && l.trim_start().starts_with("input"))
+        .find(|l| {
+            l.contains("InpEnforceMagicNumber")
+                && (l.trim_start().starts_with("input") || l.trim_start().starts_with("MT5_INPUT"))
+        })
         .and_then(|l| l.split('=').nth(1))
         .and_then(|s| s.split(';').next())
         .map(|s| s.trim())
-        .expect("failed to extract InpEnforceMagicNumber default from mt5_bridge.mq5");
+        .expect("failed to extract InpEnforceMagicNumber default from shared MQL5 inputs");
     assert_eq!(value, "true");
 }

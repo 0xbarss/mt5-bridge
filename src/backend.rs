@@ -12,14 +12,14 @@
 use crate::client::Mt5Client;
 use crate::error::{Mt5Error, Result};
 use crate::types::{
-    AccountInfo, CopyTicksFlags, Deal, DealEntry, HistoryOrder, HistoryResult, HistoryState, Level,
-    OrderRequest, OrderType, Position, Rate, TerminalInfo, Tick, Timeframe, TradeResult,
-    VersionInfo, WorkingOrder,
+    AccountInfo, CopyTicksFlags, Deal, DealEntry, HistoryOrder, HistoryResult, HistoryState,
+    KillSwitchState, KillSwitchStatus, Level, OrderCheckResult, OrderRequest, OrderType, Position,
+    Rate, TerminalInfo, Tick, Timeframe, TradeResult, TradeSide, VersionInfo, WorkingOrder,
 };
-use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+use time::OffsetDateTime;
 
 /// Trading operations required by [`OrderManager`](crate::OrderManager).
 pub trait TradingBackend {
@@ -27,6 +27,35 @@ pub trait TradingBackend {
     /// have reached the broker but no response was received, and
     /// [`Mt5Error::TransmissionFailed`] only when it certainly did not.
     fn order_send(&self, req: &OrderRequest) -> Result<TradeResult>;
+
+    /// Submit multiple orders in a single batch when supported by the backend.
+    fn order_send_batch(&self, requests: &[OrderRequest]) -> Result<Vec<TradeResult>> {
+        let mut results = Vec::with_capacity(requests.len());
+        for req in requests {
+            match self.order_send(req) {
+                Ok(res) => results.push(res),
+                Err(crate::error::Mt5Error::OrderSendFailed {
+                    retcode,
+                    description,
+                    ..
+                }) => results.push(TradeResult {
+                    retcode,
+                    deal: 0,
+                    order: 0,
+                    position: 0,
+                    volume: 0.0,
+                    price: 0.0,
+                    bid: 0.0,
+                    ask: 0.0,
+                    comment: description.to_string(),
+                    request_id: 0,
+                    retcode_external: 0,
+                }),
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(results)
+    }
 
     /// Close a position, verifying ownership by magic number.
     fn order_close_with_magic(&self, ticket: u64, magic: u64) -> Result<TradeResult>;
@@ -49,14 +78,108 @@ pub trait TradingBackend {
         self.order_close_with_magic(ticket, magic)
     }
 
-    /// Modify SL/TP of a position or pending order, verifying ownership by magic number.
+    /// Modify a position or pending order, verifying ownership by magic number.
+    ///
+    /// Updates SL/TP and, for pending orders, also price, expiration, and stoplimit.
+    /// Use [`Level::Keep`] to leave a field unchanged, [`Level::Clear`] to remove it,
+    /// or [`Level::Set`] to set an explicit value.
+    #[allow(clippy::too_many_arguments)]
     fn order_modify_with_magic(
         &self,
         ticket: u64,
         magic: u64,
         stop_loss: Level,
         take_profit: Level,
+        price: Level,
+        expiration: Level,
+        stoplimit: Level,
     ) -> Result<TradeResult>;
+
+    /// Calculate the margin required for a hypothetical market order.
+    ///
+    /// Default backend implementations return [`Mt5Error::UnsupportedFeature`];
+    /// backends that wrap a real terminal should override this.
+    fn order_calc_margin(
+        &self,
+        _side: TradeSide,
+        _symbol: &str,
+        _volume: f64,
+        _price: f64,
+    ) -> Result<f64> {
+        Err(Mt5Error::UnsupportedFeature("OrderCalcMargin"))
+    }
+
+    /// Calculate the profit of a hypothetical market order (`OrderCalcProfit`).
+    ///
+    /// Takes both an open and a close price. Default backend implementations
+    /// return [`Mt5Error::UnsupportedFeature`];
+    /// backends that wrap a real terminal should override this.
+    fn order_calc_profit(
+        &self,
+        _side: TradeSide,
+        _symbol: &str,
+        _volume: f64,
+        _open: f64,
+        _close: f64,
+    ) -> Result<f64> {
+        Err(Mt5Error::UnsupportedFeature("OrderCalcProfit"))
+    }
+
+    /// Dry-run a hypothetical market order against the terminal's pre-trade checks.
+    ///
+    /// Returns an [`OrderCheckResult`] with retcode, balance, equity, profit,
+    /// margin, margin_free, margin_level, and comment. Default backend
+    /// implementations return [`Mt5Error::UnsupportedFeature`];
+    /// backends that wrap a real terminal should override this.
+    fn order_check(
+        &self,
+        _side: TradeSide,
+        _symbol: &str,
+        _volume: f64,
+        _price: f64,
+    ) -> Result<OrderCheckResult> {
+        Err(Mt5Error::UnsupportedFeature("OrderCheck"))
+    }
+
+    /// Calculate the lot size for a given risk percentage and stop distance.
+    ///
+    /// Pure client-side position sizing: `risk_percent` of `balance` is risked
+    /// against a stop `stop_distance` price units away, using the symbol's
+    /// `point_value`, `tick_value`, `lot_step`, `volume_min`, and `volume_max`.
+    /// No wire command is sent; the result is `floor_lot`-rounded so the lot
+    /// never exceeds the intended dollar risk.
+    /// Default backend implementations return [`Mt5Error::UnsupportedFeature`];
+    /// backends that wrap a real terminal should override this.
+    fn calculate_lot_size(
+        &self,
+        _symbol: &str,
+        _risk_percent: f64,
+        _stop_distance: f64,
+        _balance: f64,
+    ) -> Result<f64> {
+        Err(Mt5Error::UnsupportedFeature("CalculateLotSize"))
+    }
+
+    /// Query the runtime kill switch status from the backend.
+    ///
+    /// Returns the current kill switch state, the number of orders blocked
+    /// since the backend started, and the latest reason string.
+    /// Default backend implementations return [`Mt5Error::UnsupportedFeature`];
+    /// backends that wrap a real terminal should override this.
+    fn kill_switch_status(&self) -> Result<KillSwitchStatus> {
+        Err(Mt5Error::UnsupportedFeature("KillSwitch"))
+    }
+
+    /// Set the runtime kill switch state on the backend.
+    ///
+    /// `state` must be `KillSwitchState::Disabled`, `KillSwitchState::Enabled`,
+    /// or `KillSwitchState::Tripped`. An optional `reason` string is recorded
+    /// by the backend for auditing.
+    /// Default backend implementations return [`Mt5Error::UnsupportedFeature`];
+    /// backends that wrap a real terminal should override this.
+    fn kill_switch_set(&self, _state: KillSwitchState, _reason: &str) -> Result<()> {
+        Err(Mt5Error::UnsupportedFeature("KillSwitch"))
+    }
 
     /// Open positions, optionally filtered by magic number and/or symbol.
     fn positions_filtered(&self, magic: Option<u64>, symbol: Option<&str>)
@@ -240,7 +363,6 @@ pub trait TradingBackend {
     }
 
     /// Subscribe to connection disconnect notifications if supported by backend.
-    #[cfg(feature = "async")]
     fn subscribe_disconnect(&self) -> Option<tokio::sync::broadcast::Receiver<()>> {
         None
     }
@@ -249,6 +371,10 @@ pub trait TradingBackend {
 impl TradingBackend for Mt5Client {
     fn order_send(&self, req: &OrderRequest) -> Result<TradeResult> {
         Mt5Client::order_send(self, req)
+    }
+
+    fn order_send_batch(&self, requests: &[OrderRequest]) -> Result<Vec<TradeResult>> {
+        Mt5Client::order_send_batch(self, requests)
     }
 
     fn order_close_with_magic(&self, ticket: u64, magic: u64) -> Result<TradeResult> {
@@ -271,8 +397,69 @@ impl TradingBackend for Mt5Client {
         magic: u64,
         stop_loss: Level,
         take_profit: Level,
+        price: Level,
+        expiration: Level,
+        stoplimit: Level,
     ) -> Result<TradeResult> {
-        Mt5Client::order_modify_with_magic(self, ticket, magic, stop_loss, take_profit)
+        Mt5Client::order_modify_with_magic(
+            self,
+            ticket,
+            magic,
+            stop_loss,
+            take_profit,
+            price,
+            expiration,
+            stoplimit,
+        )
+    }
+
+    fn order_calc_margin(
+        &self,
+        side: TradeSide,
+        symbol: &str,
+        volume: f64,
+        price: f64,
+    ) -> Result<f64> {
+        Mt5Client::order_calc_margin(self, side, symbol, volume, price)
+    }
+
+    fn order_calc_profit(
+        &self,
+        side: TradeSide,
+        symbol: &str,
+        volume: f64,
+        open: f64,
+        close: f64,
+    ) -> Result<f64> {
+        Mt5Client::order_calc_profit(self, side, symbol, volume, open, close)
+    }
+
+    fn order_check(
+        &self,
+        side: TradeSide,
+        symbol: &str,
+        volume: f64,
+        price: f64,
+    ) -> Result<OrderCheckResult> {
+        Mt5Client::order_check(self, side, symbol, volume, price)
+    }
+
+    fn calculate_lot_size(
+        &self,
+        symbol: &str,
+        risk_percent: f64,
+        stop_distance: f64,
+        balance: f64,
+    ) -> Result<f64> {
+        Mt5Client::calculate_lot_size(self, symbol, risk_percent, stop_distance, balance)
+    }
+
+    fn kill_switch_status(&self) -> Result<KillSwitchStatus> {
+        Mt5Client::kill_switch_status(self)
+    }
+
+    fn kill_switch_set(&self, state: KillSwitchState, reason: &str) -> Result<()> {
+        Mt5Client::kill_switch_set(self, state, reason)
     }
 
     fn positions_filtered(
@@ -413,53 +600,21 @@ impl TradingBackend for Mt5Client {
     }
 
     fn subscribe_ticks(&self, symbol: &str) -> Result<()> {
-        #[cfg(feature = "async")]
-        {
-            Mt5Client::subscribe_ticks(self, symbol).map(|_| ())
-        }
-        #[cfg(not(feature = "async"))]
-        {
-            let _ = symbol;
-            Ok(())
-        }
+        Mt5Client::subscribe_ticks(self, symbol).map(|_| ())
     }
 
     fn subscribe_trade(&self) -> Result<()> {
-        #[cfg(feature = "async")]
-        {
-            Mt5Client::subscribe_trade(self).map(|_| ())
-        }
-        #[cfg(not(feature = "async"))]
-        {
-            Ok(())
-        }
+        Mt5Client::subscribe_trade(self).map(|_| ())
     }
 
     fn subscribe_book(&self, symbol: &str) -> Result<()> {
-        #[cfg(feature = "async")]
-        {
-            Mt5Client::subscribe_book(self, symbol).map(|_| ())
-        }
-        #[cfg(not(feature = "async"))]
-        {
-            let _ = symbol;
-            Ok(())
-        }
+        Mt5Client::subscribe_book(self, symbol).map(|_| ())
     }
 
     fn subscribe_bars(&self, symbol: &str, timeframe: Timeframe) -> Result<()> {
-        #[cfg(feature = "async")]
-        {
-            Mt5Client::subscribe_bars(self, symbol, timeframe).map(|_| ())
-        }
-        #[cfg(not(feature = "async"))]
-        {
-            let _ = (symbol, timeframe);
-            Ok(())
-        }
+        Mt5Client::subscribe_bars(self, symbol, timeframe).map(|_| ())
     }
 
-    #[cfg(feature = "async")]
     fn subscribe_disconnect(&self) -> Option<tokio::sync::broadcast::Receiver<()>> {
         Some(self.subscribe_disconnect())
     }
@@ -471,6 +626,10 @@ impl<T: TradingBackend + ?Sized> TradingBackend for Arc<T> {
     fn order_send(&self, req: &OrderRequest) -> Result<TradeResult> {
         (**self).order_send(req)
     }
+
+    fn order_send_batch(&self, requests: &[OrderRequest]) -> Result<Vec<TradeResult>> {
+        (**self).order_send_batch(requests)
+    }
     fn order_close_with_magic(&self, ticket: u64, magic: u64) -> Result<TradeResult> {
         (**self).order_close_with_magic(ticket, magic)
     }
@@ -489,8 +648,58 @@ impl<T: TradingBackend + ?Sized> TradingBackend for Arc<T> {
         magic: u64,
         stop_loss: Level,
         take_profit: Level,
+        price: Level,
+        expiration: Level,
+        stoplimit: Level,
     ) -> Result<TradeResult> {
-        (**self).order_modify_with_magic(ticket, magic, stop_loss, take_profit)
+        (**self).order_modify_with_magic(
+            ticket,
+            magic,
+            stop_loss,
+            take_profit,
+            price,
+            expiration,
+            stoplimit,
+        )
+    }
+    fn order_calc_margin(
+        &self,
+        side: TradeSide,
+        symbol: &str,
+        volume: f64,
+        price: f64,
+    ) -> Result<f64> {
+        (**self).order_calc_margin(side, symbol, volume, price)
+    }
+
+    fn order_calc_profit(
+        &self,
+        side: TradeSide,
+        symbol: &str,
+        volume: f64,
+        open: f64,
+        close: f64,
+    ) -> Result<f64> {
+        (**self).order_calc_profit(side, symbol, volume, open, close)
+    }
+
+    fn order_check(
+        &self,
+        side: TradeSide,
+        symbol: &str,
+        volume: f64,
+        price: f64,
+    ) -> Result<OrderCheckResult> {
+        (**self).order_check(side, symbol, volume, price)
+    }
+    fn calculate_lot_size(
+        &self,
+        symbol: &str,
+        risk_percent: f64,
+        stop_distance: f64,
+        balance: f64,
+    ) -> Result<f64> {
+        (**self).calculate_lot_size(symbol, risk_percent, stop_distance, balance)
     }
     fn positions_filtered(
         &self,
@@ -620,7 +829,6 @@ impl<T: TradingBackend + ?Sized> TradingBackend for Arc<T> {
     fn subscribe_bars(&self, symbol: &str, timeframe: Timeframe) -> Result<()> {
         (**self).subscribe_bars(symbol, timeframe)
     }
-    #[cfg(feature = "async")]
     fn subscribe_disconnect(&self) -> Option<tokio::sync::broadcast::Receiver<()>> {
         (**self).subscribe_disconnect()
     }
@@ -630,6 +838,10 @@ impl<T: TradingBackend + ?Sized> TradingBackend for &T {
     fn order_send(&self, req: &OrderRequest) -> Result<TradeResult> {
         (**self).order_send(req)
     }
+
+    fn order_send_batch(&self, requests: &[OrderRequest]) -> Result<Vec<TradeResult>> {
+        (**self).order_send_batch(requests)
+    }
     fn order_close_with_magic(&self, ticket: u64, magic: u64) -> Result<TradeResult> {
         (**self).order_close_with_magic(ticket, magic)
     }
@@ -648,8 +860,58 @@ impl<T: TradingBackend + ?Sized> TradingBackend for &T {
         magic: u64,
         stop_loss: Level,
         take_profit: Level,
+        price: Level,
+        expiration: Level,
+        stoplimit: Level,
     ) -> Result<TradeResult> {
-        (**self).order_modify_with_magic(ticket, magic, stop_loss, take_profit)
+        (**self).order_modify_with_magic(
+            ticket,
+            magic,
+            stop_loss,
+            take_profit,
+            price,
+            expiration,
+            stoplimit,
+        )
+    }
+    fn order_calc_margin(
+        &self,
+        side: TradeSide,
+        symbol: &str,
+        volume: f64,
+        price: f64,
+    ) -> Result<f64> {
+        (**self).order_calc_margin(side, symbol, volume, price)
+    }
+
+    fn order_calc_profit(
+        &self,
+        side: TradeSide,
+        symbol: &str,
+        volume: f64,
+        open: f64,
+        close: f64,
+    ) -> Result<f64> {
+        (**self).order_calc_profit(side, symbol, volume, open, close)
+    }
+
+    fn order_check(
+        &self,
+        side: TradeSide,
+        symbol: &str,
+        volume: f64,
+        price: f64,
+    ) -> Result<OrderCheckResult> {
+        (**self).order_check(side, symbol, volume, price)
+    }
+    fn calculate_lot_size(
+        &self,
+        symbol: &str,
+        risk_percent: f64,
+        stop_distance: f64,
+        balance: f64,
+    ) -> Result<f64> {
+        (**self).calculate_lot_size(symbol, risk_percent, stop_distance, balance)
     }
     fn positions_filtered(
         &self,
@@ -779,7 +1041,6 @@ impl<T: TradingBackend + ?Sized> TradingBackend for &T {
     fn subscribe_bars(&self, symbol: &str, timeframe: Timeframe) -> Result<()> {
         (**self).subscribe_bars(symbol, timeframe)
     }
-    #[cfg(feature = "async")]
     fn subscribe_disconnect(&self) -> Option<tokio::sync::broadcast::Receiver<()>> {
         (**self).subscribe_disconnect()
     }
@@ -853,6 +1114,12 @@ struct DryWorkingOrder {
     stop_loss: f64,
     take_profit: f64,
     price_current: f64,
+    time_expiration: i64,
+    type_time: i32,
+    type_filling: i32,
+    position_id: u64,
+    position_by_id: u64,
+    price_stoplimit: f64,
     magic: u64,
 }
 
@@ -912,7 +1179,7 @@ impl DryRunBackend {
     /// Inject a synthetic tick (bid/ask) for `symbol`, which may trigger pending-order fills
     /// under the `NextTick` fill model.
     pub fn tick(&self, symbol: &str, bid: f64, ask: f64) {
-        let mut g = self.state.lock().unwrap();
+        let Ok(mut g) = self.state.lock() else { return };
         g.prices.insert(symbol.to_string(), (bid, ask));
         let pending: Vec<DryWorkingOrder> = std::mem::take(&mut g.pending);
         for order in pending {
@@ -935,7 +1202,7 @@ impl DryRunBackend {
     /// Inject a synthetic closed bar for `symbol`; fills pending orders whose stop level was
     /// touched at bar close under the `BarClose` fill model.
     pub fn bar(&self, symbol: &str, close: f64) {
-        let mut g = self.state.lock().unwrap();
+        let Ok(mut g) = self.state.lock() else { return };
         g.prices.entry(symbol.to_string()).or_insert((close, close));
         let pending: Vec<DryWorkingOrder> = std::mem::take(&mut g.pending);
         for order in pending {
@@ -984,7 +1251,7 @@ impl DryRunBackend {
             ticket: deal_ticket,
             order: order.ticket,
             position_id: position_ticket,
-            time: Utc::now().timestamp(),
+            time: OffsetDateTime::now_utc().unix_timestamp(),
             direction: order.order_type,
             entry: DealEntry::In,
             magic: order.magic,
@@ -1002,12 +1269,17 @@ impl DryRunBackend {
 
     /// Latest synthetic price for `symbol`, if a tick or bar has been injected.
     pub fn price(&self, symbol: &str) -> Option<(f64, f64)> {
-        self.state.lock().unwrap().prices.get(symbol).copied()
+        let Ok(g) = self.state.lock() else {
+            return None;
+        };
+        g.prices.get(symbol).copied()
     }
 
     /// Synthetic account snapshot.
     pub fn account(&self) -> AccountInfo {
-        let g = self.state.lock().unwrap();
+        let Ok(g) = self.state.lock() else {
+            return AccountInfo::default();
+        };
         AccountInfo {
             balance: g.balance,
             equity: g.equity,
@@ -1019,12 +1291,14 @@ impl DryRunBackend {
 
     /// All synthetic positions.
     pub fn positions(&self) -> Vec<Position> {
-        let g = self.state.lock().unwrap();
+        let Ok(g) = self.state.lock() else {
+            return Vec::new();
+        };
         g.positions
             .iter()
             .map(|p| Position {
                 ticket: p.ticket,
-                time: Utc::now().timestamp(),
+                time: OffsetDateTime::now_utc().unix_timestamp(),
                 position_type: p.position_type,
                 magic: p.magic,
                 volume: p.volume,
@@ -1048,7 +1322,10 @@ impl DryRunBackend {
 
 impl TradingBackend for DryRunBackend {
     fn order_send(&self, req: &OrderRequest) -> Result<TradeResult> {
-        let mut g = self.state.lock().unwrap();
+        let mut g = self
+            .state
+            .lock()
+            .map_err(|e| Mt5Error::Other(e.to_string()))?;
         match req.order_type {
             OrderType::Buy | OrderType::Sell => {
                 // Market order: fill immediately at the configured price.
@@ -1095,7 +1372,7 @@ impl TradingBackend for DryRunBackend {
                     ticket: deal_ticket,
                     order: position_ticket,
                     position_id: position_ticket,
-                    time: Utc::now().timestamp(),
+                    time: OffsetDateTime::now_utc().unix_timestamp(),
                     direction: req.order_type,
                     entry: DealEntry::In,
                     magic: req.magic.unwrap_or(0),
@@ -1123,7 +1400,9 @@ impl TradingBackend for DryRunBackend {
             OrderType::BuyLimit
             | OrderType::SellLimit
             | OrderType::BuyStop
-            | OrderType::SellStop => {
+            | OrderType::SellStop
+            | OrderType::BuyStopLimit
+            | OrderType::SellStopLimit => {
                 // Pending order: working until a tick/bar drives the price through the level.
                 let price_current = g.prices.get(&req.symbol).map(|(_, a)| *a).unwrap_or(0.0);
                 let working_ticket = g.next_ticket;
@@ -1138,6 +1417,14 @@ impl TradingBackend for DryRunBackend {
                     stop_loss: req.stop_loss,
                     take_profit: req.take_profit,
                     price_current,
+                    time_expiration: req.expiration.unwrap_or(0),
+                    type_time: req
+                        .type_time
+                        .map_or(if req.expiration.is_some() { 2 } else { 0 }, |t| t.to_mt5()),
+                    type_filling: req.type_filling.map_or(2, |f| f.to_mt5()),
+                    position_id: req.position.unwrap_or(0),
+                    position_by_id: req.position_by.unwrap_or(0),
+                    price_stoplimit: req.stop_limit,
                     magic: req.magic.unwrap_or(0),
                 });
                 Ok(TradeResult {
@@ -1158,7 +1445,10 @@ impl TradingBackend for DryRunBackend {
     }
 
     fn order_close_with_magic(&self, ticket: u64, _magic: u64) -> Result<TradeResult> {
-        let mut g = self.state.lock().unwrap();
+        let mut g = self
+            .state
+            .lock()
+            .map_err(|e| Mt5Error::Other(e.to_string()))?;
         let Some(i) = g.positions.iter().position(|p| p.ticket == ticket) else {
             return Err(Mt5Error::Other(format!("position {ticket} not found")));
         };
@@ -1169,7 +1459,7 @@ impl TradingBackend for DryRunBackend {
             ticket: deal_ticket,
             order: 0,
             position_id: ticket,
-            time: Utc::now().timestamp(),
+            time: OffsetDateTime::now_utc().unix_timestamp(),
             direction: if p.position_type.is_buy() {
                 OrderType::Sell
             } else {
@@ -1204,8 +1494,14 @@ impl TradingBackend for DryRunBackend {
         _magic: u64,
         stop_loss: Level,
         take_profit: Level,
+        price: Level,
+        expiration: Level,
+        stoplimit: Level,
     ) -> Result<TradeResult> {
-        let mut g = self.state.lock().unwrap();
+        let mut g = self
+            .state
+            .lock()
+            .map_err(|e| Mt5Error::Other(e.to_string()))?;
         let mut price_open = 0.0f64;
         let modified = if let Some(pos) = g.positions.iter_mut().find(|p| p.ticket == ticket) {
             price_open = pos.price_open;
@@ -1232,6 +1528,21 @@ impl TradingBackend for DryRunBackend {
                 Level::Clear => ord.take_profit = 0.0,
                 Level::Keep => {}
             }
+            match price {
+                Level::Set(v) => ord.price_open = v,
+                Level::Clear => ord.price_open = 0.0,
+                Level::Keep => {}
+            }
+            match expiration {
+                Level::Set(v) => ord.time_expiration = v as i64,
+                Level::Clear => ord.time_expiration = 0,
+                Level::Keep => {}
+            }
+            match stoplimit {
+                Level::Set(v) => ord.price_stoplimit = v,
+                Level::Clear => ord.price_stoplimit = 0.0,
+                Level::Keep => {}
+            }
             true
         } else {
             false
@@ -1254,6 +1565,61 @@ impl TradingBackend for DryRunBackend {
         })
     }
 
+    fn order_calc_margin(
+        &self,
+        _side: TradeSide,
+        _symbol: &str,
+        volume: f64,
+        price: f64,
+    ) -> Result<f64> {
+        Ok(volume * price * 100_000.0 / 100.0)
+    }
+
+    fn order_calc_profit(
+        &self,
+        side: TradeSide,
+        _symbol: &str,
+        volume: f64,
+        open: f64,
+        close: f64,
+    ) -> Result<f64> {
+        let points = close - open;
+        let profit = match side {
+            TradeSide::Buy => points * volume * 100_000.0,
+            TradeSide::Sell => -points * volume * 100_000.0,
+        };
+        Ok(profit)
+    }
+
+    fn order_check(
+        &self,
+        _side: TradeSide,
+        _symbol: &str,
+        volume: f64,
+        price: f64,
+    ) -> Result<OrderCheckResult> {
+        Ok(OrderCheckResult {
+            retcode: 10009,
+            balance: 10_000.0,
+            equity: 10_000.0,
+            profit: 0.0,
+            margin: volume * price * 100_000.0 / 100.0,
+            margin_free: 10_000.0,
+            margin_level: 0.0,
+            comment: "OK".to_string(),
+        })
+    }
+
+    fn calculate_lot_size(
+        &self,
+        _symbol: &str,
+        _risk_percent: f64,
+        _stop_distance: f64,
+        _balance: f64,
+    ) -> Result<f64> {
+        Err(Mt5Error::UnsupportedFeature("CalculateLotSize"))
+    }
+
     fn positions_filtered(
         &self,
         _magic: Option<u64>,
@@ -1267,25 +1633,28 @@ impl TradingBackend for DryRunBackend {
         _magic: Option<u64>,
         _symbol: Option<&str>,
     ) -> Result<Vec<WorkingOrder>> {
-        let g = self.state.lock().unwrap();
+        let g = self
+            .state
+            .lock()
+            .map_err(|e| Mt5Error::Other(e.to_string()))?;
         Ok(g.pending
             .iter()
             .map(|o| {
-                let now = Utc::now();
+                let now = OffsetDateTime::now_utc();
                 WorkingOrder {
                     ticket: o.ticket,
-                    time_setup: now.timestamp(),
-                    time_setup_msc: now.timestamp_millis(),
+                    time_setup: now.unix_timestamp(),
+                    time_setup_msc: (now.unix_timestamp_nanos() / 1_000_000) as i64,
                     time_done: 0,
                     time_done_msc: 0,
-                    time_expiration: 0,
+                    time_expiration: o.time_expiration,
                     order_type: o.order_type,
-                    type_time: 0,
-                    type_filling: 2,
+                    type_time: o.type_time,
+                    type_filling: o.type_filling,
                     state: 1,
                     magic: o.magic,
-                    position_id: 0,
-                    position_by_id: 0,
+                    position_id: o.position_id,
+                    position_by_id: o.position_by_id,
                     reason: 3,
                     volume_initial: o.volume_initial,
                     volume_current: o.volume_current,
@@ -1293,7 +1662,7 @@ impl TradingBackend for DryRunBackend {
                     stop_loss: o.stop_loss,
                     take_profit: o.take_profit,
                     price_current: o.price_current,
-                    price_stoplimit: 0.0,
+                    price_stoplimit: o.price_stoplimit,
                     symbol: o.symbol.clone(),
                     comment: String::new(),
                     external_id: String::new(),
@@ -1309,7 +1678,10 @@ impl TradingBackend for DryRunBackend {
         _magic: Option<u64>,
         _symbol: Option<&str>,
     ) -> Result<Vec<Deal>> {
-        let g = self.state.lock().unwrap();
+        let g = self
+            .state
+            .lock()
+            .map_err(|e| Mt5Error::Other(e.to_string()))?;
         Ok(g.deals
             .iter()
             .map(|d| Deal {
@@ -1408,8 +1780,12 @@ impl ReplayBackend {
 
     /// Advance one recorded order: return the order and whether it was filled.
     pub fn next(&self) -> Option<ReplayOrder> {
-        let mut g = self.state.lock().unwrap();
-        let input = self.input.lock().unwrap();
+        let Ok(mut g) = self.state.lock() else {
+            return None;
+        };
+        let Ok(input) = self.input.lock() else {
+            return None;
+        };
         if g.index >= input.orders.len() {
             return None;
         }
@@ -1421,8 +1797,10 @@ impl ReplayBackend {
 
     /// Number of orders remaining to replay.
     pub fn remaining(&self) -> usize {
-        let input = self.input.lock().unwrap();
-        let g = self.state.lock().unwrap();
+        let Ok(input) = self.input.lock() else {
+            return 0;
+        };
+        let Ok(g) = self.state.lock() else { return 0 };
         input.orders.len().saturating_sub(g.index)
     }
 
@@ -1434,8 +1812,14 @@ impl ReplayBackend {
 
 impl TradingBackend for ReplayBackend {
     fn order_send(&self, req: &OrderRequest) -> Result<TradeResult> {
-        let mut g = self.state.lock().unwrap();
-        let input = self.input.lock().unwrap();
+        let mut g = self
+            .state
+            .lock()
+            .map_err(|e| Mt5Error::Other(e.to_string()))?;
+        let input = self
+            .input
+            .lock()
+            .map_err(|e| Mt5Error::Other(e.to_string()))?;
         if g.index >= input.orders.len() {
             return Err(Mt5Error::Other("no more orders to replay".to_string()));
         }
@@ -1502,6 +1886,14 @@ impl TradingBackend for ReplayBackend {
                 stop_loss: recorded.stop_loss,
                 take_profit: recorded.take_profit,
                 price_current: recorded.price,
+                time_expiration: req.expiration.unwrap_or(0),
+                type_time: req
+                    .type_time
+                    .map_or(if req.expiration.is_some() { 2 } else { 0 }, |t| t.to_mt5()),
+                type_filling: req.type_filling.map_or(2, |f| f.to_mt5()),
+                position_id: req.position.unwrap_or(0),
+                position_by_id: req.position_by.unwrap_or(0),
+                price_stoplimit: req.stop_limit,
                 magic: req.magic.unwrap_or(0),
             });
             Ok(TradeResult {
@@ -1521,7 +1913,10 @@ impl TradingBackend for ReplayBackend {
     }
 
     fn order_close_with_magic(&self, ticket: u64, _magic: u64) -> Result<TradeResult> {
-        let mut g = self.state.lock().unwrap();
+        let mut g = self
+            .state
+            .lock()
+            .map_err(|e| Mt5Error::Other(e.to_string()))?;
         let Some(i) = g.positions.iter().position(|p| p.ticket == ticket) else {
             return Err(Mt5Error::Other(format!("position {ticket} not found")));
         };
@@ -1532,7 +1927,7 @@ impl TradingBackend for ReplayBackend {
             ticket: deal_ticket,
             order: 0,
             position_id: ticket,
-            time: Utc::now().timestamp(),
+            time: OffsetDateTime::now_utc().unix_timestamp(),
             direction: if p.position_type.is_buy() {
                 OrderType::Sell
             } else {
@@ -1567,8 +1962,14 @@ impl TradingBackend for ReplayBackend {
         _magic: u64,
         stop_loss: Level,
         take_profit: Level,
+        price: Level,
+        expiration: Level,
+        stoplimit: Level,
     ) -> Result<TradeResult> {
-        let mut g = self.state.lock().unwrap();
+        let mut g = self
+            .state
+            .lock()
+            .map_err(|e| Mt5Error::Other(e.to_string()))?;
         let mut price_open = 0.0f64;
         let modified = if let Some(pos) = g.positions.iter_mut().find(|p| p.ticket == ticket) {
             price_open = pos.price_open;
@@ -1595,6 +1996,21 @@ impl TradingBackend for ReplayBackend {
                 Level::Clear => ord.take_profit = 0.0,
                 Level::Keep => {}
             }
+            match price {
+                Level::Set(v) => ord.price_open = v,
+                Level::Clear => ord.price_open = 0.0,
+                Level::Keep => {}
+            }
+            match expiration {
+                Level::Set(v) => ord.time_expiration = v as i64,
+                Level::Clear => ord.time_expiration = 0,
+                Level::Keep => {}
+            }
+            match stoplimit {
+                Level::Set(v) => ord.price_stoplimit = v,
+                Level::Clear => ord.price_stoplimit = 0.0,
+                Level::Keep => {}
+            }
             true
         } else {
             false
@@ -1617,17 +2033,75 @@ impl TradingBackend for ReplayBackend {
         })
     }
 
+    fn order_calc_margin(
+        &self,
+        _side: TradeSide,
+        _symbol: &str,
+        volume: f64,
+        price: f64,
+    ) -> Result<f64> {
+        Ok(volume * price * 100_000.0 / 100.0)
+    }
+
+    fn order_calc_profit(
+        &self,
+        side: TradeSide,
+        _symbol: &str,
+        volume: f64,
+        open: f64,
+        close: f64,
+    ) -> Result<f64> {
+        let points = close - open;
+        let profit = match side {
+            TradeSide::Buy => points * volume * 100_000.0,
+            TradeSide::Sell => -points * volume * 100_000.0,
+        };
+        Ok(profit)
+    }
+
+    fn order_check(
+        &self,
+        _side: TradeSide,
+        _symbol: &str,
+        volume: f64,
+        price: f64,
+    ) -> Result<OrderCheckResult> {
+        Ok(OrderCheckResult {
+            retcode: 10009,
+            balance: 10_000.0,
+            equity: 10_000.0,
+            profit: 0.0,
+            margin: volume * price * 100_000.0 / 100.0,
+            margin_free: 10_000.0,
+            margin_level: 0.0,
+            comment: "OK".to_string(),
+        })
+    }
+
+    fn calculate_lot_size(
+        &self,
+        _symbol: &str,
+        _risk_percent: f64,
+        _stop_distance: f64,
+        _balance: f64,
+    ) -> Result<f64> {
+        Err(Mt5Error::UnsupportedFeature("CalculateLotSize"))
+    }
+
     fn positions_filtered(
         &self,
         _magic: Option<u64>,
         _symbol: Option<&str>,
     ) -> Result<Vec<Position>> {
-        let g = self.state.lock().unwrap();
+        let g = self
+            .state
+            .lock()
+            .map_err(|e| Mt5Error::Other(e.to_string()))?;
         Ok(g.positions
             .iter()
             .map(|p| Position {
                 ticket: p.ticket,
-                time: Utc::now().timestamp(),
+                time: OffsetDateTime::now_utc().unix_timestamp(),
                 position_type: p.position_type,
                 magic: p.magic,
                 volume: p.volume,
@@ -1653,25 +2127,28 @@ impl TradingBackend for ReplayBackend {
         _magic: Option<u64>,
         _symbol: Option<&str>,
     ) -> Result<Vec<WorkingOrder>> {
-        let g = self.state.lock().unwrap();
+        let g = self
+            .state
+            .lock()
+            .map_err(|e| Mt5Error::Other(e.to_string()))?;
         Ok(g.pending
             .iter()
             .map(|o| {
-                let now = Utc::now();
+                let now = OffsetDateTime::now_utc();
                 WorkingOrder {
                     ticket: o.ticket,
-                    time_setup: now.timestamp(),
-                    time_setup_msc: now.timestamp_millis(),
+                    time_setup: now.unix_timestamp(),
+                    time_setup_msc: (now.unix_timestamp_nanos() / 1_000_000) as i64,
                     time_done: 0,
                     time_done_msc: 0,
-                    time_expiration: 0,
+                    time_expiration: o.time_expiration,
                     order_type: o.order_type,
-                    type_time: 0,
-                    type_filling: 2,
+                    type_time: o.type_time,
+                    type_filling: o.type_filling,
                     state: 1,
                     magic: o.magic,
-                    position_id: 0,
-                    position_by_id: 0,
+                    position_id: o.position_id,
+                    position_by_id: o.position_by_id,
                     reason: 3,
                     volume_initial: o.volume_initial,
                     volume_current: o.volume_current,
@@ -1679,7 +2156,7 @@ impl TradingBackend for ReplayBackend {
                     stop_loss: o.stop_loss,
                     take_profit: o.take_profit,
                     price_current: o.price_current,
-                    price_stoplimit: 0.0,
+                    price_stoplimit: o.price_stoplimit,
                     symbol: o.symbol.clone(),
                     comment: String::new(),
                     external_id: String::new(),
@@ -1695,7 +2172,10 @@ impl TradingBackend for ReplayBackend {
         _magic: Option<u64>,
         _symbol: Option<&str>,
     ) -> Result<Vec<Deal>> {
-        let g = self.state.lock().unwrap();
+        let g = self
+            .state
+            .lock()
+            .map_err(|e| Mt5Error::Other(e.to_string()))?;
         Ok(g.deals
             .iter()
             .map(|d| Deal {
@@ -1722,7 +2202,10 @@ impl TradingBackend for ReplayBackend {
     }
 
     fn account_info(&self) -> Result<AccountInfo> {
-        let g = self.state.lock().unwrap();
+        let g = self
+            .state
+            .lock()
+            .map_err(|e| Mt5Error::Other(e.to_string()))?;
         Ok(AccountInfo {
             balance: g.balance,
             equity: g.equity,

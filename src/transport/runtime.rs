@@ -14,6 +14,7 @@ use crate::error::{Mt5Error, Result};
 /// touching the caller thread's Tokio context.
 pub struct TransportRuntime {
     handle: Handle,
+    thread_id: thread::ThreadId,
     shutdown_tx: Option<oneshot::Sender<()>>,
     thread: Option<JoinHandle<()>>,
 }
@@ -21,8 +22,9 @@ pub struct TransportRuntime {
 impl TransportRuntime {
     /// Start a new dedicated transport runtime thread.
     pub fn new() -> Result<Self> {
-        let (init_tx, init_rx) =
-            std_mpsc::sync_channel::<std::result::Result<(Handle, oneshot::Sender<()>), String>>(1);
+        let (init_tx, init_rx) = std_mpsc::sync_channel::<
+            std::result::Result<(Handle, thread::ThreadId, oneshot::Sender<()>), String>,
+        >(1);
 
         let thread = thread::Builder::new()
             .name("mt5-pipe-rt".to_string())
@@ -35,8 +37,9 @@ impl TransportRuntime {
                     }
                 };
                 let handle = rt.handle().clone();
+                let tid = thread::current().id();
                 let (shutdown_tx, shutdown_rx) = oneshot::channel();
-                if init_tx.send(Ok((handle, shutdown_tx))).is_err() {
+                if init_tx.send(Ok((handle, tid, shutdown_tx))).is_err() {
                     return;
                 }
                 rt.block_on(async move {
@@ -45,13 +48,14 @@ impl TransportRuntime {
             })
             .map_err(|e| Mt5Error::Other(format!("failed to spawn mt5-pipe-rt thread: {e}")))?;
 
-        let (handle, shutdown_tx) = init_rx
+        let (handle, thread_id, shutdown_tx) = init_rx
             .recv()
             .map_err(|_| Mt5Error::Other("mt5-pipe-rt thread terminated during startup".into()))?
             .map_err(Mt5Error::Other)?;
 
         Ok(Self {
             handle,
+            thread_id,
             shutdown_tx: Some(shutdown_tx),
             thread: Some(thread),
         })
@@ -68,6 +72,11 @@ impl TransportRuntime {
         F: Future<Output = T> + Send + 'static,
         T: Send + 'static,
     {
+        if thread::current().id() == self.thread_id {
+            return Err(Mt5Error::Other(
+                "re-entrant TransportRuntime::block_on from mt5-pipe-rt would deadlock".into(),
+            ));
+        }
         let (tx, rx) = std_mpsc::sync_channel(1);
         self.handle.spawn(async move {
             let res = fut.await;
@@ -86,5 +95,24 @@ impl Drop for TransportRuntime {
         if let Some(handle) = self.thread.take() {
             let _ = handle.join();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+
+    #[test]
+    fn reentrant_block_on_from_runtime_thread_errors_instead_of_deadlocking() {
+        let Ok(rt) = TransportRuntime::new() else {
+            panic!("runtime creation failed");
+        };
+        let rt = Arc::new(rt);
+        let rt_clone = Arc::clone(&rt);
+        let Ok(res) = rt.block_on(async move { rt_clone.block_on(async { 42usize }) }) else {
+            panic!("outer block_on failed");
+        };
+        assert!(res.is_err());
     }
 }

@@ -27,7 +27,7 @@ import mt5_bridge_py as mb
 
 PASS = 0
 FAIL = 0
-RESULTS = []
+RESULTS: list[str] = []
 
 
 def check(name, condition, detail=""):
@@ -115,7 +115,7 @@ def test_data_classes():
 def test_async_connection():
     section("ASYNC CLIENT — CONNECTION")
 
-    async def run():
+    async def run() -> None:
         client = mb.AsyncClient.connect_with_secret("test")
         check("AsyncClient.connect_with_secret('test') returns AsyncClient", isinstance(client, mb.AsyncClient))
 
@@ -144,7 +144,7 @@ def test_async_market_data():
 
     symbol = "EURUSD"
 
-    async def run():
+    async def run() -> None:
         client = mb.AsyncClient.connect_with_secret("test")
 
         try:
@@ -238,7 +238,7 @@ def test_async_trading():
 
     symbol = "EURUSD"
 
-    async def run():
+    async def run() -> None:
         client = mb.AsyncClient.connect_with_secret("test")
 
         try:
@@ -268,7 +268,7 @@ def test_async_trading():
 def test_async_event_system():
     section("ASYNC CLIENT — EVENT SYSTEM")
 
-    async def run():
+    async def run() -> None:
         client = mb.AsyncClient.connect_with_secret("test")
         check("AsyncClient.connect_with_secret() for events", isinstance(client, mb.AsyncClient))
 
@@ -332,7 +332,7 @@ def test_async_event_system():
 def test_async_manager():
     section("ASYNC MULTI-TERMINAL MANAGER")
 
-    async def run():
+    async def run() -> None:
         mgr = mb.Mt5Manager()
         handle = await mgr.connect_async("async_main", "mt5bridge", secret="test")
         check("Mt5Manager.connect_async returns AsyncTerminalHandle", isinstance(handle, mb.AsyncTerminalHandle))

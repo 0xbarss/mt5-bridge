@@ -718,7 +718,7 @@ impl OrderRequest {
     }
 
     /// Additional checks that apply to an order **on its way to the venue**, used by
-    /// [`OrderManager::submit_order`] when [`SafetyPolicy::require_stop_loss`] is set.
+    /// [`crate::OrderManager::submit_order`] when [`crate::SafetyPolicy::require_stop_loss`] is set.
     ///
     /// A stop loss is mandatory: `0.0` is the "no stop" sentinel the terminal
     /// understands, so an order with it would be placed unprotected. The
@@ -749,7 +749,7 @@ impl OrderRequest {
     /// and reconciliation comparisons. The decimal formatting is fixed so the
     /// same string can be reproduced by the EA-side cache validation.
     ///
-    /// The fingerprint uses the raw `comment` field rather than [`effective_comment`]
+    /// The fingerprint uses the raw `comment` field rather than [`Self::effective_comment`]
     /// because `client_order_id` is the idempotency lookup key (compared separately
     /// before the fingerprint check) and must not influence the fingerprint itself.
     pub fn canonical_fingerprint(&self) -> String {

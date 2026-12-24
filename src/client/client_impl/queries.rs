@@ -239,7 +239,7 @@ impl Mt5Client {
 
     /// Query a one-shot DOM snapshot for a symbol.
     ///
-    /// Wraps MT5 `MarketBookGet` via [`DirectClient::book_get`] (`CMD_BOOK_GET`).
+    /// Wraps MT5 `MarketBookGet` via `DirectClient::book_get` (`CMD_BOOK_GET`).
     pub fn book_get(&self, symbol: &str) -> Result<OrderBookSnapshot> {
         self.direct.book_get(symbol)
     }

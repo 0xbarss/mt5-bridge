@@ -342,7 +342,7 @@ def test_fake_pipe_order_send_optional_request_fields():
 
 
 def test_fake_pipe_async_order_send_optional_request_fields():
-    async def run():
+    async def run() -> None:
         client = testing.connect_fake_async()
         try:
             res = await client.order_send(
@@ -405,7 +405,7 @@ def test_fake_pipe_order_manager_and_reconnecting_forward_request_fields():
     finally:
         client.shutdown()
 
-    async def run():
+    async def run() -> None:
         rc = mb.ReconnectingClient.connect_fake(strategy_magic=77)
         try:
             await rc.wait_ready(timeout_ms=2000)
@@ -644,7 +644,7 @@ def test_fake_pipe_filters_counts_symbols_cache_and_partial_close():
 
 
 def test_fake_pipe_async_client_parity():
-    async def run():
+    async def run() -> None:
         client = testing.connect_fake_async(balance=15_000.0)
         assert client.is_alive()
 
@@ -1305,7 +1305,7 @@ def test_fake_pipe_order_calc_margin():
 
 
 def test_fake_pipe_order_calc_margin_async():
-    async def run():
+    async def run() -> None:
         aclient = testing.connect_fake_async()
 
         buy_margin = await aclient.order_calc_margin("buy", "EURUSD", 0.1, 1.0850)
@@ -1314,7 +1314,8 @@ def test_fake_pipe_order_calc_margin_async():
         sell_margin = await aclient.order_calc_margin("sell", "GBPUSD", 0.2, 1.2500)
         assert abs(sell_margin - 0.2 * 1.2500 * 1000.0) < 1e-6
 
-        for bad in ["buy_limit", 2]:
+        bad_values: list[str | int] = ["buy_limit", 2]
+        for bad in bad_values:
             with pytest.raises((ValueError, mb.Mt5Error)):
                 await aclient.order_calc_margin(bad, "EURUSD", 0.1, 1.0850)
 
@@ -1365,7 +1366,7 @@ def test_fake_pipe_order_calc_profit():
 
 
 def test_fake_pipe_order_calc_profit_async():
-    async def run():
+    async def run() -> None:
         aclient = testing.connect_fake_async()
 
         buy_profit = await aclient.order_calc_profit("buy", "EURUSD", 0.1, 1.0850, 1.0900)
@@ -1376,7 +1377,8 @@ def test_fake_pipe_order_calc_profit_async():
         )
         assert abs(sell_profit - (-(1.2450 - 1.2500) * 0.2 * 100_000.0)) < 1e-6
 
-        for bad in ["buy_limit", 2]:
+        bad_values: list[str | int] = ["buy_limit", 2]
+        for bad in bad_values:
             with pytest.raises((ValueError, mb.Mt5Error)):
                 await aclient.order_calc_profit(bad, "EURUSD", 0.1, 1.0850, 1.0900)
 
@@ -1427,7 +1429,7 @@ def test_fake_pipe_order_check():
 
 
 def test_fake_pipe_order_check_async():
-    async def run():
+    async def run() -> None:
         aclient = testing.connect_fake_async()
 
         buy_check = await aclient.order_check("buy", "EURUSD", 0.1, 1.0850)
@@ -1440,7 +1442,8 @@ def test_fake_pipe_order_check_async():
         assert abs(sell_check.margin - 0.2 * 1.2500 * 1000.0) < 1e-6
         assert sell_check.is_ok()
 
-        for bad in ["buy_limit", 2]:
+        bad_values: list[str | int] = ["buy_limit", 2]
+        for bad in bad_values:
             with pytest.raises((ValueError, mb.Mt5Error)):
                 await aclient.order_check(bad, "EURUSD", 0.1, 1.0850)
 
@@ -1477,7 +1480,7 @@ def test_fake_pipe_book_get():
 
 
 def test_fake_pipe_book_get_async():
-    async def run():
+    async def run() -> None:
         aclient = testing.connect_fake_async()
 
         levels = await aclient.book_get("EURUSD")
@@ -1554,7 +1557,7 @@ def test_fake_pipe_kill_switch_trip_blocks():
 
 
 def test_fake_pipe_kill_switch_status_async():
-    async def run():
+    async def run() -> None:
         aclient = testing.connect_fake_async()
 
         status = await aclient.kill_switch_status()
@@ -2532,7 +2535,7 @@ def test_wal_store_roundtrip_and_verify():
 
         # Save/load snapshot with two orders
         created2 = om.submit_order(
-            client, "GBPUSD", "sell", 0.2, 1.2500, sl=1.2450, tp=1.2550,
+            client, "GBPUSD", "sell", 0.2, 1.2500, sl=1.2550, tp=1.2450,
             client_order_id="wal-cid-2",
         )
         store.save([created, created2])

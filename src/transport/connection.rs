@@ -611,7 +611,7 @@ impl PipeConnection {
     /// Send a request frame without awaiting a correlated response.
     ///
     /// Allocates a pipe `request_id`, writes the frame, and returns the id.
-    /// No [`PendingEntry`] is recorded, so any reply from the peer is treated
+    /// No `PendingEntry` is recorded, so any reply from the peer is treated
     /// as an orphan by the reader task. The caller correlates the outcome
     /// out of band (for example through the trade-event stream).
     pub async fn send_request_nowait(

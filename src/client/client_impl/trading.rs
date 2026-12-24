@@ -154,7 +154,7 @@ impl Mt5Client {
 
     /// Calculate the margin required for a hypothetical market order.
     ///
-    /// Wraps MT5 `OrderCalcMargin` via [`DirectClient::order_calc_margin`].
+    /// Wraps MT5 `OrderCalcMargin` via `DirectClient::order_calc_margin`.
     pub fn order_calc_margin(
         &self,
         side: TradeSide,
@@ -167,7 +167,7 @@ impl Mt5Client {
 
     /// Calculate the profit of a hypothetical market order.
     ///
-    /// Wraps MT5 `OrderCalcProfit` via [`DirectClient::order_calc_profit`].
+    /// Wraps MT5 `OrderCalcProfit` via `DirectClient::order_calc_profit`.
     pub fn order_calc_profit(
         &self,
         side: TradeSide,
@@ -182,7 +182,7 @@ impl Mt5Client {
 
     /// Dry-run a hypothetical market order against the terminal's pre-trade checks.
     ///
-    /// Wraps MT5 `OrderCheck` via [`DirectClient::order_check`].
+    /// Wraps MT5 `OrderCheck` via `DirectClient::order_check`.
     pub fn order_check(
         &self,
         side: TradeSide,

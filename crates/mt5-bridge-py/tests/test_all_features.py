@@ -26,7 +26,7 @@ import mt5_bridge_py as mb
 
 PASS = 0
 FAIL = 0
-RESULTS = []
+RESULTS: list[str] = []
 
 
 def check(name, condition, detail=""):
@@ -380,7 +380,7 @@ def test_sync_trading(client, symbol="EURUSD"):
 def test_async_client():
     section("ASYNC CLIENT")
 
-    async def run():
+    async def run() -> None:
         client = mb.AsyncClient.connect_with_secret("test")
         check("AsyncClient.connect_with_secret returns AsyncClient", isinstance(client, mb.AsyncClient))
 
@@ -444,7 +444,7 @@ def test_async_client():
 def test_event_system():
     section("EVENT SYSTEM (Task 5)")
 
-    async def run():
+    async def run() -> None:
         client = mb.AsyncClient.connect_with_secret("test")
         check("AsyncClient.connect_with_secret() for events", isinstance(client, mb.AsyncClient))
 

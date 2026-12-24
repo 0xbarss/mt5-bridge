@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-24
+
 ### Added
 
 - **Asynchronous order submission (`order_send_async`):** New `Mt5Client::order_send_async` / `AsyncMt5Client::order_send_async` and Python `Client.order_send_async` / `AsyncClient.order_send_async` submit [`CMD_ORDER_SEND`] with the `PIPE_FLAG_ORDER_ASYNC` (bit 0) header flag and return the pipe `request_id` immediately, without awaiting the broker fill. The EA submits via MQL5 `OrderSendAsync`, so the EA thread is not blocked while the broker processes the request; the outcome is reported through the trade-event stream (`TRADE_TRANSACTION_REQUEST` / `TRADE_TRANSACTION_DEAL_ADD` / `TRADE_TRANSACTION_ORDER_ADD`) and correlated out of band by `Mt5TradeResult.request_id` or `client_order_id`. A bounded in-flight table (`ORDER_INFLIGHT_CAPACITY = 128`, keyed by MT5 order ticket) records the client order id as busy at send time to prevent duplicates, rejects definitely when full, and clears entries once the terminal reaches a terminal state; a missing result times out into `UnknownExecutionState` and the caller reconciles broker state before retrying. Batch stays synchronous. No protocol version bump (`PROTOCOL_VERSION = 10`), pipe frame formats unchanged.

@@ -82,7 +82,7 @@ pub trait TradingBackend {
     ///
     /// Updates SL/TP and, for pending orders, also price, expiration, and stoplimit.
     /// Use [`Level::Keep`] to leave a field unchanged, [`Level::Clear`] to remove it,
-    /// or [`Level::Set(v)`] to set an explicit value.
+    /// or [`Level::Set`] to set an explicit value.
     #[allow(clippy::too_many_arguments)]
     fn order_modify_with_magic(
         &self,

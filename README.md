@@ -108,10 +108,13 @@ mt5-bridge = "0.9"
 ```rust,no_run
 use mt5_bridge::Mt5Client;
 
-let client = Mt5Client::connect_with_secret("my_pipe_secret")?;
-let account = client.account_info()?;
-println!("Balance: {:.2} {}", account.balance, account.currency);
-client.shutdown()?;
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let client = Mt5Client::connect_with_secret("my_pipe_secret")?;
+    let account = client.account_info()?;
+    println!("Balance: {:.2} {}", account.balance, account.currency);
+    client.shutdown()?;
+    Ok(())
+}
 ```
 
 ### 3. Connect from Python

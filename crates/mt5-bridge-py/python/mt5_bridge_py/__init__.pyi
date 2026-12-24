@@ -123,6 +123,8 @@ class Mt5Error(RuntimeError):
     ticket: int | None
     client_order_id: str | None
     status: int | None
+    start: int | None
+    end: int | None
 
 class ExecutionUnknown(Mt5Error): ...
 class RiskRejected(Mt5Error): ...
@@ -1814,7 +1816,7 @@ class _AsyncClientApi:
         include_incomplete: bool = False,
     ) -> AsyncBarStream: ...
     def events(self) -> PyEventStream: ...
-    def register_event_callback(self, callback: Callable[[PyEvent], Any]) -> int: ...
+    def register_event_callback(self, callback: Callable[..., Any]) -> int: ...
     async def poll_event(self, timeout_ms: int) -> PyEvent | None: ...
     async def events_dropped_total(self) -> int: ...
     async def get_orphan_count(self) -> int: ...
@@ -1823,11 +1825,11 @@ class _AsyncClientApi:
 class AsyncClient(_AsyncClientApi):
     def __init__(self) -> None: ...
     @classmethod
-    async def connect_with_secret(cls, secret: str) -> AsyncClient: ...
+    def connect_with_secret(cls, secret: str) -> AsyncClient: ...
     @classmethod
-    async def connect(cls, login: int, password: str, server: str) -> AsyncClient: ...
+    def connect(cls, login: int, password: str, server: str) -> AsyncClient: ...
     @classmethod
-    async def connect_with_pipe(
+    def connect_with_pipe(
         cls,
         pipe_name: str,
         secret: str | None = None,
@@ -1972,6 +1974,8 @@ class SafetyPolicy:
     require_deal_history: bool
     unknown_block_scope: UnknownBlockScope
     require_stop_loss: bool
+    idempotency_retention_seconds: int
+    max_tracked_orders: int
     def __new__(
         cls,
         min_absent_observations: int = 3,
@@ -1979,6 +1983,8 @@ class SafetyPolicy:
         require_deal_history: bool = True,
         unknown_block_scope: UnknownBlockScope = ...,
         require_stop_loss: bool = True,
+        idempotency_retention_seconds: int = 86400,
+        max_tracked_orders: int = 512,
     ) -> Self: ...
 
 @final

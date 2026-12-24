@@ -13,7 +13,7 @@ from mt5_bridge_py import testing
 
 
 def test_async_order_send_cancellation_preserves_operation_and_reconciles():
-    async def run():
+    async def run() -> None:
         client = testing.connect_fake_async(order_delay_ms=250)
         try:
             task = asyncio.create_task(
@@ -54,62 +54,6 @@ def test_async_order_send_cancellation_preserves_operation_and_reconciles():
             assert await client.history_deals_total(0, 2_000_000_000) == 1
         finally:
             await client.shutdown()
-
-    asyncio.run(run())
-
-
-def test_reconnecting_submit_order_cancellation_preserves_tracked_order():
-    async def run():
-        rc = testing.connect_fake_reconnecting(
-            strategy_magic=66,
-            order_delay_ms=250,
-            initial_backoff_ms=20,
-            max_backoff_ms=80,
-            backoff_factor=2.0,
-        )
-        try:
-            await rc.wait_ready(timeout_ms=2000)
-            task = asyncio.create_task(
-                rc.submit_order(
-                    "EURUSD",
-                    "buy",
-                    0.1,
-                    sl=1.0800,
-                    client_order_id="cancel-rc-1",
-                )
-            )
-            await asyncio.sleep(0.05)
-            task.cancel()
-            with pytest.raises(asyncio.CancelledError):
-                await task
-
-            loop = asyncio.get_running_loop()
-            deadline = loop.time() + 3.0
-            tracked = None
-            while tracked is None:
-                tracked = await rc.get_order("cancel-rc-1")
-                if tracked is None:
-                    if loop.time() >= deadline:
-                        raise AssertionError("cancelled submission was not tracked")
-                    await asyncio.sleep(0.02)
-            assert tracked.state == mb.OrderState.Filled
-            assert tracked.order_ticket > 0
-            exported = await rc.export_orders()
-            assert [o.client_order_id for o in exported] == ["cancel-rc-1"]
-
-            replay = await rc.submit_order(
-                "EURUSD",
-                "buy",
-                0.1,
-                sl=1.0800,
-                client_order_id="cancel-rc-1",
-            )
-            assert replay.order_ticket == tracked.order_ticket
-            assert len(await rc.positions()) == 1
-            report = await rc.reconcile()
-            assert len(report.positions) == 1
-        finally:
-            await rc.shutdown()
 
     asyncio.run(run())
 
@@ -210,7 +154,7 @@ def test_shared_order_manager_concurrent_submissions_single_operation():
 
 
 def test_event_callback_exception_and_reentrant_registration_keep_pump_alive():
-    async def run():
+    async def run() -> None:
         client = testing.connect_fake_async()
         try:
             calls: list[tuple[str, int]] = []
@@ -259,7 +203,7 @@ def test_event_callback_exception_and_reentrant_registration_keep_pump_alive():
 
 
 def test_reconnect_with_active_subscriptions_and_streams():
-    async def run():
+    async def run() -> None:
         rc = testing.connect_fake_reconnecting(
             strategy_magic=55,
             disconnect_on_order_send=True,

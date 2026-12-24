@@ -129,7 +129,20 @@ jobs:
         uses: rust-lang/crates-io-auth-action@v1
 
       - name: Publish mt5-bridge
-        run: cargo publish --locked --package mt5-bridge
+        shell: bash
+        run: |
+          version=$(grep -m1 '^version = ' Cargo.toml | sed -E 's/.*"(.*)"/\1/')
+          status=$(curl -sS -o /dev/null -w '%{http_code}' \
+            -H 'User-Agent: mt5-bridge-ci (https://github.com/0xbarss/mt5-bridge)' \
+            "https://crates.io/api/v1/crates/mt5-bridge/${version}")
+          if [ "$status" = "200" ]; then
+            echo "mt5-bridge ${version} is already published to crates.io; skipping."
+          elif [ "$status" = "404" ]; then
+            cargo publish --locked --package mt5-bridge
+          else
+            echo "Unexpected crates.io API status ${status}" >&2
+            exit 1
+          fi
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
 

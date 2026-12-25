@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Async order in-flight reservation:** The EA now checks `client_order_id` uniqueness and bounded in-flight capacity and reserves a slot before calling `OrderSendAsync`. Slots are keyed by request ID and correlated through `TRADE_TRANSACTION_REQUEST` instead of storing the `OrderSendAsync` boolean result as an order ticket. Reservations are rolled back only on definitive immediate rejection; accepted or uncertain outcomes remain tracked.
+
 ## [0.9.0] - 2026-12-24
 
 ### Added

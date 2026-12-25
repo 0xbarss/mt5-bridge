@@ -32,6 +32,7 @@ ulong  g_trades_dropped_total = 0;
 #include "../Include/Mt5Bridge/Inputs.mqh"
 #include "../Include/Mt5Bridge/Auth.mqh"
 #include "../Include/Mt5Bridge/Orders_Cache.mqh"
+#include "../Include/Mt5Bridge/Orders_Inflight.mqh"
 #include "../Include/Mt5Bridge/Orders_Send.mqh"
 #include "../Include/Mt5Bridge/KillSwitch.mqh"
 #include "../Include/Mt5Bridge/BookGet.mqh"

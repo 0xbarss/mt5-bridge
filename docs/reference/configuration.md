@@ -65,6 +65,8 @@ Read automatically by the Rust and Python clients. Use these instead of hardcodi
 
 `Mt5Client::order_send_async(req)` submits [`CMD_ORDER_SEND`] with the `PIPE_FLAG_ORDER_ASYNC` header flag and returns the pipe `request_id` immediately, without awaiting the broker fill. The EA submits via MQL5 `OrderSendAsync`, so the EA thread is not blocked while the broker processes the request.
 
+Before submission, the EA enforces `client_order_id` uniqueness and bounded in-flight capacity, reserving a slot keyed by the pipe request ID and rebinding it to the terminal `res.request_id`. Duplicate and full-table requests are rejected before `OrderSendAsync`; the reservation is rolled back only on definitive immediate rejection, while accepted or uncertain outcomes remain tracked and are correlated through `TRADE_TRANSACTION_REQUEST`.
+
 Correlate the resulting fill out of band through the trade-event stream (by `Mt5TradeResult.request_id` echoed to Rust, or by `client_order_id`). A missing result times out into [`Mt5Error::UnknownExecutionState`]; reconcile broker state before retrying. This does not make the broker faster — it frees the EA thread. Pipe frame formats are unchanged and `PROTOCOL_VERSION = 10` is preserved.
 
 > **Example (Rust):** `let req_id = client.order_send_async(&req)?;`

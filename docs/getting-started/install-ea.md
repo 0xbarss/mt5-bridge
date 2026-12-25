@@ -61,7 +61,7 @@ The Rust client uses the command pipe automatically when the EA advertises `CAP_
 
 - Correlate the resulting fill out of band through the trade-event stream, by `Mt5TradeResult.request_id` echoed to Rust or by `client_order_id`.
 - A missing result times out into [`Mt5Error::UnknownExecutionState`]; reconcile broker state before retrying.
-- The EA keeps the client order id marked as in flight while the request is outstanding, so a duplicate cannot be submitted. If the bounded in-flight table is full, the request is rejected definitely before sending.
+- The EA checks the client order id and bounded in-flight capacity before submission, reserving a slot keyed by request ID and rolling it back only on definitive immediate rejection. Duplicate client order ids and full-table requests are rejected before `OrderSendAsync` is called; accepted or uncertain requests stay tracked for correlation through `TRADE_TRANSACTION_REQUEST`.
 - Batch submission (`order_send_batch`) stays synchronous.
 
 See [Configuration Reference](../reference/configuration.md) for env-var details.

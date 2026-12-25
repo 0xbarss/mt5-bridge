@@ -558,37 +558,43 @@ void ProcessOrderSendPayload(const uchar &payload[], uint len, int &out_status, 
         req.expiration = (datetime)expiration;
     }
 
-    MqlTradeResult res = {};
-    TraceStamp(5, g_current_req_id);
     if (is_async) {
-        // OrderSendAsync returns once the request is accepted by the broker and
-        // does not block the EA thread; the fill is reported via OnTradeTransaction.
-        ulong ticket = OrderSendAsync(req, res);
-        TraceStamp(6, g_current_req_id);
-
-        // Record the client order id as in flight at send time so a duplicate
-        // cannot be submitted while the first request is outstanding.
-        string cid = "";
-        if (StringLen(comment) > 0) cid = ExtractClientOrderId(comment);
-        if (StringLen(cid) > 0 && InflightIsCidBusy(cid)) {
+        // Reserve capacity and enforce client_order_id uniqueness before the request
+        // reaches the broker. The slot starts keyed by the pipe request id and is
+        // rebound to res.request_id once the terminal assigns one.
+        int inflight_slot = InflightReserve(
+            cid, sym, otype, volume, req_fp, (uint)g_current_req_id
+        );
+        if (inflight_slot == INFLIGHT_RESERVE_DUPLICATE) {
             Print("MT5Bridge: async order rejected — client order id already in flight=", cid);
             return; // fire-and-forget: no pipe response
         }
-
-        if (ticket == 0) return; // broker rejected immediately; fire-and-forget, no result expected
-
-        string req_fp = "";
-        if (StringLen(cid) > 0) {
-            req_fp = BuildOrderFingerprint(
-                sym, otype, volume, price, sl, tp, stop_limit, comment,
-                raw_deviation, expiration, magic, filling_wire, type_time_wire,
-                position, position_by, trade_action_wire
-            );
+        if (inflight_slot < 0) {
+            Print("MT5Bridge: async order rejected — in-flight table full (capacity=",
+                  ORDER_INFLIGHT_CAPACITY, ")");
+            return; // fire-and-forget: no pipe response
         }
-        InflightAdd(ticket, cid, sym, otype, volume, req_fp, (uint)g_current_req_id);
+
+        MqlTradeResult res = {};
+        TraceStamp(5, g_current_req_id);
+        // OrderSendAsync returns true once the request is accepted for processing
+        // and does not block the EA thread; the fill is reported via OnTradeTransaction.
+        bool accepted = OrderSendAsync(req, res);
+        TraceStamp(6, g_current_req_id);
+        if (!accepted) {
+            // Definitive immediate rejection: the request was not accepted, so the
+            // reservation is rolled back. Unknown outcomes keep their slot.
+            InflightClearSlot(inflight_slot);
+            Print("MT5Bridge: async order rejected — OrderSendAsync failed sym=", sym,
+                  " retcode=", res.retcode, " err=", GetLastError());
+            return; // fire-and-forget: no result expected
+        }
+        InflightBindRequest(inflight_slot, res.request_id, res.order);
         return; // fire-and-forget: result arrives through trade events
     }
 
+    MqlTradeResult res = {};
+    TraceStamp(5, g_current_req_id);
     bool ok = OrderSend(req, res);
     TraceStamp(6, g_current_req_id);
 
@@ -717,72 +723,4 @@ void HandleOrderSendBatch(long h, const uchar &payload[], uint len) {
     }
 
     SendOkData(h, resp, (uint)ArraySize(resp));
-}
-
-//+------------------------------------------------------------------+
-//| Bounded in-flight table for asynchronous order submission.       |
-//| Keys async orders by the MT5 order ticket so the EA can detect   |
-//| duplicate client order ids while a request is outstanding and    |
-//| clear the entry once the terminal reaches a terminal state.      |
-//| Table full -> definite rejection before sending.                 |
-//+------------------------------------------------------------------+
-#define ORDER_INFLIGHT_CAPACITY 128
-
-struct OrderInFlightEntry {
-    ulong   order_ticket; // MT5 order ticket; 0 == empty slot
-    string  cid;          // client order id wire token (empty if none)
-    string  symbol;
-    int     otype;
-    double  volume;
-    string  fingerprint;
-    uint    pipe_req_id;  // pipe request id that submitted the order
-    datetime send_time;
-};
-
-OrderInFlightEntry g_order_inflight[ORDER_INFLIGHT_CAPACITY];
-
-int InflightFindByOrderTicket(ulong order_ticket) {
-    if (order_ticket == 0) return -1;
-    for (int i = 0; i < ORDER_INFLIGHT_CAPACITY; i++) {
-        if (g_order_inflight[i].order_ticket == order_ticket) return i;
-    }
-    return -1;
-}
-
-bool InflightIsCidBusy(const string cid) {
-    if (StringLen(cid) == 0) return false;
-    for (int i = 0; i < ORDER_INFLIGHT_CAPACITY; i++) {
-        if (g_order_inflight[i].order_ticket != 0 && g_order_inflight[i].cid == cid) return true;
-    }
-    return false;
-}
-
-int InflightAdd(ulong order_ticket, const string cid, const string symbol, int otype,
-                double volume, const string fingerprint, uint pipe_req_id) {
-    if (order_ticket == 0 || InflightFindByOrderTicket(order_ticket) >= 0) return -1;
-    int slot = -1;
-    for (int i = 0; i < ORDER_INFLIGHT_CAPACITY; i++) {
-        if (g_order_inflight[i].order_ticket == 0) { slot = i; break; }
-    }
-    if (slot < 0) return -1; // table full: definite rejection before sending
-    g_order_inflight[slot].order_ticket = order_ticket;
-    g_order_inflight[slot].cid = cid;
-    g_order_inflight[slot].symbol = symbol;
-    g_order_inflight[slot].otype = otype;
-    g_order_inflight[slot].volume = volume;
-    g_order_inflight[slot].fingerprint = fingerprint;
-    g_order_inflight[slot].pipe_req_id = pipe_req_id;
-    g_order_inflight[slot].send_time = TimeCurrent();
-    return slot;
-}
-
-void InflightRemoveByOrderTicket(ulong order_ticket) {
-    if (order_ticket == 0) return;
-    for (int i = 0; i < ORDER_INFLIGHT_CAPACITY; i++) {
-        if (g_order_inflight[i].order_ticket == order_ticket) {
-            g_order_inflight[i].order_ticket = 0;
-            g_order_inflight[i].cid = "";
-            return;
-        }
-    }
 }

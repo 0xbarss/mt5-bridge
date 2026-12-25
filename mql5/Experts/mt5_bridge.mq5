@@ -24,6 +24,7 @@
 #include "../Include/Mt5Bridge/Auth.mqh"
 #include "../Include/Mt5Bridge/Takeover.mqh"
 #include "../Include/Mt5Bridge/Orders_Cache.mqh"
+#include "../Include/Mt5Bridge/Orders_Inflight.mqh"
 #include "../Include/Mt5Bridge/Orders_Send.mqh"
 #include "../Include/Mt5Bridge/KillSwitch.mqh"
 #include "../Include/Mt5Bridge/BookGet.mqh"
@@ -399,6 +400,20 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
         case TRADE_TRANSACTION_POSITION:     wire_trans_type = WTX_POSITION;     break;
         case TRADE_TRANSACTION_REQUEST:      wire_trans_type = WTX_REQUEST;      break;
         default:                             wire_trans_type = WTX_OTHER;        break;
+    }
+
+    // Correlate async reservations with the terminal request result. A definitive
+    // rejection releases the slot; accepted or unknown outcomes stay tracked until
+    // their terminal trade event.
+    if (trans.type == TRADE_TRANSACTION_REQUEST) {
+        string inflight_cid = (StringLen(cmt) > 0) ? ExtractClientOrderId(cmt) : "";
+        ulong inflight_ticket = (result.order > 0) ? result.order : trans.order;
+        int inflight_slot = InflightCorrelateRequest(result.request_id, inflight_ticket, inflight_cid);
+        if (inflight_slot >= 0 && InflightIsDefinitiveRejectionRetcode(result.retcode)) {
+            Print("MT5Bridge: async order rejected by terminal — request_id=", result.request_id,
+                  " retcode=", result.retcode, " cid=", inflight_cid);
+            InflightClearSlot(inflight_slot);
+        }
     }
 
     int deal_entry = 0;

@@ -106,6 +106,66 @@ fn kill_switch_auto_trip_runs_on_timer_and_before_order_submission() {
 }
 
 #[test]
+fn kill_switch_day_baseline_rolls_over_and_persists_across_restarts() {
+    let logic = read_mql5("mql5/Include/Mt5Bridge/KillSwitch_Logic.mqh");
+    assert!(logic.contains("enum KillSwitchDayBaselineAction"));
+    assert!(logic.contains("int KillSwitchServerDate("));
+    assert!(logic.contains("KillSwitchDayBaselineAction KillSwitchResolveDayBaseline("));
+    assert!(logic.contains("KS_BASELINE_REUSED"));
+    assert!(logic.contains("KS_BASELINE_RESET"));
+    assert!(logic.contains("KillSwitchSanitizeKeyPart("));
+
+    let kill_switch = read_mql5("mql5/Include/Mt5Bridge/KillSwitch.mqh");
+    assert!(
+        !kill_switch.contains("g_kill_switch_day_start_initialized"),
+        "the baseline lifecycle must be date-keyed rather than a one-shot boolean"
+    );
+    assert!(kill_switch.contains("g_kill_switch_baseline_date"));
+    assert!(kill_switch.contains("TimeTradeServer()"));
+    assert!(kill_switch.contains("KillSwitchServerDate("));
+    assert!(kill_switch.contains("KillSwitchResolveDayBaseline("));
+    assert!(kill_switch.contains("KillSwitchBaselineDateVarName()"));
+    assert!(kill_switch.contains("KillSwitchBaselineEquityVarName()"));
+    assert!(kill_switch.contains("GlobalVariableCheck("));
+    assert!(kill_switch.contains("GlobalVariableGet("));
+    assert!(kill_switch.contains("GlobalVariableSet("));
+
+    let ensure_pos = kill_switch
+        .find("KillSwitchEnsureDayBaseline(")
+        .expect("runtime check must resolve the day baseline");
+    let auto_trip_pos = kill_switch
+        .find("bool KillSwitchAutoTripCheck()")
+        .expect("auto-trip check must exist");
+    let auto_trip = &kill_switch[auto_trip_pos..];
+    assert!(
+        auto_trip.contains("KillSwitchEnsureDayBaseline(current_date, equity);"),
+        "auto-trip check must resolve the server-date baseline"
+    );
+    let ensure_in_auto_trip = auto_trip
+        .find("KillSwitchEnsureDayBaseline(current_date, equity);")
+        .expect("auto-trip must call baseline resolution");
+    let block_pos = auto_trip
+        .find("if (KillSwitchIsBlocking()) return false;")
+        .expect("auto-trip must gate threshold evaluation on order-allowed state");
+    assert!(
+        ensure_in_auto_trip < block_pos,
+        "day rollover must still advance the baseline while a block is active"
+    );
+    assert!(ensure_pos > 0);
+
+    let equity_write = kill_switch
+        .find("GlobalVariableSet(equity_var, resolved_equity)")
+        .expect("persisted baseline equity must be written");
+    let date_write = kill_switch
+        .find("GlobalVariableSet(date_var, (double)resolved_date)")
+        .expect("persisted baseline date must be written");
+    assert!(
+        equity_write < date_write,
+        "the date write must be the commit marker after the equity write"
+    );
+}
+
+#[test]
 fn kill_switch_tests_cover_thresholds_and_subsequent_rejection() {
     let tests = read_mql5("mql5/Tests/test_kill_switch.mq5");
     for test_name in [
@@ -113,6 +173,10 @@ fn kill_switch_tests_cover_thresholds_and_subsequent_rejection() {
         "TestAutoTripDailyLossBlocksOrders",
         "TestAutoTripDrawdownBlocksOrders",
         "TestManualBlockStaysManual",
+        "TestServerDate",
+        "TestDayBaselineRolloverResets",
+        "TestDayBaselineRestartReusesPersisted",
+        "TestDayBaselineInvalidRecovery",
     ] {
         assert!(
             tests.contains(test_name),
@@ -121,4 +185,5 @@ fn kill_switch_tests_cover_thresholds_and_subsequent_rejection() {
     }
     assert!(tests.contains("KillSwitchStateBlocksOrders("));
     assert!(tests.contains("KillSwitchEvaluateAutoTrip("));
+    assert!(tests.contains("KillSwitchResolveDayBaseline("));
 }

@@ -90,7 +90,7 @@ Set these in the EA inputs when attaching to a chart:
 | `InpMaxTimerBudgetUs` | `uint` | `5000` | Max execution budget per timer tick (µs) |
 | `InpAutoSelectSymbols` | `bool` | `true` | Auto-select queried symbols into Market Watch |
 
-> **Kill switch:** `Enabled` is the manual block and `Tripped` is the automatic/fault block; both reject outgoing orders until explicitly cleared. With `InpKillSwitchAutoTrip` enabled, thresholds are evaluated on timer ticks and before order submission while the switch is in the order-allowed `Disabled` state. See [Configuration Reference](../reference/configuration.md) for the state semantics.
+> **Kill switch:** `Enabled` is the manual block and `Tripped` is the automatic/fault block; both reject outgoing orders until explicitly cleared. With `InpKillSwitchAutoTrip` enabled, thresholds are evaluated on timer ticks and before order submission while the switch is in the order-allowed `Disabled` state. The day-start equity baseline resets on server trading-day rollover and survives same-day EA/service restarts through scoped terminal-global variables. See [Configuration Reference](../reference/configuration.md) for the state semantics.
 
 > **Security:** `InpPipeSecret` is the bridge authentication token, not your broker account password. Set it in the EA input parameters (not hardcoded). The EA passes it to the service via MT5 global variable — no secret ever touches disk. See [Configuration Reference](../reference/configuration.md).
 

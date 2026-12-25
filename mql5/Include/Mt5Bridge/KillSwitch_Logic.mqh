@@ -16,6 +16,12 @@ enum KillSwitchAutoTripReason {
     KS_AUTO_DRAWDOWN = 2
 };
 
+enum KillSwitchDayBaselineAction {
+    KS_BASELINE_NONE = 0,
+    KS_BASELINE_REUSED = 1,
+    KS_BASELINE_RESET = 2
+};
+
 bool KillSwitchStateBlocksOrders(const KillSwitchStateEnum state) {
     return (state == KS_Enabled || state == KS_Tripped);
 }
@@ -53,4 +59,59 @@ KillSwitchAutoTripReason KillSwitchEvaluateAutoTrip(
     }
 
     return KS_AUTO_NONE;
+}
+
+// Server trading date as YYYYMMDD. Returns 0 when the timestamp is unavailable.
+int KillSwitchServerDate(const datetime server_time) {
+    if (server_time <= 0) return 0;
+    MqlDateTime dt;
+    TimeToStruct(server_time, dt);
+    if (dt.year < 1970 || dt.mon < 1 || dt.mon > 12 || dt.day < 1 || dt.day > 31)
+        return 0;
+    return dt.year * 10000 + dt.mon * 100 + dt.day;
+}
+
+// Sanitize a component for a terminal global-variable name. MQL5 allows only
+// [A-Za-z0-9_] in global-variable names and limits the full name to 63 chars.
+string KillSwitchSanitizeKeyPart(const string value, const int max_len) {
+    string out = "";
+    int n = StringLen(value);
+    for (int i = 0; i < n && i < max_len; i++) {
+        ushort c = StringGetCharacter(value, i);
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+            (c >= '0' && c <= '9') || c == '_')
+            out += ShortToString(c);
+        else
+            out += "_";
+    }
+    return out;
+}
+
+// Resolve the day-start baseline for current_date. A valid persisted baseline
+// for the same server date is reused after a restart; a new or corrupt baseline
+// resets to current equity. Callers validate that current_date and current_equity
+// are usable before evaluating thresholds.
+KillSwitchDayBaselineAction KillSwitchResolveDayBaseline(
+    const int current_date,
+    const int persisted_date,
+    const double persisted_equity,
+    const double current_equity,
+    int &out_date,
+    double &out_equity) {
+    out_date = 0;
+    out_equity = 0.0;
+    if (current_date <= 0) return KS_BASELINE_NONE;
+    if (!MathIsValidNumber(current_equity) || current_equity <= 0.0)
+        return KS_BASELINE_NONE;
+
+    if (persisted_date == current_date &&
+        MathIsValidNumber(persisted_equity) && persisted_equity > 0.0) {
+        out_date = persisted_date;
+        out_equity = persisted_equity;
+        return KS_BASELINE_REUSED;
+    }
+
+    out_date = current_date;
+    out_equity = current_equity;
+    return KS_BASELINE_RESET;
 }

@@ -43,7 +43,7 @@ The runtime kill switch uses the wire-compatible states `Disabled` (`0`), `Enabl
 - `Disabled` allows outgoing orders. When `InpKillSwitchAutoTrip` is enabled, this is the armed monitoring state: thresholds are evaluated on periodic runtime ticks (EA timer and command-pipe service loop) and before every order submission. A breach transitions to `Tripped` and the triggering order is rejected.
 - `Enabled` is an explicit manual block. It rejects orders until explicitly changed; auto-trip evaluation does not reclassify a manual block.
 - `Tripped` is the automatic/fault block, set by a threshold breach or an explicit `Trip` action. It rejects orders until explicitly reset. A `Disable` action clears either `Enabled` or `Tripped` back to `Disabled`; if the threshold is still breached, the next evaluation trips again.
-- The day-start equity baseline is initialized on the first evaluation and kept in memory until the EA or service restarts.
+- The day-start equity baseline is keyed by the server trading date (`TimeTradeServer()`). It is stored in terminal-global variables scoped by pipe name and account login, so same-day EA or service restarts reuse the persisted starting equity and a server trading-day rollover resets the baseline to current equity. The persisted equity is written before the date as a commit marker; missing or malformed pairs reinitialize from current equity. Terminal global variables may be removed after four weeks without access, in which case the next evaluation initializes a fresh baseline.
 
 ### Optional Service settings (`MQL5/Files/mt5_bridge_service.ini`)
 

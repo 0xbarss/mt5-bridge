@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **Async order in-flight reservation:** The EA now checks `client_order_id` uniqueness and bounded in-flight capacity and reserves a slot before calling `OrderSendAsync`. Slots are keyed by request ID and correlated through `TRADE_TRANSACTION_REQUEST` instead of storing the `OrderSendAsync` boolean result as an order ticket. Reservations are rolled back only on definitive immediate rejection; accepted or uncertain outcomes remain tracked.
+- **Async in-flight lifecycle tracking:** The EA tracks in-flight reservations independently of trade-event subscriptions and releases them only once a terminal outcome is confirmed (rejection, cancellation, expiry, or full fill). `ORDER_ADD`, partial `DEAL_ADD` fills, and `ORDER_DELETE` events without a confirmed terminal state no longer clear active reservations, preventing premature `client_order_id` reuse and table exhaustion.
 
 ## [0.9.0] - 2026-12-24
 

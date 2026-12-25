@@ -371,24 +371,109 @@ void OnTick() {
     FlushTickQueue();
 }
 
+// Resolve the confirmed order state from the active order list or terminal history.
+bool ResolveOrderLifecycleState(const ulong ticket, long &order_state) {
+    if (ticket == 0) return false;
+    if (OrderSelect(ticket)) {
+        order_state = OrderGetInteger(ORDER_STATE);
+        return true;
+    }
+    if (HistoryOrderSelect(ticket)) {
+        order_state = HistoryOrderGetInteger(ticket, ORDER_STATE);
+        return true;
+    }
+    return false;
+}
+
+// Advance async in-flight reservations through their execution lifecycle. This
+// internal tracking runs independently of trade-event delivery subscriptions.
+void TrackInflightLifecycle(const MqlTradeTransaction &trans,
+                            const MqlTradeResult &result,
+                            const bool has_deal,
+                            const string cmt) {
+    if (trans.type == TRADE_TRANSACTION_REQUEST) {
+        string inflight_cid = (StringLen(cmt) > 0) ? ExtractClientOrderId(cmt) : "";
+        ulong inflight_ticket = (result.order > 0) ? result.order : trans.order;
+        int inflight_slot = InflightCorrelateRequest(result.request_id, inflight_ticket, inflight_cid);
+        if (inflight_slot < 0) return;
+        bool inflight_rejected = InflightIsDefinitiveRejectionRetcode(result.retcode);
+        bool inflight_released = InflightApplyRequestRetcode(inflight_slot, result.retcode);
+        if (inflight_rejected && inflight_released) {
+            Print("MT5Bridge: async order rejected by terminal — request_id=", result.request_id,
+                  " retcode=", result.retcode, " cid=", inflight_cid);
+        }
+        return;
+    }
+
+    if (trans.type == TRADE_TRANSACTION_DEAL_ADD) {
+        ulong inflight_order = trans.order;
+        if (inflight_order == 0 && has_deal) {
+            inflight_order = (ulong)HistoryDealGetInteger(trans.deal, DEAL_ORDER);
+        }
+        string inflight_cid = (StringLen(cmt) > 0) ? ExtractClientOrderId(cmt) : "";
+        int inflight_slot = InflightCorrelateOrder(inflight_order, inflight_cid);
+        if (inflight_slot < 0) return;
+        double deal_volume = trans.volume;
+        if (deal_volume <= 0.0 && has_deal) {
+            deal_volume = HistoryDealGetDouble(trans.deal, DEAL_VOLUME);
+        }
+        if (InflightApplyDeal(inflight_slot, deal_volume)) {
+            Print("MT5Bridge: async order released on full fill — order=", inflight_order,
+                  " volume=", DoubleToString(deal_volume, 2));
+        }
+        return;
+    }
+
+    if (trans.type == TRADE_TRANSACTION_ORDER_ADD) {
+        string inflight_cid = (StringLen(cmt) > 0) ? ExtractClientOrderId(cmt) : "";
+        int inflight_slot = InflightCorrelateOrder(trans.order, inflight_cid);
+        if (inflight_slot >= 0) InflightMarkPending(inflight_slot);
+        return;
+    }
+
+    if (trans.type == TRADE_TRANSACTION_ORDER_UPDATE ||
+        trans.type == TRADE_TRANSACTION_ORDER_DELETE) {
+        string inflight_cid = (StringLen(cmt) > 0) ? ExtractClientOrderId(cmt) : "";
+        int inflight_slot = InflightCorrelateOrder(trans.order, inflight_cid);
+        if (inflight_slot < 0) return;
+        long order_state = -1;
+        // A delete event can arrive before the terminal state is observable; keep
+        // the reservation until completion, cancellation, rejection, or expiry is confirmed.
+        if (!ResolveOrderLifecycleState(trans.order, order_state)) return;
+        if (InflightApplyOrderState(inflight_slot, order_state)) {
+            Print("MT5Bridge: async order released on terminal order state — order=", trans.order,
+                  " state=", order_state);
+        }
+    }
+}
+
 // Low-latency event-driven trade handler (protocol v6+ push model)
 void OnTradeTransaction(const MqlTradeTransaction &trans,
                         const MqlTradeRequest &request,
                         const MqlTradeResult &result) {
-    if (!g_running || !g_trade_subscription)
-        return;
-
-    if (g_client != INVALID_HANDLE && !TxPump(g_client, InpMaxTimerBudgetUs)) {
-        ResetPipeServer("outbound pump failed");
-    }
+    if (!g_running) return;
 
     bool has_deal = (trans.deal > 0 && HistoryDealSelect(trans.deal));
     string cmt = request.comment;
     if (StringLen(cmt) == 0 && has_deal) {
         cmt = HistoryDealGetString(trans.deal, DEAL_COMMENT);
     }
-    if (StringLen(cmt) == 0 && trans.order > 0 && HistoryOrderSelect(trans.order)) {
-        cmt = HistoryOrderGetString(trans.order, ORDER_COMMENT);
+    if (StringLen(cmt) == 0 && trans.order > 0) {
+        if (HistoryOrderSelect(trans.order)) {
+            cmt = HistoryOrderGetString(trans.order, ORDER_COMMENT);
+        } else if (OrderSelect(trans.order)) {
+            cmt = OrderGetString(ORDER_COMMENT);
+        }
+    }
+
+    // Internal reservation tracking must run even when trade events are not
+    // subscribed or no pipe client is connected.
+    TrackInflightLifecycle(trans, result, has_deal, cmt);
+
+    if (!g_trade_subscription) return;
+
+    if (g_client != INVALID_HANDLE && !TxPump(g_client, InpMaxTimerBudgetUs)) {
+        ResetPipeServer("outbound pump failed");
     }
 
     int wire_trans_type = WTX_OTHER;
@@ -400,20 +485,6 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
         case TRADE_TRANSACTION_POSITION:     wire_trans_type = WTX_POSITION;     break;
         case TRADE_TRANSACTION_REQUEST:      wire_trans_type = WTX_REQUEST;      break;
         default:                             wire_trans_type = WTX_OTHER;        break;
-    }
-
-    // Correlate async reservations with the terminal request result. A definitive
-    // rejection releases the slot; accepted or unknown outcomes stay tracked until
-    // their terminal trade event.
-    if (trans.type == TRADE_TRANSACTION_REQUEST) {
-        string inflight_cid = (StringLen(cmt) > 0) ? ExtractClientOrderId(cmt) : "";
-        ulong inflight_ticket = (result.order > 0) ? result.order : trans.order;
-        int inflight_slot = InflightCorrelateRequest(result.request_id, inflight_ticket, inflight_cid);
-        if (inflight_slot >= 0 && InflightIsDefinitiveRejectionRetcode(result.retcode)) {
-            Print("MT5Bridge: async order rejected by terminal — request_id=", result.request_id,
-                  " retcode=", result.retcode, " cid=", inflight_cid);
-            InflightClearSlot(inflight_slot);
-        }
     }
 
     int deal_entry = 0;
@@ -442,15 +513,6 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
                  trans.volume, trans.price_sl, trans.price_tp,
                  trans.symbol, cmt,
                  deal_entry, deal_type, deal_magic, deal_position_id, deal_reason);
-
-    // Clear in-flight async orders once the terminal reaches a terminal state so
-    // the client order id can be reused and the bounded in-flight table stays drained.
-    if (trans.order > 0 &&
-        (trans.type == TRADE_TRANSACTION_DEAL_ADD ||
-         trans.type == TRADE_TRANSACTION_ORDER_ADD ||
-         trans.type == TRADE_TRANSACTION_ORDER_DELETE)) {
-        InflightRemoveByOrderTicket(trans.order);
-    }
 
     if (g_client != INVALID_HANDLE && IsAuthenticated()) {
         FlushTradeQueue();

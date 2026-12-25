@@ -100,6 +100,26 @@ fn inflight_table_has_explicit_reservation_and_request_keys() {
     assert!(
         table.contains("retcode == TRADE_RETCODE_TIMEOUT || retcode == TRADE_RETCODE_CONNECTION")
     );
+    assert!(table.contains("enum OrderInflightState"));
+    assert!(table.contains("int      state;"));
+    assert!(table.contains("double   filled_volume;"));
+    assert!(table.contains("bool InflightReleaseSlot(const int slot)"));
+    assert!(table.contains("bool InflightIsTerminalOrderState(const long order_state)"));
+    assert!(table.contains("bool InflightApplyOrderState(const int slot, const long order_state)"));
+    assert!(table.contains("bool InflightApplyDeal(const int slot, const double deal_volume)"));
+    assert!(table.contains("bool InflightApplyRequestRetcode(const int slot, const uint retcode)"));
+    assert!(table.contains("ORDER_STATE_FILLED"));
+    assert!(table.contains("ORDER_STATE_CANCELED"));
+    assert!(table.contains("ORDER_STATE_REJECTED"));
+    assert!(table.contains("ORDER_STATE_EXPIRED"));
+    assert!(
+        !table.contains("InflightRemoveByOrderTicket"),
+        "non-terminal ticket removal helper must not remain"
+    );
+    assert!(
+        !table.contains("InflightRemoveByRequestId"),
+        "blanket request removal helper must not remain"
+    );
 }
 
 #[test]
@@ -107,7 +127,7 @@ fn trade_transaction_correlates_request_results() {
     let src = read_mql5("mql5/Experts/mt5_bridge.mq5");
     assert!(
         src.contains("if (trans.type == TRADE_TRANSACTION_REQUEST)"),
-        "OnTradeTransaction must handle TRADE_TRANSACTION_REQUEST"
+        "trade transaction tracking must handle TRADE_TRANSACTION_REQUEST"
     );
     assert!(
         src.contains("InflightCorrelateRequest(result.request_id, inflight_ticket, inflight_cid)"),
@@ -118,7 +138,79 @@ fn trade_transaction_correlates_request_results() {
         "request rejection must use the definitive-rejection helper"
     );
     assert!(
-        src.contains("InflightClearSlot(inflight_slot)"),
-        "definitive request rejection must release the reservation"
+        src.contains("InflightApplyRequestRetcode(inflight_slot, result.retcode)"),
+        "definitive request rejection must release the reservation through the lifecycle helper"
     );
+}
+
+#[test]
+fn inflight_lifecycle_runs_without_trade_subscription() {
+    let src = read_mql5("mql5/Experts/mt5_bridge.mq5");
+    assert!(
+        !src.contains("if (!g_running || !g_trade_subscription)"),
+        "internal lifecycle tracking must not return early when trade events are unsubscribed"
+    );
+    let fn_start = src
+        .find("void OnTradeTransaction(")
+        .expect("OnTradeTransaction must exist");
+    let fn_src = &src[fn_start..];
+    let track_pos = fn_src
+        .find("TrackInflightLifecycle(trans, result, has_deal, cmt);")
+        .expect("OnTradeTransaction must invoke internal lifecycle tracking");
+    let gate_pos = fn_src
+        .find("if (!g_trade_subscription) return;")
+        .expect("trade-event delivery must be gated after internal tracking");
+    assert!(
+        track_pos < gate_pos,
+        "internal tracking must run before the trade-event subscription gate"
+    );
+    assert!(
+        !fn_src.contains("InflightRemoveByOrderTicket"),
+        "trade transaction handler must not clear slots through non-terminal ticket removal"
+    );
+}
+
+#[test]
+fn inflight_releases_only_on_confirmed_terminal_events() {
+    let src = read_mql5("mql5/Experts/mt5_bridge.mq5");
+    let track_start = src
+        .find("void TrackInflightLifecycle(")
+        .expect("TrackInflightLifecycle must exist");
+    let track_tail = &src[track_start..];
+    let track_end = track_tail
+        .find("\n// Low-latency event-driven trade handler")
+        .expect("trade handler marker must follow TrackInflightLifecycle");
+    let track = &track_tail[..track_end];
+
+    assert!(track.contains("if (trans.type == TRADE_TRANSACTION_ORDER_ADD)"));
+    assert!(track.contains("InflightMarkPending(inflight_slot)"));
+    assert!(track.contains("if (trans.type == TRADE_TRANSACTION_DEAL_ADD)"));
+    assert!(track.contains("InflightApplyDeal(inflight_slot, deal_volume)"));
+    assert!(track.contains("trans.type == TRADE_TRANSACTION_ORDER_DELETE"));
+    assert!(
+        track.contains("ResolveOrderLifecycleState(trans.order, order_state)"),
+        "ORDER_UPDATE/ORDER_DELETE must resolve a confirmed order state"
+    );
+    assert!(track.contains("InflightApplyOrderState(inflight_slot, order_state)"));
+    assert!(!track.contains("InflightRemoveByOrderTicket"));
+    assert!(
+        !track.contains("InflightClearSlot"),
+        "lifecycle tracking must release only through terminal lifecycle helpers"
+    );
+}
+
+#[test]
+fn lifecycle_regression_script_covers_required_scenarios() {
+    let tests = read_mql5("mql5/Tests/test_order_inflight.mq5");
+    for test_name in [
+        "TestSubscriptionOffTerminalRelease",
+        "TestPartialFillKeepsReservation",
+        "TestPendingAcceptanceThenCancellation",
+        "TestNonTerminalOrderStatesPreserveReservation",
+    ] {
+        assert!(
+            tests.contains(test_name),
+            "MQL5 lifecycle test script must cover {test_name}"
+        );
+    }
 }

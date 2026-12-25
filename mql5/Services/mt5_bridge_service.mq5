@@ -31,6 +31,7 @@ ulong  g_trades_dropped_total = 0;
 #include "../Include/Mt5Bridge/Protocol.mqh"
 #include "../Include/Mt5Bridge/Inputs.mqh"
 #include "../Include/Mt5Bridge/Auth.mqh"
+#include "../Include/Mt5Bridge/KillSwitch_Logic.mqh"
 #include "../Include/Mt5Bridge/Orders_Cache.mqh"
 #include "../Include/Mt5Bridge/Orders_Inflight.mqh"
 #include "../Include/Mt5Bridge/Orders_Send.mqh"
@@ -569,6 +570,8 @@ void OnStart() {
     while (!IsStopped()) {
         WaitForSingleObject(g_request_event, 50);
         if (IsStopped()) break;
+
+        KillSwitchAutoTripCheck();
 
         if (g_client == INVALID_HANDLE) {
             ConnectNamedPipe(g_cmd_server, 0);

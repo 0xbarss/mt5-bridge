@@ -22,6 +22,7 @@
 #include "../Include/Mt5Bridge/Protocol.mqh"
 #include "../Include/Mt5Bridge/Inputs.mqh"
 #include "../Include/Mt5Bridge/Auth.mqh"
+#include "../Include/Mt5Bridge/KillSwitch_Logic.mqh"
 #include "../Include/Mt5Bridge/Takeover.mqh"
 #include "../Include/Mt5Bridge/Orders_Cache.mqh"
 #include "../Include/Mt5Bridge/Orders_Inflight.mqh"
@@ -296,6 +297,9 @@ void OnTimer() {
     }
 
     if (!g_running || g_server == INVALID_HANDLE) return;
+
+    // Evaluate risk thresholds even when no client is connected or no order is submitted.
+    KillSwitchAutoTripCheck();
 
     // Once this instance owns the pipe, remove leftover charts from earlier
     // runs. The grace period lets a concurrent takeover finish first.

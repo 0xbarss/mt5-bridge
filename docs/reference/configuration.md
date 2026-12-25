@@ -23,6 +23,10 @@ Set these in the EA inputs when attaching to a chart in MT5. All values can be o
 | `InpPipeSecret` | `string` | `""` | Shared secret token for client authentication. Set a non-empty value and use `connect_with_secret()` from the client. |
 | `InpRequireSecret` | `bool` | `true` | Require non-empty secret before allowing init. Set `false` to opt out (not recommended for production). |
 | `InpEnforceMagicNumber` | `bool` | `true` | Restrict send/modify/close to `InpMagicNumber`. Set `false` if multiple strategies share the terminal. |
+| `InpEnableKillSwitch` | `bool` | `false` | Start in the manual kill-switch block state (`Enabled`), rejecting all outgoing orders until explicitly cleared. |
+| `InpKillSwitchAutoTrip` | `bool` | `false` | Enable automatic daily-loss and drawdown monitoring while orders are allowed. |
+| `InpKillSwitchMaxDailyLoss` | `double` | `0.0` | Max daily loss in deposit currency before auto-trip (`0` disables). |
+| `InpKillSwitchMaxDrawdownPct` | `double` | `0.0` | Max drawdown from day-start equity as a fraction before auto-trip (`0` disables; `0.05` = 5%). |
 | `InpRequireStopLoss` | `bool` | `true` | Reject orders without a stop loss (`sl = 0`). Set `false` to allow unprotected orders when the strategy manages its own protection externally. |
 | `InpPipeSDDL` | `string` | `"D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;OW)"` | SDDL restricting pipe access to owner, SYSTEM, and admins (Windows only). |
 | `InpConvertToUTC` | `bool` | `true` | Convert broker history/tick timestamps to UTC. Set `false` for raw broker server timestamps. |
@@ -31,6 +35,15 @@ Set these in the EA inputs when attaching to a chart in MT5. All values can be o
 | `InpMaxTimerBudgetUs` | `uint` | `5000` | Max execution budget per timer tick in µs. |
 
 > **Security:** `InpPipeSecret` is the bridge authentication token, not your broker account password. Never hardcode it in client code — read it from `MT5_PIPE_SECRET` or a secrets manager, and pass it to the service via MT5 global variable (`GlobalVariableSet("MT5_BRIDGE_PIPE_SECRET_" + secret, 1.0)`).
+
+### Kill switch states and auto-trip
+
+The runtime kill switch uses the wire-compatible states `Disabled` (`0`), `Enabled` (`1`), and `Tripped` (`2`):
+
+- `Disabled` allows outgoing orders. When `InpKillSwitchAutoTrip` is enabled, this is the armed monitoring state: thresholds are evaluated on periodic runtime ticks (EA timer and command-pipe service loop) and before every order submission. A breach transitions to `Tripped` and the triggering order is rejected.
+- `Enabled` is an explicit manual block. It rejects orders until explicitly changed; auto-trip evaluation does not reclassify a manual block.
+- `Tripped` is the automatic/fault block, set by a threshold breach or an explicit `Trip` action. It rejects orders until explicitly reset. A `Disable` action clears either `Enabled` or `Tripped` back to `Disabled`; if the threshold is still breached, the next evaluation trips again.
+- The day-start equity baseline is initialized on the first evaluation and kept in memory until the EA or service restarts.
 
 ### Optional Service settings (`MQL5/Files/mt5_bridge_service.ini`)
 

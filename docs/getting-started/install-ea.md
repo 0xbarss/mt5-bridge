@@ -78,6 +78,10 @@ Set these in the EA inputs when attaching to a chart:
 | `InpPipeSecret` | `string` | `""` | Shared secret token for client authentication |
 | `InpRequireSecret` | `bool` | `true` | Require non-empty secret before allowing init (set `false` to opt out) |
 | `InpEnforceMagicNumber` | `bool` | `true` | Restrict send/modify/close to `InpMagicNumber` |
+| `InpEnableKillSwitch` | `bool` | `false` | Start in the manual kill-switch block state (`Enabled`) |
+| `InpKillSwitchAutoTrip` | `bool` | `false` | Enable automatic daily-loss/drawdown monitoring while orders are allowed |
+| `InpKillSwitchMaxDailyLoss` | `double` | `0.0` | Max daily loss before auto-trip (`0` disables) |
+| `InpKillSwitchMaxDrawdownPct` | `double` | `0.0` | Max drawdown fraction from day-start equity before auto-trip (`0` disables) |
 | `InpRequireStopLoss` | `bool` | `true` | Reject orders without a stop loss (`sl = 0`) |
 | `InpPipeSDDL` | `string` | `"D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;OW)"` | SDDL restricting pipe access to owner, SYSTEM, admins |
 | `InpConvertToUTC` | `bool` | `true` | Convert broker history/tick timestamps to UTC |
@@ -85,6 +89,8 @@ Set these in the EA inputs when attaching to a chart:
 | `InpMaxRequestsPerTimer` | `int` | `64` | Max requests serviced per timer tick |
 | `InpMaxTimerBudgetUs` | `uint` | `5000` | Max execution budget per timer tick (µs) |
 | `InpAutoSelectSymbols` | `bool` | `true` | Auto-select queried symbols into Market Watch |
+
+> **Kill switch:** `Enabled` is the manual block and `Tripped` is the automatic/fault block; both reject outgoing orders until explicitly cleared. With `InpKillSwitchAutoTrip` enabled, thresholds are evaluated on timer ticks and before order submission while the switch is in the order-allowed `Disabled` state. See [Configuration Reference](../reference/configuration.md) for the state semantics.
 
 > **Security:** `InpPipeSecret` is the bridge authentication token, not your broker account password. Set it in the EA input parameters (not hardcoded). The EA passes it to the service via MT5 global variable — no secret ever touches disk. See [Configuration Reference](../reference/configuration.md).
 

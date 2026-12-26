@@ -1154,3 +1154,50 @@ async fn test_live_subscribe_bars() {
 
     let _ = client.unsubscribe_bars("BTCUSD", mt5_bridge::Timeframe::M1);
 }
+
+#[tokio::test]
+#[allow(clippy::await_holding_lock)]
+async fn test_live_order_send_async_rejection_emits_trade_event() {
+    let (client, _guard) =
+        require_client_or_skip!("test_live_order_send_async_rejection_emits_trade_event");
+
+    // 1. Local validation must reject invalid requests before hitting the pipe.
+    let invalid = mt5_bridge::OrderRequest::buy("BTCUSD", 0.0);
+    assert!(
+        client.order_send_async(&invalid).is_err(),
+        "order_send_async must reject invalid request locally"
+    );
+
+    // 2. EA-side preflight rejection (unknown symbol) must emit a structured
+    //    EVENT_TRADE carrying the pipe request_id and retcode.
+    let mut sub = client.subscribe_trade().expect("subscribe_trade failed");
+
+    let req = mt5_bridge::OrderRequest::buy("INVALID_SYM_XYZ", 0.01)
+        .stop_loss(1.0)
+        .client_order_id("live-async-rej-1");
+    let req_id = client
+        .order_send_async(&req)
+        .expect("order_send_async send failed");
+
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        assert!(
+            !remaining.is_zero(),
+            "timed out waiting for async rejection event"
+        );
+        let ev = tokio::time::timeout(remaining, sub.recv_checked())
+            .await
+            .expect("timed out waiting for EVENT_TRADE")
+            .expect("trade stream lagged")
+            .expect("trade channel closed");
+        if ev.request_id == req_id {
+            assert_eq!(ev.trans_type, mt5_bridge::ffi::WTX_REQUEST);
+            assert!(ev.is_rejection(), "expected rejection event, got {ev:?}");
+            assert_ne!(ev.retcode, 0);
+            break;
+        }
+    }
+
+    let _ = client.unsubscribe_trade();
+}

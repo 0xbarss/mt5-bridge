@@ -59,7 +59,8 @@ The Rust client uses the command pipe automatically when the EA advertises `CAP_
 
 `Mt5Client::order_send_async(req)` submits an order fire-and-forget: it returns the pipe `request_id` immediately without waiting for the broker fill. The EA submits via MQL5 `OrderSendAsync`, so the EA thread is not blocked while the broker processes the request.
 
-- Correlate the resulting fill out of band through the trade-event stream, by `Mt5TradeResult.request_id` echoed to Rust or by `client_order_id`.
+- `Mt5Client::order_send_async` validates the request locally before sending. Correlate the resulting outcome out of band through the trade-event stream, by `TradeEvent.request_id` (echoing the pipe `request_id`), `Mt5TradeResult.request_id`, or `client_order_id`.
+- EA-side async rejections (validation, kill-switch/risk checks, duplicate/full in-flight table, immediate `OrderSendAsync` failure, or terminal `TRADE_TRANSACTION_REQUEST` rejection) emit a structured `EVENT_TRADE` (`WTX_REQUEST`) carrying `request_id` and `retcode` so callers receive a definitive rejection instead of timing out.
 - A missing result times out into [`Mt5Error::UnknownExecutionState`]; reconcile broker state before retrying.
 - The EA checks the client order id and bounded in-flight capacity before submission, reserving a slot keyed by request ID and rolling it back only on definitive immediate rejection. Duplicate client order ids and full-table requests are rejected before `OrderSendAsync` is called; accepted or uncertain requests stay tracked for correlation through `TRADE_TRANSACTION_REQUEST`.
 - Internal lifecycle tracking is independent of trade-event subscriptions. Reservations are released once on a confirmed terminal outcome (rejection, cancellation, expiry, or full fill); intermediate `ORDER_ADD`, partial `DEAL_ADD`, and unresolved `ORDER_DELETE` events keep them active.

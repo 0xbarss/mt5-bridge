@@ -372,6 +372,8 @@ struct QueuedTradeEvent {
     ulong  deal_magic;
     ulong  deal_position_id;
     int    deal_reason;
+    int    retcode;
+    uint   request_id;
     ulong  event_seq;
 };
 
@@ -414,7 +416,8 @@ void EnqueueTrade(ulong deal, ulong order, ulong pos, long time, int trans_type,
                   int otype, double price, double vol, double sl, double tp,
                   const string sym, const string cmt,
                   int deal_entry, int deal_type, ulong deal_magic,
-                  ulong deal_position_id, int deal_reason) {
+                  ulong deal_position_id, int deal_reason,
+                  int retcode = 0, uint request_id = 0) {
     EnsureTradeQueueInit();
     if (g_trade_queue_count >= g_trade_queue_cap) {
         if (!GrowTradeQueue()) {
@@ -442,6 +445,8 @@ void EnqueueTrade(ulong deal, ulong order, ulong pos, long time, int trans_type,
     g_trade_queue[g_trade_queue_head].deal_magic       = deal_magic;
     g_trade_queue[g_trade_queue_head].deal_position_id = deal_position_id;
     g_trade_queue[g_trade_queue_head].deal_reason      = deal_reason;
+    g_trade_queue[g_trade_queue_head].retcode          = retcode;
+    g_trade_queue[g_trade_queue_head].request_id       = request_id;
     g_trade_queue[g_trade_queue_head].event_seq        = ++g_trade_seq;
     g_trade_queue_head = (g_trade_queue_head + 1) % g_trade_queue_cap;
     g_trade_queue_count++;
@@ -457,27 +462,17 @@ void FlushTradeQueue() {
         QueuedTradeEvent qe = g_trade_queue[g_trade_queue_tail];
 
         uchar payload[];
-        PackU64(payload, qe.deal);
-        PackU64(payload, qe.order);
-        PackU64(payload, qe.position);
-        PackI64(payload, qe.time);
-        PackI32(payload, qe.trans_type);
-        PackI32(payload, qe.order_type);
-        PackF64(payload, qe.price);
-        PackF64(payload, qe.volume);
-        PackF64(payload, qe.sl);
-        PackF64(payload, qe.tp);
-        PackFixedString32(payload, qe.symbol);
-        PackFixedString32(payload, qe.comment);
-        PackI32(payload, qe.deal_entry);
-        PackI32(payload, qe.deal_type);
-        PackU64(payload, qe.deal_magic);
-        PackU64(payload, qe.deal_position_id);
-        PackI32(payload, qe.deal_reason);
-        PackI32(payload, 0); // _pad
-        PackU64(payload, qe.event_seq);
+        PackTradeEventPayload(
+            payload,
+            qe.deal, qe.order, qe.position, qe.time,
+            qe.trans_type, qe.order_type, qe.price, qe.volume,
+            qe.sl, qe.tp, qe.symbol, qe.comment,
+            qe.deal_entry, qe.deal_type, qe.deal_magic,
+            qe.deal_position_id, qe.deal_reason,
+            qe.retcode, qe.event_seq
+        );
 
-        if (!SendEvent(g_client, EVENT_TRADE, payload, 176)) {
+        if (!SendEvent(g_client, EVENT_TRADE, payload, 176, qe.request_id)) {
             ResetPipeServer("failed to write trade event to pipe");
             return;
         }

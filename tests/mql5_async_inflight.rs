@@ -155,10 +155,10 @@ fn inflight_lifecycle_runs_without_trade_subscription() {
         .expect("OnTradeTransaction must exist");
     let fn_src = &src[fn_start..];
     let track_pos = fn_src
-        .find("TrackInflightLifecycle(trans, result, has_deal, cmt);")
+        .find("TrackInflightLifecycle(trans, result, has_deal, cmt,")
         .expect("OnTradeTransaction must invoke internal lifecycle tracking");
     let gate_pos = fn_src
-        .find("if (!g_trade_subscription) return;")
+        .find("if (!g_trade_subscription && !emit_async_rejection) return;")
         .expect("trade-event delivery must be gated after internal tracking");
     assert!(
         track_pos < gate_pos,
@@ -213,4 +213,32 @@ fn lifecycle_regression_script_covers_required_scenarios() {
             "MQL5 lifecycle test script must cover {test_name}"
         );
     }
+}
+
+#[test]
+fn async_rejections_emit_structured_trade_event_with_request_id_and_retcode() {
+    let orders_send = read_mql5("mql5/Include/Mt5Bridge/Orders_Send.mqh");
+    assert!(orders_send.contains("void SetOrderReject("));
+    assert!(orders_send.contains("void EmitAsyncOrderRejection("));
+    assert!(orders_send.contains("SendEvent(h, EVENT_TRADE, payload, 176, g_current_req_id)"));
+    assert!(orders_send.contains("else if (status < 0) {\n        EmitAsyncOrderRejection("));
+    assert!(orders_send.contains(
+        "SetOrderReject(out_status, out_data, out_retcode, TRADE_RETCODE_TRADE_DISABLED)"
+    ));
+    assert!(orders_send.contains(
+        "SetOrderReject(out_status, out_data, out_retcode, TRADE_RETCODE_TOO_MANY_REQUESTS)"
+    ));
+
+    let protocol = read_mql5("mql5/Include/Mt5Bridge/Protocol.mqh");
+    assert!(protocol.contains("void PackTradeEventPayload("));
+    assert!(protocol
+        .contains("bool TxEnqueueTrade(const uchar &data[], uint data_len, uint req_id = 0)"));
+    assert!(protocol.contains("bool SendEvent(long h, uint event_type, const uchar &data[], uint data_len, uint req_id = 0)"));
+
+    let ea = read_mql5("mql5/Experts/mt5_bridge.mq5");
+    assert!(ea.contains("out_pipe_req_id = g_order_inflight[inflight_slot].pipe_req_id;"));
+    assert!(ea.contains(
+        "int req_retcode = (trans.type == TRADE_TRANSACTION_REQUEST) ? (int)result.retcode : 0;"
+    ));
+    assert!(ea.contains("req_retcode, inflight_pipe_req_id"));
 }

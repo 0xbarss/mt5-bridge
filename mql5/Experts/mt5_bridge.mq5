@@ -394,12 +394,15 @@ bool ResolveOrderLifecycleState(const ulong ticket, long &order_state) {
 void TrackInflightLifecycle(const MqlTradeTransaction &trans,
                             const MqlTradeResult &result,
                             const bool has_deal,
-                            const string cmt) {
+                            const string cmt,
+                            uint &out_pipe_req_id) {
+    out_pipe_req_id = 0;
     if (trans.type == TRADE_TRANSACTION_REQUEST) {
         string inflight_cid = (StringLen(cmt) > 0) ? ExtractClientOrderId(cmt) : "";
         ulong inflight_ticket = (result.order > 0) ? result.order : trans.order;
         int inflight_slot = InflightCorrelateRequest(result.request_id, inflight_ticket, inflight_cid);
         if (inflight_slot < 0) return;
+        out_pipe_req_id = g_order_inflight[inflight_slot].pipe_req_id;
         bool inflight_rejected = InflightIsDefinitiveRejectionRetcode(result.retcode);
         bool inflight_released = InflightApplyRequestRetcode(inflight_slot, result.retcode);
         if (inflight_rejected && inflight_released) {
@@ -472,9 +475,13 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
 
     // Internal reservation tracking must run even when trade events are not
     // subscribed or no pipe client is connected.
-    TrackInflightLifecycle(trans, result, has_deal, cmt);
+    uint inflight_pipe_req_id = 0;
+    TrackInflightLifecycle(trans, result, has_deal, cmt, inflight_pipe_req_id);
 
-    if (!g_trade_subscription) return;
+    bool emit_async_rejection = (trans.type == TRADE_TRANSACTION_REQUEST &&
+                                 inflight_pipe_req_id > 0 &&
+                                 InflightIsDefinitiveRejectionRetcode(result.retcode));
+    if (!g_trade_subscription && !emit_async_rejection) return;
 
     if (g_client != INVALID_HANDLE && !TxPump(g_client, InpMaxTimerBudgetUs)) {
         ResetPipeServer("outbound pump failed");
@@ -512,11 +519,13 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
     }
 
     long trade_time = InpConvertToUTC ? (long)TimeGMT() : (long)TimeCurrent();
+    int req_retcode = (trans.type == TRADE_TRANSACTION_REQUEST) ? (int)result.retcode : 0;
     EnqueueTrade(trans.deal, trans.order, trans.position, trade_time,
                  wire_trans_type, (int)trans.order_type, trans.price,
                  trans.volume, trans.price_sl, trans.price_tp,
                  trans.symbol, cmt,
-                 deal_entry, deal_type, deal_magic, deal_position_id, deal_reason);
+                 deal_entry, deal_type, deal_magic, deal_position_id, deal_reason,
+                 req_retcode, inflight_pipe_req_id);
 
     if (g_client != INVALID_HANDLE && IsAuthenticated()) {
         FlushTradeQueue();

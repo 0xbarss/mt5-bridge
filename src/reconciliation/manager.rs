@@ -1479,6 +1479,13 @@ impl OrderManager {
                         deal_ticket: cloned.deal_ticket,
                         price: cloned.average_price,
                     }),
+                    OrderState::Rejected => self.emit(OrderEvent::Rejected {
+                        client_order_id: id.clone(),
+                        reason: cloned
+                            .error_message
+                            .clone()
+                            .unwrap_or_else(|| "async order rejected".to_string()),
+                    }),
                     _ => {}
                 }
                 self.persist_update(&cloned)?;

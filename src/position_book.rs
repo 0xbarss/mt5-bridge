@@ -741,6 +741,8 @@ mod tests {
             deal_magic: 12345,
             deal_position_id: position,
             deal_reason: reason,
+            request_id: 0,
+            retcode: 0,
             event_seq: 1,
         }
     }

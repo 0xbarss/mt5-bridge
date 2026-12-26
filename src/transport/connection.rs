@@ -95,6 +95,7 @@ pub enum RequestOutcome {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TransportEvent {
     pub event_type: u16,
+    pub request_id: u32,
     pub payload: Vec<u8>,
 }
 
@@ -346,6 +347,7 @@ impl PipeConnection {
                     if let Some(tx) = tx {
                         let ev = TransportEvent {
                             event_type: id,
+                            request_id,
                             payload: frame.payload,
                         };
                         if tx.try_send(ev).is_err() {

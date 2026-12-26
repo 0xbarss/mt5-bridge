@@ -173,6 +173,10 @@ pub struct PyTradeEvent {
     #[pyo3(get, set)]
     pub deal_reason: i32,
     #[pyo3(get, set)]
+    pub request_id: u64,
+    #[pyo3(get, set)]
+    pub retcode: i32,
+    #[pyo3(get, set)]
     pub event_seq: u64,
 }
 
@@ -196,6 +200,8 @@ impl From<TradeEvent> for PyTradeEvent {
             deal_magic: ev.deal_magic,
             deal_position_id: ev.deal_position_id,
             deal_reason: ev.deal_reason,
+            request_id: ev.request_id,
+            retcode: ev.retcode,
             event_seq: ev.event_seq,
         }
     }

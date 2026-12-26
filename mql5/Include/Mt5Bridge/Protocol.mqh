@@ -661,14 +661,14 @@ bool TxEnqueueResponse(uchar kind, ushort id, int status, uint req_id, const uch
     return true;
 }
 
-bool TxEnqueueTrade(const uchar &data[], uint data_len) {
+bool TxEnqueueTrade(const uchar &data[], uint data_len, uint req_id = 0) {
     if (g_tx_trade_count >= TX_TRADE_CAP) {
         g_tx_failed = true;
         return false;
     }
-    TxPackFrame(g_tx_trade_q[g_tx_trade_head].data, (uchar)PKT_EVENT, (ushort)EVENT_TRADE, 0, 0, data, data_len);
+    TxPackFrame(g_tx_trade_q[g_tx_trade_head].data, (uchar)PKT_EVENT, (ushort)EVENT_TRADE, 0, req_id, data, data_len);
     g_tx_trade_q[g_tx_trade_head].len         = (int)(16 + data_len);
-    g_tx_trade_q[g_tx_trade_head].req_id      = 0;
+    g_tx_trade_q[g_tx_trade_head].req_id      = req_id;
     g_tx_trade_q[g_tx_trade_head].is_response = false;
     g_tx_trade_head = (g_tx_trade_head + 1) % TX_TRADE_CAP;
     g_tx_trade_count++;
@@ -900,10 +900,39 @@ bool SendResponse(long h, int status, const uchar &data[], uint data_len) {
     return TxPump(h, g_tx_pump_budget_us);
 }
 
-bool SendEvent(long h, uint event_type, const uchar &data[], uint data_len) {
+void PackTradeEventPayload(uchar &payload[],
+                            ulong deal, ulong order, ulong pos, long time,
+                            int trans_type, int order_type, double price, double volume,
+                            double sl, double tp, const string sym, const string cmt,
+                            int deal_entry, int deal_type, ulong deal_magic,
+                            ulong deal_position_id, int deal_reason,
+                            int retcode, ulong event_seq) {
+    ArrayResize(payload, 0);
+    PackU64(payload, deal);
+    PackU64(payload, order);
+    PackU64(payload, pos);
+    PackI64(payload, time);
+    PackI32(payload, trans_type);
+    PackI32(payload, order_type);
+    PackF64(payload, price);
+    PackF64(payload, volume);
+    PackF64(payload, sl);
+    PackF64(payload, tp);
+    PackFixedString32(payload, sym);
+    PackFixedString32(payload, cmt);
+    PackI32(payload, deal_entry);
+    PackI32(payload, deal_type);
+    PackU64(payload, deal_magic);
+    PackU64(payload, deal_position_id);
+    PackI32(payload, deal_reason);
+    PackI32(payload, retcode);
+    PackU64(payload, event_seq);
+}
+
+bool SendEvent(long h, uint event_type, const uchar &data[], uint data_len, uint req_id = 0) {
     bool queued = false;
     if (event_type == EVENT_TRADE) {
-        queued = TxEnqueueTrade(data, data_len);
+        queued = TxEnqueueTrade(data, data_len, req_id);
     } else if (event_type == EVENT_BAR) {
         queued = TxEnqueueBar(data, data_len);
     } else if (event_type == EVENT_TICK) {

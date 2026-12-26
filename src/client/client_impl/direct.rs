@@ -39,6 +39,10 @@ pub(crate) struct DirectClient {
     conn: Arc<PipeConnection>,
     /// Optional service command-pipe connection negotiated during the handshake.
     cmd_conn: Option<Arc<PipeConnection>>,
+    #[cfg(windows)]
+    event_tx: mpsc::Sender<TransportEvent>,
+    #[cfg(windows)]
+    priority_tx: mpsc::Sender<TransportEvent>,
     capabilities: AtomicU32,
     event_callback: Arc<Mutex<Option<Mt5EventCallback>>>,
     raw_event_rx: Arc<tokio::sync::Mutex<mpsc::Receiver<TransportEvent>>>,
@@ -133,11 +137,11 @@ impl DirectClient {
         let runtime = TransportRuntime::new()?;
         let (event_tx, event_rx) = mpsc::channel(DEFAULT_EVENT_QUEUE_CAPACITY);
         let (priority_tx, priority_rx) = mpsc::channel(DEFAULT_PRIORITY_EVENT_QUEUE_CAPACITY);
-        let event_tx = Some(event_tx);
-        let priority_tx = Some(priority_tx);
+        let conn_event_tx = Some(event_tx.clone());
+        let conn_priority_tx = Some(priority_tx.clone());
 
         let conn = runtime.block_on(async move {
-            PipeConnection::connect_with_priority(config, event_tx, priority_tx).await
+            PipeConnection::connect_with_priority(config, conn_event_tx, conn_priority_tx).await
         })??;
         let conn = Arc::new(conn);
         let (event_callback, raw_event_rx, raw_priority_rx, raw_drops) = {
@@ -171,6 +175,10 @@ impl DirectClient {
             runtime,
             conn,
             cmd_conn: None,
+            #[cfg(windows)]
+            event_tx,
+            #[cfg(windows)]
+            priority_tx,
             capabilities: AtomicU32::new(0),
             event_callback,
             raw_event_rx,
@@ -195,11 +203,16 @@ impl DirectClient {
         let runtime = TransportRuntime::new()?;
         let (event_tx, event_rx) = mpsc::channel(DEFAULT_EVENT_QUEUE_CAPACITY);
         let (priority_tx, priority_rx) = mpsc::channel(DEFAULT_PRIORITY_EVENT_QUEUE_CAPACITY);
-        let event_tx = Some(event_tx);
-        let priority_tx = Some(priority_tx);
+        let conn_event_tx = Some(event_tx.clone());
+        let conn_priority_tx = Some(priority_tx.clone());
 
         let conn = runtime.block_on(async move {
-            PipeConnection::from_stream_with_priority(stream, config, event_tx, priority_tx)
+            PipeConnection::from_stream_with_priority(
+                stream,
+                config,
+                conn_event_tx,
+                conn_priority_tx,
+            )
         })?;
         let conn = Arc::new(conn);
         let (event_callback, raw_event_rx, raw_priority_rx, raw_drops) = {
@@ -233,6 +246,10 @@ impl DirectClient {
             runtime,
             conn,
             cmd_conn: None,
+            #[cfg(windows)]
+            event_tx,
+            #[cfg(windows)]
+            priority_tx,
             capabilities: AtomicU32::new(0),
             event_callback,
             raw_event_rx,
@@ -338,7 +355,11 @@ impl DirectClient {
             }
             2 if ev.payload.len() >= size_of::<Mt5TradeEvent>() => {
                 let raw: Mt5TradeEvent = unsafe { read_unaligned(ev.payload.as_ptr() as *const _) };
-                event_bus.dispatch_trade(TradeEvent::from_raw(raw));
+                let mut trade_ev = TradeEvent::from_raw(raw);
+                if trade_ev.request_id == 0 && ev.request_id != 0 {
+                    trade_ev.request_id = u64::from(ev.request_id);
+                }
+                event_bus.dispatch_trade(trade_ev);
             }
             3 if ev.payload.len() >= size_of::<Mt5BookEvent>() => {
                 let raw: Mt5BookEvent = unsafe { read_unaligned(ev.payload.as_ptr() as *const _) };
@@ -413,9 +434,16 @@ impl DirectClient {
             connect_retry_delay: Duration::from_millis(50),
             ..self.conn.config().clone()
         };
+        let cmd_event_tx = Some(self.event_tx.clone());
+        let cmd_priority_tx = Some(self.priority_tx.clone());
         let cmd_conn = self.runtime.block_on(async move {
-            PipeConnection::connect_with_priority_and_wake(cmd_config, None, None, Some(&wake_name))
-                .await
+            PipeConnection::connect_with_priority_and_wake(
+                cmd_config,
+                cmd_event_tx,
+                cmd_priority_tx,
+                Some(&wake_name),
+            )
+            .await
         })??;
         let cmd_conn = Arc::new(cmd_conn);
         if let Err(err) = perform_handshake(&cmd_conn, auth, &self.runtime) {
@@ -725,6 +753,7 @@ impl DirectClient {
     /// trade-event stream and must be correlated out of band (for example by
     /// `client_order_id`).
     pub(crate) fn order_send_async(&self, req: &OrderRequest) -> Result<u64> {
+        req.validate()?;
         crate::latency_trace::record(crate::latency_trace::TracePoint::T0OrderSendStart, 0, 0);
         let payload = Self::encode_order_send_payload(req);
 
@@ -4133,5 +4162,166 @@ mod tests {
                 ProtocolCmd::Shutdown as u16,
             ]
         );
+    }
+
+    #[test]
+    fn order_send_async_validates_locally_and_receives_structured_rejection_event() {
+        let (client_stream, mut server_stream) = tokio::io::duplex(64 * 1024);
+        let seen_cmds = Arc::new(std::sync::Mutex::new(Vec::<u16>::new()));
+        let seen_cmds_srv = Arc::clone(&seen_cmds);
+
+        let server_thread = std::thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            rt.block_on(async move {
+                loop {
+                    let frame = match read_frame(&mut server_stream).await {
+                        Ok(f) => f,
+                        Err(_) => break,
+                    };
+                    let cmd_id = frame.header.id;
+                    let req_id = frame.header.request_id;
+                    seen_cmds_srv.lock().unwrap().push(cmd_id);
+                    if cmd_id == ProtocolCmd::Init as u16 {
+                        let _ = write_frame(
+                            &mut server_stream,
+                            PacketKind::Response,
+                            cmd_id,
+                            1,
+                            req_id,
+                            &0u32.to_le_bytes(),
+                        )
+                        .await;
+                    } else if cmd_id == ProtocolCmd::SubscribeTrade as u16 {
+                        let _ = write_frame(
+                            &mut server_stream,
+                            PacketKind::Response,
+                            cmd_id,
+                            1,
+                            req_id,
+                            &[],
+                        )
+                        .await;
+                    } else if cmd_id == ProtocolCmd::OrderSend as u16 {
+                        // Simulate EA rejecting an async order with structured EVENT_TRADE
+                        let mut raw = Mt5TradeEvent {
+                            trans_type: WTX_REQUEST,
+                            order_type: 0,
+                            volume: 0.1,
+                            _pad: 10016, // TRADE_RETCODE_INVALID_STOPS
+                            event_seq: 1,
+                            ..Default::default()
+                        };
+                        write_fixed_cstr(&mut raw.symbol, "EURUSD");
+                        write_fixed_cstr(&mut raw.comment, "[cid123]");
+                        let _ = write_frame(
+                            &mut server_stream,
+                            PacketKind::Event,
+                            EventType::Trade as u16,
+                            0,
+                            req_id,
+                            as_bytes(&raw),
+                        )
+                        .await;
+                    } else if cmd_id == ProtocolCmd::Shutdown as u16 {
+                        let _ = write_frame(
+                            &mut server_stream,
+                            PacketKind::Response,
+                            cmd_id,
+                            1,
+                            req_id,
+                            &[],
+                        )
+                        .await;
+                        break;
+                    }
+                }
+            });
+        });
+
+        let client = Mt5Client::from_stream(
+            client_stream,
+            ConnectionConfig::default(),
+            12345,
+            "secret",
+            "Demo-Server",
+            false,
+        )
+        .unwrap();
+
+        let mut rx = client.subscribe_trade().unwrap();
+
+        // 1. Invalid request (zero volume) must fail locally without hitting the pipe.
+        let invalid_req = OrderRequest {
+            symbol: "EURUSD".to_string(),
+            order_type: OrderType::Buy,
+            volume: 0.0,
+            price: 0.0,
+            stop_loss: 1.0800,
+            take_profit: 1.0900,
+            deviation: Some(10),
+            comment: String::new(),
+            magic: None,
+            client_order_id: Some("bad-async".to_string()),
+            expiration: None,
+            type_filling: None,
+            stop_limit: 0.0,
+            type_time: None,
+            position: None,
+            position_by: None,
+            trade_action: None,
+        };
+        assert!(client.order_send_async(&invalid_req).is_err());
+        assert!(
+            !seen_cmds
+                .lock()
+                .unwrap()
+                .contains(&(ProtocolCmd::OrderSend as u16)),
+            "invalid async request must not be transmitted"
+        );
+
+        // 2. Valid request that EA rejects emits a structured TradeEvent with request_id & retcode.
+        let valid_req = OrderRequest {
+            symbol: "EURUSD".to_string(),
+            order_type: OrderType::Buy,
+            volume: 0.1,
+            price: 0.0,
+            stop_loss: 1.0800,
+            take_profit: 1.0900,
+            deviation: Some(10),
+            comment: String::new(),
+            magic: None,
+            client_order_id: Some("cid123".to_string()),
+            expiration: None,
+            type_filling: None,
+            stop_limit: 0.0,
+            type_time: None,
+            position: None,
+            position_by: None,
+            trade_action: None,
+        };
+        let req_id = client.order_send_async(&valid_req).unwrap();
+        let ev = client
+            .direct
+            .runtime
+            .block_on(async move {
+                tokio::time::timeout(Duration::from_secs(2), rx.recv_checked()).await
+            })
+            .expect("rejection event must arrive before timeout")
+            .expect("trade stream must not lag")
+            .expect("trade channel must remain open")
+            .expect("trade event must be present");
+
+        assert_eq!(ev.request_id, req_id);
+        assert_eq!(ev.retcode, 10016);
+        assert_eq!(ev.trans_type, WTX_REQUEST);
+        assert!(ev.is_rejection());
+        assert_eq!(ev.symbol, "EURUSD");
+        assert_eq!(ev.comment, "[cid123]");
+
+        client.shutdown().unwrap();
+        server_thread.join().unwrap();
     }
 }

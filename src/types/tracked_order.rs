@@ -168,6 +168,25 @@ impl TrackedOrder {
             self.position_ticket = ev.position;
         }
 
+        if ev.trans_type == crate::ffi::WTX_REQUEST && ev.retcode > 0 {
+            match crate::error::classify_retcode(ev.retcode as u32) {
+                crate::error::RetcodeClass::DefinitivelyNotExecuted => {
+                    self.state = OrderState::Rejected;
+                    self.rejection = Some(RejectionEvidence::BrokerRetcode(ev.retcode));
+                    self.error_message =
+                        Some(crate::error::mt5_retcode_description(ev.retcode as u32).to_string());
+                    self.reset_absence();
+                    return EventEffect::Applied;
+                }
+                crate::error::RetcodeClass::Ambiguous => {
+                    return EventEffect::Ignored;
+                }
+                crate::error::RetcodeClass::Accepted
+                | crate::error::RetcodeClass::Filled
+                | crate::error::RetcodeClass::PartiallyFilled => {}
+            }
+        }
+
         if ev.deal > 0 {
             if self.fills.contains_key(&ev.deal) {
                 return EventEffect::Duplicate;
@@ -455,5 +474,105 @@ impl TrackedOrder {
     /// Returns `true` if this order is still open or working (anything that is not terminal).
     pub fn is_active(&self) -> bool {
         !self.is_terminal()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ffi::WTX_REQUEST;
+
+    fn sample_request() -> OrderRequest {
+        OrderRequest {
+            symbol: "EURUSD".to_string(),
+            order_type: OrderType::Buy,
+            volume: 0.1,
+            price: 0.0,
+            stop_loss: 1.0800,
+            take_profit: 1.0900,
+            deviation: Some(10),
+            comment: String::new(),
+            magic: None,
+            client_order_id: Some("async-rej-1".to_string()),
+            expiration: None,
+            type_filling: None,
+            stop_limit: 0.0,
+            type_time: None,
+            position: None,
+            position_by: None,
+            trade_action: None,
+        }
+    }
+
+    #[test]
+    fn wtx_request_rejection_transitions_to_rejected_with_retcode() {
+        let mut ord = TrackedOrder::new(&sample_request(), "async-rej-1");
+        ord.state = OrderState::Submitting;
+
+        let ev = TradeEvent {
+            deal: 0,
+            order: 0,
+            position: 0,
+            time: 1_700_000_000,
+            trans_type: WTX_REQUEST,
+            order_type: OrderType::Buy,
+            price: 0.0,
+            volume: 0.1,
+            sl: 1.0800,
+            tp: 1.0900,
+            symbol: "EURUSD".to_string(),
+            comment: ord.wire_id.clone(),
+            deal_entry: 0,
+            deal_type: 0,
+            deal_magic: 0,
+            deal_position_id: 0,
+            deal_reason: 0,
+            request_id: 42,
+            retcode: 10016,
+            event_seq: 1,
+        };
+
+        assert!(ev.is_rejection());
+        assert_eq!(ord.update_from_trade_event(&ev), EventEffect::Applied);
+        assert_eq!(ord.state, OrderState::Rejected);
+        assert_eq!(ord.rejection, Some(RejectionEvidence::BrokerRetcode(10016)));
+        assert!(ord
+            .error_message
+            .as_deref()
+            .unwrap_or_default()
+            .contains("TRADE_RETCODE_INVALID_STOPS"));
+    }
+
+    #[test]
+    fn wtx_request_ambiguous_retcode_does_not_mark_accepted() {
+        let mut ord = TrackedOrder::new(&sample_request(), "async-amb-1");
+        ord.state = OrderState::Submitting;
+
+        let ev = TradeEvent {
+            deal: 0,
+            order: 0,
+            position: 0,
+            time: 1_700_000_000,
+            trans_type: WTX_REQUEST,
+            order_type: OrderType::Buy,
+            price: 0.0,
+            volume: 0.1,
+            sl: 1.0800,
+            tp: 1.0900,
+            symbol: "EURUSD".to_string(),
+            comment: ord.wire_id.clone(),
+            deal_entry: 0,
+            deal_type: 0,
+            deal_magic: 0,
+            deal_position_id: 0,
+            deal_reason: 0,
+            request_id: 43,
+            retcode: 10012, // TRADE_RETCODE_TIMEOUT
+            event_seq: 2,
+        };
+
+        assert!(!ev.is_rejection());
+        assert_eq!(ord.update_from_trade_event(&ev), EventEffect::Ignored);
+        assert_eq!(ord.state, OrderState::Submitting);
     }
 }

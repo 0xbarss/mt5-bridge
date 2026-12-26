@@ -542,6 +542,8 @@ async fn test_gateway_trade_event_lossless_queue_and_gap_detection() {
         deal_magic: EA_DEFAULT_MAGIC,
         deal_position_id: 301,
         deal_reason: 0,
+        request_id: 0,
+        retcode: 0,
         event_seq: 1,
     };
     gateway.dispatch_trade_event(ev1.clone());
@@ -569,6 +571,8 @@ async fn test_gateway_trade_event_lossless_queue_and_gap_detection() {
         deal_magic: EA_DEFAULT_MAGIC,
         deal_position_id: 305,
         deal_reason: 0,
+        request_id: 0,
+        retcode: 0,
         event_seq: 5,
     };
     gateway.dispatch_trade_event(ev5.clone());
@@ -673,6 +677,8 @@ async fn test_gateway_position_book_tracking_and_queries() {
         deal_entry: 0, // In
         deal_type: 0,
         deal_reason: 3, // Expert
+        request_id: 0,
+        retcode: 0,
         deal_magic: EA_DEFAULT_MAGIC,
         deal_position_id: ticket,
         time: 1700000100,
@@ -736,6 +742,8 @@ async fn test_gateway_position_book_tracking_and_queries() {
         deal_entry: 1, // Out
         deal_type: 1,
         deal_reason: 3, // Expert
+        request_id: 0,
+        retcode: 0,
         deal_magic: EA_DEFAULT_MAGIC,
         deal_position_id: ticket,
         time: 1700000200,

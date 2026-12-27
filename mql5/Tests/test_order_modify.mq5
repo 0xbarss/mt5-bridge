@@ -26,14 +26,14 @@ void TestRequireStopLossDefault() {
 }
 
 void TestModifyClearSlTicketFoundFirst() {
-    // With InpRequireStopLoss=true and a non-existent ticket, ticket-not-found
-    // (10036) must be returned before the SL-policy check (10016). This proves
-    // ticket-existence is validated before InpRequireStopLoss is consulted.
+    // With InpRequireStopLoss=true (default) and a non-existent ticket,
+    // ticket-not-found (10036) must be returned before the SL-policy check
+    // (10016). This proves ticket-existence is validated before
+    // InpRequireStopLoss is consulted.
     //
     // Full SL-clear rejection (10016) with an existing position/pending order
     // requires a live terminal; this test compiles and exercises the non-ticket
     // path to confirm the check ordering is correct.
-    InpRequireStopLoss = true;
 
     g_tx_len = 0;
     g_tx_off = 0;
@@ -64,8 +64,6 @@ void TestModifyClearSlTicketFoundFirst() {
                        ((uint)retcode_bytes[2] << 16) | ((uint)retcode_bytes[3] << 24);
         Check(retcode == 10036, "non-existent ticket returns 10036 before SL-policy check");
     }
-
-    InpRequireStopLoss = true; // reset for other tests
 }
 
 void OnStart() {

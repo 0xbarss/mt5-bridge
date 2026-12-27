@@ -44,6 +44,22 @@ Before running live tests, confirm:
 2. The compiled EA has been reloaded in the terminal.
 3. `MT5_PIPE_SECRET`, `MT5_DEMO_ACCOUNT`, `MT5_REQUIRE_LIVE` are set.
 
+## MQL5 Tests (MetaEditor via Wine)
+
+CI does not install MetaTrader 5 or compile the EA, so MQL5 test EAs must be compiled locally with MetaEditor64 under Wine and require `0 errors, 0 warnings`. The MQL5 test scripts live in `mql5/Tests/` and include `../Include/Mt5Bridge/...`, so they must be synced to the MetaTrader `MQL5/Tests/` directory (one level below `MQL5/`) for MetaEditor64 to resolve includes.
+
+```bash
+# Sync MQL5 test scripts into the Wine MetaTrader MQL5/Tests/ directory
+MQL5_TESTS="$HOME/.wine/drive_c/Program Files/MetaTrader 5/MQL5/Tests"
+mkdir -p "$MQL5_TESTS"
+cp mql5/Tests/*.mq5 "$MQL5_TESTS/"
+
+# Compile each test EA with MetaEditor64 (0 errors, 0 warnings expected)
+wine "C:\\Program Files\\MetaTrader 5\\MetaEditor64.exe" /compile:"$MQL5_TESTS/test_order_inflight.mq5"
+```
+
+The test EAs are self-contained deterministic regression suites (they run `OnStart` and `Print` PASS/FAIL checks) and do not require a live broker connection or terminal login to compile and execute.
+
 ## Python Tests
 
 Run under Wine Python against live MT5:

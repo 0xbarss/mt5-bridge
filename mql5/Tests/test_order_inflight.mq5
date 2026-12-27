@@ -138,6 +138,33 @@ void TestPartialFillKeepsReservation() {
     InflightResetAll();
 }
 
+void TestRestartReleasesActiveReservations() {
+    InflightResetAll();
+    // Active in-flight reservations as they would exist on a running EA.
+    int slot = InflightReserve("CIDRESTART", "EURUSD", 0, 0.10, "fp-restart", 2001);
+    Check(slot >= 0, "active reservation before restart succeeds");
+    Check(InflightBindRequest(slot, 9001, 7001), "submitted reservation binds request id and ticket");
+    Check(InflightCount() == 1, "one active reservation before restart");
+    Check(InflightIsCidBusy("CIDRESTART"), "client order id busy before restart");
+    Check(InflightFindByRequestId(9001) == slot, "slot found by terminal request id");
+    Check(InflightFindByOrderTicket(7001) == slot, "slot found by correlated order ticket");
+
+    // EA restart: the in-memory reservation table is rebuilt from scratch, so
+    // all prior reservations are released and client_order_ids become reusable.
+    InflightResetAll();
+    Check(InflightCount() == 0, "restart clears all active reservations");
+    Check(InflightStateOf(slot) == -1, "restarted slot is no longer active");
+    Check(!InflightIsCidBusy("CIDRESTART"), "client order id reusable after restart");
+    Check(InflightFindByRequestId(9001) == -1, "terminal request id correlation cleared on restart");
+    Check(InflightFindByOrderTicket(7001) == -1, "order ticket correlation cleared on restart");
+
+    // After restart the same client_order_id can be reserved again.
+    int slot2 = InflightReserve("CIDRESTART", "EURUSD", 0, 0.10, "fp-restart-2", 2002);
+    Check(slot2 >= 0, "client order id reservable again after restart");
+    Check(InflightCount() == 1, "table holds only the post-restart reservation");
+    InflightResetAll();
+}
+
 void TestPendingAcceptanceThenCancellation() {
     InflightResetAll();
     int slot = InflightReserve("CIDPENDING", "EURUSD", 2, 0.20, "fp", 701);
@@ -179,6 +206,7 @@ void OnStart() {
     TestRequestCorrelationAndRetcodes();
     TestRequestRejectionReleasesOnce();
     TestSubscriptionOffTerminalRelease();
+    TestRestartReleasesActiveReservations();
     TestPartialFillKeepsReservation();
     TestPendingAcceptanceThenCancellation();
     TestNonTerminalOrderStatesPreserveReservation();

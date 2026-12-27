@@ -573,7 +573,7 @@ position_by=<POSITION_BY>|trade_action=<TRADE_ACTION>
 - Optional fields (`type_filling`, `type_time`, `trade_action`) use their wire code when set, `0` when absent.
 - `comment` is the raw free-text comment — the `client_order_id` wire token is **not** included, since the ID is already the lookup key.
 
-The fingerprint is persisted in `TrackedOrder` and compared in `OrderManager::check_idempotency_and_magic()`. On the EA side, `BuildOrderFingerprint()` in `Orders_Cache.mqh` produces the identical string and is stored with each cached execution; `FindHistoricalExecution()` additionally validates stop loss and take profit against broker history before accepting a replay. When a cached fingerprint differs from the incoming request, the bridge returns `ClientOrderIdConflict` and refuses to replay — matching MT5 semantics where each order is independently accepted or rejected.
+The fingerprint is persisted in `TrackedOrder` and compared in `OrderManager::check_idempotency_and_magic()`. On the EA side, `BuildOrderFingerprint()` in `Orders_Cache.mqh` produces the identical string and is stored with each cached execution; `FindHistoricalExecution()` additionally validates stop loss and take profit against broker history before accepting a replay. Incoming raw SL/TP values are snapped to the symbol tick grid with the same rounding direction used on submission before comparison with broker-stored stops, while the request fingerprint remains based on the raw request values. When a cached fingerprint differs from the incoming request, the bridge returns `ClientOrderIdConflict` and refuses to replay — matching MT5 semantics where each order is independently accepted or rejected.
 
 ---
 

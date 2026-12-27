@@ -202,6 +202,40 @@ void InitCidIndex() {
     RefreshCidIndex();
 }
 
+// Snap an incoming stop-loss or take-profit to the same tick-aligned value
+// that order submission stores on the broker order. Buy-side stops round
+// protectively down for SL and up for TP; sell-side stops reverse that.
+double SnapHistoricalStopValue(const double value, const double tick_size, const int digits,
+                               const int req_otype, const bool is_sl) {
+    const bool buy_side = IsBuySideOrder((ENUM_ORDER_TYPE)req_otype);
+    SnapDirection direction;
+    if (is_sl)
+        direction = buy_side ? SNAP_DOWN : SNAP_UP;
+    else
+        direction = buy_side ? SNAP_UP : SNAP_DOWN;
+    return SnapToTick(value, tick_size, digits, direction);
+}
+
+// Compare broker-stored SL/TP against incoming raw values after the same tick
+// snapping applied before submission. The request fingerprint keeps raw values.
+bool HistoricalStopsMatch(const double hist_sl, const double hist_tp,
+                          const double req_sl, const double req_tp,
+                          const double tick_size, const int digits,
+                          const int req_otype) {
+    const double snapped_sl = SnapHistoricalStopValue(req_sl, tick_size, digits, req_otype, true);
+    if (MathAbs(hist_sl - snapped_sl) > 1e-8) return false;
+    const double snapped_tp = SnapHistoricalStopValue(req_tp, tick_size, digits, req_otype, false);
+    if (MathAbs(hist_tp - snapped_tp) > 1e-8) return false;
+    return true;
+}
+
+void GetHistoricalStopGrid(const string sym, double &tick_size, int &digits) {
+    double point = SymbolInfoDouble(sym, SYMBOL_POINT);
+    tick_size = SymbolInfoDouble(sym, SYMBOL_TRADE_TICK_SIZE);
+    if (tick_size <= 0.0) tick_size = point;
+    digits = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
+}
+
 bool MatchHistoricalTicket(const ulong ticket, const string cid, const string req_symbol, int req_otype,
                            double req_volume, double req_sl, double req_tp,
                            uint &retcode, ulong &deal, ulong &order,
@@ -215,10 +249,13 @@ bool MatchHistoricalTicket(const ulong ticket, const string cid, const string re
 
     double requested = HistoryOrderGetDouble(ticket, ORDER_VOLUME_INITIAL);
     if (MathAbs(requested - req_volume) > 1e-9) return false;
+    double tick_size = 0.0;
+    int digits = 0;
+    GetHistoricalStopGrid(req_symbol, tick_size, digits);
     double hist_sl = HistoryOrderGetDouble(ticket, ORDER_SL);
-    if (MathAbs(hist_sl - req_sl) > 1e-8) return false;
     double hist_tp = HistoryOrderGetDouble(ticket, ORDER_TP);
-    if (MathAbs(hist_tp - req_tp) > 1e-8) return false;
+    if (!HistoricalStopsMatch(hist_sl, hist_tp, req_sl, req_tp, tick_size, digits, req_otype))
+        return false;
 
     int state = (int)HistoryOrderGetInteger(ticket, ORDER_STATE);
     if (state == ORDER_STATE_PLACED) {
@@ -283,8 +320,11 @@ bool FindHistoricalExecution(const string cid, const string req_symbol, int req_
         if (OrderGetString(ORDER_SYMBOL) != req_symbol) continue;
         if ((int)OrderGetInteger(ORDER_TYPE) != req_otype) continue;
         if (MathAbs(OrderGetDouble(ORDER_VOLUME_INITIAL) - req_volume) > 1e-9) continue;
-        if (MathAbs(OrderGetDouble(ORDER_SL) - req_sl) > 1e-8) continue;
-        if (MathAbs(OrderGetDouble(ORDER_TP) - req_tp) > 1e-8) continue;
+        double tick_size = 0.0;
+        int digits = 0;
+        GetHistoricalStopGrid(req_symbol, tick_size, digits);
+        if (!HistoricalStopsMatch(OrderGetDouble(ORDER_SL), OrderGetDouble(ORDER_TP),
+                                  req_sl, req_tp, tick_size, digits, req_otype)) continue;
 
         retcode = TRADE_RETCODE_PLACED;
         deal = 0;

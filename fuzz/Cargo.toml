@@ -86,6 +86,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "wal_verify"
+path = "fuzz_targets/wal_verify.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "json_journal"
 path = "fuzz_targets/json_journal.rs"
 test = false

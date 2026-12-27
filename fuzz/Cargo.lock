@@ -172,6 +172,7 @@ name = "mt5-bridge"
 version = "0.9.0"
 dependencies = [
  "arc-swap",
+ "deranged",
  "hex",
  "serde",
  "serde_json",

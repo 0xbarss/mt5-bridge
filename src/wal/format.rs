@@ -177,6 +177,43 @@ pub(crate) fn read_vec<R: Read, F: FnMut(&mut R) -> std::io::Result<T>, T>(
     Ok(out)
 }
 
+/// Read a length-prefixed string from a slice, bounding the allocation by the
+/// remaining bytes so an attacker-controlled length field cannot trigger an
+/// out-of-memory allocation.
+pub(crate) fn read_string_from_slice(r: &mut &[u8]) -> std::io::Result<String> {
+    let len = read_u32(r)? as usize;
+    if len > r.len() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("string length {len} exceeds remaining {} bytes", r.len()),
+        ));
+    }
+    let mut b = vec![0u8; len];
+    r.read_exact(&mut b)?;
+    String::from_utf8(b).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
+}
+
+/// Read a length-prefixed vector from a slice, bounding the allocation by the
+/// remaining bytes so an attacker-controlled length field cannot trigger an
+/// out-of-memory allocation.
+pub(crate) fn read_vec_from_slice<T, F>(r: &mut &[u8], mut f: F) -> std::io::Result<Vec<T>>
+where
+    F: FnMut(&mut &[u8]) -> std::io::Result<T>,
+{
+    let len = read_u32(r)? as usize;
+    if len > r.len() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("vector length {len} exceeds remaining {} bytes", r.len()),
+        ));
+    }
+    let mut out = Vec::with_capacity(len);
+    for _ in 0..len {
+        out.push(f(r)?);
+    }
+    Ok(out)
+}
+
 /// Little-endian `u32` out of the first four bytes of `b`.
 pub fn le_u32(b: &[u8]) -> Option<u32> {
     b.get(..4)?.try_into().ok().map(u32::from_le_bytes)

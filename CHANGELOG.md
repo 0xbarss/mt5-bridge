@@ -26,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Audit log atomic append:** `AuditLog::append` now holds the chain-tip lock across the full read-tip → compute-hash → file-write → update-tip cycle and calls `File::sync_data()` before releasing the lock, so concurrent appends cannot interleave and corrupt the SHA-256 hash chain. `AuditLog::verify()` remains valid under concurrent writers.
 
+- **WAL verification and append recovery:** `WalOrderStore::verify()` rejects WAL files with invalid magic or unsupported version (`version > WAL_VERSION`) in `validated_wal_end()`. A failed `append_entry` now truncates to `pre_write_offset` and seeks the file cursor back, so the next append cannot create a zero-filled hole. Snapshot envelope decoding validates the format string and version and bounds string/vector allocations against remaining payload to prevent out-of-memory from untrusted lengths.
+
 ## [0.9.0] - 2026-12-24
 
 ### Added

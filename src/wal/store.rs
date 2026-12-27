@@ -10,9 +10,10 @@ use crate::wal::format::{
     crc32, crc_poly_for_version, decode_operation, decode_position_record, decode_string_vec,
     decode_tracked_order, decode_tracked_orders, decode_trade_rule, encode_operation,
     encode_position_record, encode_string_vec, encode_tracked_order, encode_trade_rule, io_err,
-    le_u32, le_u64, read_i64, read_string, read_u32, read_u64, read_u8, read_vec, write_string,
-    write_u32, write_u8, FRAME_HEADER_SIZE, REC_INTENT, REC_OPERATION, REC_POSITION, REC_PRUNE,
-    REC_SNAPSHOT, REC_TRADE_RULE, REC_UPDATE, WAL_HEADER_SIZE, WAL_MAGIC, WAL_VERSION,
+    le_u32, le_u64, read_i64, read_string_from_slice, read_u32, read_u64, read_u8,
+    read_vec_from_slice, write_string, write_u32, write_u8, FRAME_HEADER_SIZE, REC_INTENT,
+    REC_OPERATION, REC_POSITION, REC_PRUNE, REC_SNAPSHOT, REC_TRADE_RULE, REC_UPDATE,
+    WAL_HEADER_SIZE, WAL_MAGIC, WAL_VERSION,
 };
 use crate::wal::format::{LoadResult, WalConfig};
 use std::collections::HashMap;
@@ -114,17 +115,40 @@ impl SnapshotEnvelope {
 
     fn from_bytes(bytes: &[u8]) -> std::io::Result<Self> {
         let mut rd = bytes;
-        let format = read_string(&mut rd)?;
+        let format = read_string_from_slice(&mut rd)?;
         let version = read_u32(&mut rd)?;
+        // Validate the envelope format and version before trusting any
+        // subsequent length-prefixed allocations.
+        if format != "mt5-bridge/snapshot" {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!("invalid snapshot format: {format:?}"),
+            ));
+        }
+        if version > SNAPSHOT_VERSION {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!("unsupported snapshot version {version}"),
+            ));
+        }
         let generation = read_u64(&mut rd)?;
         let saved_at = read_i64(&mut rd)?;
         let orders = if version >= 2 {
-            read_vec(&mut rd, TrackedOrder::from_bytes)?
+            read_vec_from_slice(&mut rd, |r| TrackedOrder::from_bytes(r))?
         } else {
-            read_vec(&mut rd, TrackedOrder::from_bytes_legacy)?
+            read_vec_from_slice(&mut rd, |r| TrackedOrder::from_bytes_legacy(r))?
         };
         let mut positions: HashMap<u64, (PositionRef, PositionState)> = HashMap::new();
         let pos_count = read_u32(&mut rd)? as usize;
+        if pos_count > rd.len() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!(
+                    "position count {pos_count} exceeds remaining {} bytes",
+                    rd.len()
+                ),
+            ));
+        }
         for _ in 0..pos_count {
             let pos_ref = PositionRef::from_bytes(&mut rd)?;
             let state = PositionState::from_byte(read_u8(&mut rd)?)?;
@@ -132,6 +156,15 @@ impl SnapshotEnvelope {
         }
         let operations = if version >= 2 {
             let op_count = read_u32(&mut rd)? as usize;
+            if op_count > rd.len() {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    format!(
+                        "operation count {op_count} exceeds remaining {} bytes",
+                        rd.len()
+                    ),
+                ));
+            }
             let mut operations = Vec::with_capacity(op_count);
             for _ in 0..op_count {
                 operations.push(OperationRecord::from_bytes(&mut rd)?);
@@ -142,6 +175,15 @@ impl SnapshotEnvelope {
         };
         let trade_rules = if version >= 3 {
             let rule_count = read_u32(&mut rd)? as usize;
+            if rule_count > rd.len() {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    format!(
+                        "trade rule count {rule_count} exceeds remaining {} bytes",
+                        rd.len()
+                    ),
+                ));
+            }
             let mut rules = Vec::with_capacity(rule_count);
             for _ in 0..rule_count {
                 rules.push(TradeRule::from_bytes(&mut rd)?);
@@ -221,12 +263,24 @@ impl WalOrderStore {
             .map_err(|e| io_err("seek header", path, e))?;
         file.read_exact(&mut header)
             .map_err(|e| io_err("read header", path, e))?;
+        if &header[..8] != WAL_MAGIC {
+            return Err(Mt5Error::PersistenceError(format!(
+                "'{}' has invalid WAL magic header",
+                path.display()
+            )));
+        }
         let version = le_u32(&header[8..]).ok_or_else(|| {
             Mt5Error::PersistenceError(format!(
                 "'{}' has a truncated WAL version field",
                 path.display()
             ))
         })?;
+        if version > WAL_VERSION {
+            return Err(Mt5Error::PersistenceError(format!(
+                "'{}' has unsupported WAL version {version}",
+                path.display()
+            )));
+        }
         let crc_poly = crc_poly_for_version(version);
 
         while offset < file_len {
@@ -506,6 +560,12 @@ impl WalOrderStore {
                 .file
                 .set_len(pre_write_offset)
                 .map_err(|e| io_err("truncate on write failure", &inner.path, e))?;
+            // Restore the file cursor to pre_write_offset so the next append
+            // cannot create a zero-filled hole past EOF.
+            inner
+                .file
+                .seek(SeekFrom::Start(pre_write_offset))
+                .map_err(|e| io_err("seek back after write failure", &inner.path, e))?;
             inner.seq = pre_write_seq;
             inner.entries_count = pre_write_entries;
             return write_result;
@@ -1159,6 +1219,164 @@ mod tests {
         assert!(loaded_after
             .iter()
             .any(|o| o.client_order_id == "cid-after-v2"));
+
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_file(&snap_path);
+    }
+
+    #[test]
+    fn test_verify_rejects_invalid_magic() {
+        let path = temp_wal_path("bad_magic");
+        let store = WalOrderStore::open(&path).unwrap();
+
+        // Corrupt the magic bytes on disk while the store handle is open.
+        {
+            let mut file = OpenOptions::new().write(true).open(&path).unwrap();
+            file.seek(SeekFrom::Start(0)).unwrap();
+            file.write_all(b"BADMAGIC!").unwrap();
+            file.sync_all().unwrap();
+        }
+
+        let report = store.verify();
+        assert!(report.is_err(), "verify should reject invalid WAL magic");
+
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_file(path.with_extension("snap"));
+    }
+
+    #[test]
+    fn test_verify_rejects_unsupported_version() {
+        let path = temp_wal_path("bad_version");
+        let store = WalOrderStore::open(&path).unwrap();
+
+        // Corrupt the version field on disk (offset 8, u32).
+        {
+            let mut file = OpenOptions::new().write(true).open(&path).unwrap();
+            file.seek(SeekFrom::Start(8)).unwrap();
+            file.write_all(&(WAL_VERSION + 1).to_le_bytes()).unwrap();
+            file.sync_all().unwrap();
+        }
+
+        let report = store.verify();
+        assert!(
+            report.is_err(),
+            "verify should reject unsupported WAL version"
+        );
+
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_file(path.with_extension("snap"));
+    }
+
+    #[test]
+    fn test_append_after_torn_tail_no_hole() {
+        let path = temp_wal_path("torn_no_hole");
+        let file_len_before;
+        {
+            let store = WalOrderStore::open(&path).unwrap();
+            let order = test_order("cid-1", "EURUSD");
+            store.record_intent(&order).unwrap();
+            store.flush().unwrap();
+            file_len_before = store.inner.lock_recover().file.metadata().unwrap().len();
+        }
+        assert!(file_len_before > WAL_HEADER_SIZE as u64);
+
+        // Truncate the last few bytes to simulate a torn/partial write.
+        let torn_len = file_len_before - 3;
+        {
+            let file = OpenOptions::new().write(true).open(&path).unwrap();
+            file.set_len(torn_len).unwrap();
+            file.sync_all().unwrap();
+        }
+
+        // Reopening should discard the torn tail and allow new appends.
+        let store = WalOrderStore::open(&path).unwrap();
+        let report = store.verify().unwrap();
+        assert!(report.valid);
+        assert_eq!(report.valid_end, report.file_len);
+        assert!(report.file_len <= torn_len);
+
+        // Append a new entry; it must start at the truncated offset (no hole).
+        let order2 = test_order("cid-2", "GBPUSD");
+        store.record_intent(&order2).unwrap();
+        store.flush().unwrap();
+
+        let report = store.verify().unwrap();
+        assert!(report.valid);
+        assert_eq!(report.valid_end, report.file_len);
+
+        let loaded = store.load().unwrap();
+        assert_eq!(loaded.len(), 1);
+        assert_eq!(loaded[0].client_order_id, "cid-2");
+
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_file(path.with_extension("snap"));
+    }
+
+    #[test]
+    fn test_snapshot_rejects_invalid_format() {
+        let path = temp_wal_path("snap_bad_format");
+        let snap_path = path.with_extension("snap");
+
+        // Write a valid WAL first so the store opens, then add a corrupt
+        // snapshot with an invalid format string.
+        {
+            let store = WalOrderStore::open(&path).unwrap();
+            let order = test_order("cid-1", "EURUSD");
+            store.record_intent(&order).unwrap();
+            store.flush().unwrap();
+            drop(store);
+        }
+
+        // Corrupt snapshot: bad format string.
+        let mut buf = Vec::new();
+        write_string(&mut buf, "not-a-valid-format").unwrap();
+        buf.extend_from_slice(&SNAPSHOT_VERSION.to_le_bytes());
+        buf.extend_from_slice(&1u64.to_le_bytes());
+        buf.extend_from_slice(&0i64.to_le_bytes());
+        write_u32(&mut buf, 0).unwrap();
+        write_u32(&mut buf, 0).unwrap();
+        write_u32(&mut buf, 0).unwrap();
+        fs::write(&snap_path, buf).unwrap();
+
+        let result = WalOrderStore::open(&path);
+        assert!(
+            result.is_err(),
+            "open should reject snapshot with invalid format"
+        );
+
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_file(&snap_path);
+    }
+
+    #[test]
+    fn test_snapshot_rejects_unsupported_version() {
+        let path = temp_wal_path("snap_bad_version");
+        let snap_path = path.with_extension("snap");
+
+        {
+            let store = WalOrderStore::open(&path).unwrap();
+            let order = test_order("cid-1", "EURUSD");
+            store.record_intent(&order).unwrap();
+            store.flush().unwrap();
+            drop(store);
+        }
+
+        // Corrupt snapshot: unsupported version.
+        let mut buf = Vec::new();
+        write_string(&mut buf, "mt5-bridge/snapshot").unwrap();
+        buf.extend_from_slice(&(SNAPSHOT_VERSION + 1).to_le_bytes());
+        buf.extend_from_slice(&1u64.to_le_bytes());
+        buf.extend_from_slice(&0i64.to_le_bytes());
+        write_u32(&mut buf, 0).unwrap();
+        write_u32(&mut buf, 0).unwrap();
+        write_u32(&mut buf, 0).unwrap();
+        fs::write(&snap_path, buf).unwrap();
+
+        let result = WalOrderStore::open(&path);
+        assert!(
+            result.is_err(),
+            "open should reject snapshot with unsupported version"
+        );
 
         let _ = fs::remove_file(&path);
         let _ = fs::remove_file(&snap_path);

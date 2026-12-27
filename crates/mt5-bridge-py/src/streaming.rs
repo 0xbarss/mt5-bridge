@@ -3,7 +3,8 @@
 use std::mem::size_of;
 use std::ptr::read_unaligned;
 
-use pyo3::exceptions::PyValueError;
+use pyo3::exceptions::{PyStopAsyncIteration, PyValueError};
+use pyo3::impl_::coroutine::{new_coroutine, AssumeAttachedInCoroutine};
 use pyo3::prelude::*;
 
 use mt5_bridge::ffi::{Mt5BarEvent, Mt5BookEvent, Mt5TickEvent, Mt5TradeEvent};
@@ -962,24 +963,30 @@ impl PyAsyncTickSubscription {
     }
 
     #[getter]
-    fn dropped_ticks(&self) -> u64 {
+    fn dropped_ticks(&self, py: Python<'_>) -> u64 {
         let sub = Arc::clone(&self.inner);
-        self.runtime
-            .block_on(async move { sub.lock().await.dropped_ticks() })
+        py.detach(|| {
+            self.runtime
+                .block_on(async move { sub.lock().await.dropped_ticks() })
+        })
     }
 
     #[getter]
-    fn gaps(&self) -> u64 {
+    fn gaps(&self, py: Python<'_>) -> u64 {
         let sub = Arc::clone(&self.inner);
-        self.runtime
-            .block_on(async move { sub.lock().await.gaps() })
+        py.detach(|| {
+            self.runtime
+                .block_on(async move { sub.lock().await.gaps() })
+        })
     }
 
     #[getter]
-    fn last_seq(&self) -> Option<u64> {
+    fn last_seq(&self, py: Python<'_>) -> Option<u64> {
         let sub = Arc::clone(&self.inner);
-        self.runtime
-            .block_on(async move { sub.lock().await.last_seq() })
+        py.detach(|| {
+            self.runtime
+                .block_on(async move { sub.lock().await.last_seq() })
+        })
     }
 
     /// Asynchronously receive the next `TickEvent` or `None` on timeout/close.
@@ -1028,11 +1035,12 @@ impl PyAsyncTickSubscription {
         }
     }
 
-    fn try_recv(&self) -> PyResult<Option<PyTickEvent>> {
+    fn try_recv(&self, py: Python<'_>) -> PyResult<Option<PyTickEvent>> {
         let sub = Arc::clone(&self.inner);
-        let res = self
-            .runtime
-            .block_on(async move { sub.lock().await.try_recv() });
+        let res = py.detach(|| {
+            self.runtime
+                .block_on(async move { sub.lock().await.try_recv() })
+        });
         match res {
             Ok(tick) => Ok(Some(PyTickEvent::from(tick))),
             Err(broadcast::error::TryRecvError::Lagged(skipped)) => {
@@ -1061,16 +1069,30 @@ impl PyAsyncTickSubscription {
         slf
     }
 
-    fn __anext__(&self, py: Python<'_>) -> PyResult<Option<PyTickEvent>> {
+    fn __anext__(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
         let sub = Arc::clone(&self.inner);
         let rt = Arc::clone(&self.runtime);
-        let tick = py.detach(|| {
-            rt.block_on(async move {
-                let mut guard = sub.lock().await;
-                guard.recv().await
-            })
+        let rt_block = Arc::clone(&rt);
+        let coroutine = new_coroutine(pyo3::intern!(py, "__anext__"), None, None, async move {
+            let _attached = unsafe { AssumeAttachedInCoroutine::new() };
+            let tick = rt
+                .spawn_blocking(move || {
+                    rt_block.block_on(async move {
+                        let mut guard = sub.lock().await;
+                        guard.recv().await
+                    })
+                })
+                .await
+                .map_err(|e| {
+                    pyo3::exceptions::PyRuntimeError::new_err(format!("join error: {e}"))
+                })?;
+            let py = _attached.py();
+            match tick {
+                Some(tick) => Ok(Py::new(py, PyTickEvent::from(tick))?.into_any()),
+                None => Err(PyStopAsyncIteration::new_err(())),
+            }
         });
-        Ok(tick.map(PyTickEvent::from))
+        Ok(Py::new(py, coroutine)?.into_any())
     }
 }
 
@@ -1177,31 +1199,39 @@ impl PyAsyncBookSubscription {
     }
 
     #[getter]
-    fn dropped(&self) -> u64 {
+    fn dropped(&self, py: Python<'_>) -> u64 {
         let sub = Arc::clone(&self.inner);
-        self.runtime
-            .block_on(async move { sub.lock().await.dropped() })
+        py.detach(|| {
+            self.runtime
+                .block_on(async move { sub.lock().await.dropped() })
+        })
     }
 
     #[getter]
-    fn gaps(&self) -> u64 {
+    fn gaps(&self, py: Python<'_>) -> u64 {
         let sub = Arc::clone(&self.inner);
-        self.runtime
-            .block_on(async move { sub.lock().await.gaps() })
+        py.detach(|| {
+            self.runtime
+                .block_on(async move { sub.lock().await.gaps() })
+        })
     }
 
     #[getter]
-    fn reordered(&self) -> u64 {
+    fn reordered(&self, py: Python<'_>) -> u64 {
         let sub = Arc::clone(&self.inner);
-        self.runtime
-            .block_on(async move { sub.lock().await.reordered() })
+        py.detach(|| {
+            self.runtime
+                .block_on(async move { sub.lock().await.reordered() })
+        })
     }
 
     #[getter]
-    fn last_seq(&self) -> Option<u64> {
+    fn last_seq(&self, py: Python<'_>) -> Option<u64> {
         let sub = Arc::clone(&self.inner);
-        self.runtime
-            .block_on(async move { sub.lock().await.last_seq() })
+        py.detach(|| {
+            self.runtime
+                .block_on(async move { sub.lock().await.last_seq() })
+        })
     }
 
     #[pyo3(signature = (timeout_ms=None))]
@@ -1249,16 +1279,30 @@ impl PyAsyncBookSubscription {
         slf
     }
 
-    fn __anext__(&self, py: Python<'_>) -> PyResult<Option<PyBookEvent>> {
+    fn __anext__(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
         let sub = Arc::clone(&self.inner);
         let rt = Arc::clone(&self.runtime);
-        let ev = py.detach(|| {
-            rt.block_on(async move {
-                let mut guard = sub.lock().await;
-                guard.recv().await
-            })
+        let rt_block = Arc::clone(&rt);
+        let coroutine = new_coroutine(pyo3::intern!(py, "__anext__"), None, None, async move {
+            let _attached = unsafe { AssumeAttachedInCoroutine::new() };
+            let ev = rt
+                .spawn_blocking(move || {
+                    rt_block.block_on(async move {
+                        let mut guard = sub.lock().await;
+                        guard.recv().await
+                    })
+                })
+                .await
+                .map_err(|e| {
+                    pyo3::exceptions::PyRuntimeError::new_err(format!("join error: {e}"))
+                })?;
+            let py = _attached.py();
+            match ev {
+                Some(ev) => Ok(Py::new(py, PyBookEvent::from(ev))?.into_any()),
+                None => Err(PyStopAsyncIteration::new_err(())),
+            }
         });
-        Ok(ev.map(PyBookEvent::from))
+        Ok(Py::new(py, coroutine)?.into_any())
     }
 }
 
@@ -1325,10 +1369,12 @@ pub struct PyAsyncTradeSubscription {
 #[pymethods]
 impl PyAsyncTradeSubscription {
     #[getter]
-    fn lagged(&self) -> u64 {
+    fn lagged(&self, py: Python<'_>) -> u64 {
         let sub = Arc::clone(&self.inner);
-        self.runtime
-            .block_on(async move { sub.lock().await.lagged() })
+        py.detach(|| {
+            self.runtime
+                .block_on(async move { sub.lock().await.lagged() })
+        })
     }
 
     #[pyo3(signature = (timeout_ms=None))]
@@ -1367,19 +1413,31 @@ impl PyAsyncTradeSubscription {
         slf
     }
 
-    fn __anext__(&self, py: Python<'_>) -> PyResult<Option<PyTradeEvent>> {
+    fn __anext__(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
         let sub = Arc::clone(&self.inner);
         let rt = Arc::clone(&self.runtime);
-        let res = py.detach(|| {
-            rt.block_on(async move {
-                let mut guard = sub.lock().await;
-                guard.recv_checked().await
-            })
+        let rt_block = Arc::clone(&rt);
+        let coroutine = new_coroutine(pyo3::intern!(py, "__anext__"), None, None, async move {
+            let _attached = unsafe { AssumeAttachedInCoroutine::new() };
+            let res = rt
+                .spawn_blocking(move || {
+                    rt_block.block_on(async move {
+                        let mut guard = sub.lock().await;
+                        guard.recv_checked().await
+                    })
+                })
+                .await
+                .map_err(|e| {
+                    pyo3::exceptions::PyRuntimeError::new_err(format!("join error: {e}"))
+                })?;
+            let py = _attached.py();
+            match res {
+                Ok(Some(ev)) => Ok(Py::new(py, PyTradeEvent::from(ev))?.into_any()),
+                Ok(None) => Err(PyStopAsyncIteration::new_err(())),
+                Err(e) => Err(stream_err_to_py(e)),
+            }
         });
-        match res {
-            Ok(opt) => Ok(opt.map(PyTradeEvent::from)),
-            Err(e) => Err(stream_err_to_py(e)),
-        }
+        Ok(Py::new(py, coroutine)?.into_any())
     }
 }
 
@@ -1449,20 +1507,31 @@ impl PyAsyncTickStream {
         slf
     }
 
-    fn __anext__(&self, py: Python<'_>) -> PyResult<Option<PyTickEvent>> {
+    fn __anext__(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
         let rx = Arc::clone(&self.rx);
         let rt = Arc::clone(&self.runtime);
-        let res = py.detach(|| {
-            rt.block_on(async move {
-                let mut guard = rx.lock().await;
-                guard.recv().await
-            })
+        let rt_block = Arc::clone(&rt);
+        let coroutine = new_coroutine(pyo3::intern!(py, "__anext__"), None, None, async move {
+            let _attached = unsafe { AssumeAttachedInCoroutine::new() };
+            let res = rt
+                .spawn_blocking(move || {
+                    rt_block.block_on(async move {
+                        let mut guard = rx.lock().await;
+                        guard.recv().await
+                    })
+                })
+                .await
+                .map_err(|e| {
+                    pyo3::exceptions::PyRuntimeError::new_err(format!("join error: {e}"))
+                })?;
+            let py = _attached.py();
+            match res {
+                Some(Ok(tick)) => Ok(Py::new(py, PyTickEvent::from(tick))?.into_any()),
+                None => Err(PyStopAsyncIteration::new_err(())),
+                Some(Err(e)) => Err(stream_err_to_py(e)),
+            }
         });
-        match res {
-            None => Ok(None),
-            Some(Ok(tick)) => Ok(Some(PyTickEvent::from(tick))),
-            Some(Err(e)) => Err(stream_err_to_py(e)),
-        }
+        Ok(Py::new(py, coroutine)?.into_any())
     }
 }
 
@@ -1532,20 +1601,31 @@ impl PyAsyncBarStream {
         slf
     }
 
-    fn __anext__(&self, py: Python<'_>) -> PyResult<Option<PyBar>> {
+    fn __anext__(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
         let rx = Arc::clone(&self.rx);
         let rt = Arc::clone(&self.runtime);
-        let res = py.detach(|| {
-            rt.block_on(async move {
-                let mut guard = rx.lock().await;
-                guard.recv().await
-            })
+        let rt_block = Arc::clone(&rt);
+        let coroutine = new_coroutine(pyo3::intern!(py, "__anext__"), None, None, async move {
+            let _attached = unsafe { AssumeAttachedInCoroutine::new() };
+            let res = rt
+                .spawn_blocking(move || {
+                    rt_block.block_on(async move {
+                        let mut guard = rx.lock().await;
+                        guard.recv().await
+                    })
+                })
+                .await
+                .map_err(|e| {
+                    pyo3::exceptions::PyRuntimeError::new_err(format!("join error: {e}"))
+                })?;
+            let py = _attached.py();
+            match res {
+                Some(Ok(bar)) => Ok(Py::new(py, PyBar::from(bar))?.into_any()),
+                None => Err(PyStopAsyncIteration::new_err(())),
+                Some(Err(e)) => Err(stream_err_to_py(e)),
+            }
         });
-        match res {
-            None => Ok(None),
-            Some(Ok(bar)) => Ok(Some(PyBar::from(bar))),
-            Some(Err(e)) => Err(stream_err_to_py(e)),
-        }
+        Ok(Py::new(py, coroutine)?.into_any())
     }
 }
 

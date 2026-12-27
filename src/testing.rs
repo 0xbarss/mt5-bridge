@@ -1354,6 +1354,7 @@ impl FakeEaServer {
                             let to = reader.read_i64().unwrap_or(i64::MAX);
                             let ticket = reader.read_u64().unwrap_or(0);
                             let position = reader.read_u64().unwrap_or(0);
+                            let item_offset = reader.read_i32().unwrap_or(0);
                             let max_items = reader.read_i32().unwrap_or(0);
                             if from > to {
                                 let _ = write_frame(
@@ -1386,8 +1387,9 @@ impl FakeEaServer {
                                 } else {
                                     max_items as usize
                                 };
-                                let payload =
-                                    push_list_bytes(&filtered[..filtered.len().min(limit)]);
+                                let start = (item_offset as usize).min(filtered.len());
+                                let end = start.saturating_add(limit).min(filtered.len());
+                                let payload = push_list_bytes(&filtered[start..end]);
                                 let _ = write_frame(
                                     &mut server_stream,
                                     PacketKind::Response,

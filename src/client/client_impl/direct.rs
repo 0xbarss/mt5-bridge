@@ -1568,36 +1568,58 @@ impl DirectClient {
         ticket: Option<u64>,
         position: Option<u64>,
     ) -> Result<Vec<HistoryOrder>> {
-        let mut writer = PayloadWriter::new();
-        writer.push_i64(from);
-        writer.push_i64(to);
-        writer.push_u64(ticket.unwrap_or(0));
-        writer.push_u64(position.unwrap_or(0));
-        writer.push_i32(QUERY_LIST_CAPACITY as i32);
-
         let timeout = self.conn.config().query_timeout;
-        let (status, payload) =
-            match self.request(ProtocolCmd::HistoryOrdersGet, writer.into_bytes(), timeout) {
-                RequestOutcome::Responded { status, payload } if status >= 0 => (status, payload),
-                RequestOutcome::Responded { status, .. } => {
-                    return Err(Mt5Error::HistoryOrdersFailed(status))
-                }
-                _ => return Err(Mt5Error::HistoryOrdersFailed(-1)),
-            };
+        let mut all_orders = Vec::new();
+        let mut offset = 0usize;
 
-        if status as usize > QUERY_LIST_CAPACITY {
-            return Err(Mt5Error::HistoryOrdersTruncated {
-                returned: QUERY_LIST_CAPACITY,
-                capacity: QUERY_LIST_CAPACITY,
-            });
+        loop {
+            let mut writer = PayloadWriter::new();
+            writer.push_i64(from);
+            writer.push_i64(to);
+            writer.push_u64(ticket.unwrap_or(0));
+            writer.push_u64(position.unwrap_or(0));
+            let offset_i32: i32 =
+                i32::try_from(offset).map_err(|_| Mt5Error::HistoryOrdersFailed(-1))?;
+            writer.push_i32(offset_i32);
+            writer.push_i32(QUERY_LIST_CAPACITY as i32);
+
+            let (status, payload) =
+                match self.request(ProtocolCmd::HistoryOrdersGet, writer.into_bytes(), timeout) {
+                    RequestOutcome::Responded { status, payload } if status >= 0 => {
+                        (status, payload)
+                    }
+                    RequestOutcome::Responded { status, .. } => {
+                        return Err(Mt5Error::HistoryOrdersFailed(status))
+                    }
+                    _ => return Err(Mt5Error::HistoryOrdersFailed(-1)),
+                };
+
+            let total = status as usize;
+            if total > QUERY_LIST_CAPACITY {
+                return Err(Mt5Error::HistoryOrdersTruncated {
+                    returned: QUERY_LIST_CAPACITY,
+                    capacity: QUERY_LIST_CAPACITY,
+                });
+            }
+
+            let page: Vec<HistoryOrder> =
+                Self::decode_structs::<Mt5Order>(&payload, QUERY_LIST_CAPACITY)
+                    .into_iter()
+                    .map(HistoryOrder::from_raw)
+                    .collect();
+
+            if page.is_empty() && all_orders.len() < total {
+                return Err(Mt5Error::HistoryOrdersFailed(-1));
+            }
+
+            all_orders.extend(page);
+            if all_orders.len() >= total {
+                break;
+            }
+            offset = all_orders.len();
         }
 
-        Ok(
-            Self::decode_structs::<Mt5Order>(&payload, QUERY_LIST_CAPACITY)
-                .into_iter()
-                .map(HistoryOrder::from_raw)
-                .collect(),
-        )
+        Ok(all_orders)
     }
 
     pub(crate) fn symbols_total(&self) -> Result<u32> {
@@ -2248,6 +2270,7 @@ mod tests {
                             let to = reader.read_i64().unwrap();
                             let ticket = reader.read_u64().unwrap();
                             let position = reader.read_u64().unwrap();
+                            let item_offset = reader.read_i32().unwrap();
                             let max_items = reader.read_i32().unwrap();
                             if from < 0 {
                                 write_frame(
@@ -2273,7 +2296,10 @@ mod tests {
                                 .unwrap();
                             } else {
                                 assert_eq!((from, to), (1_699_999_000, 1_700_001_000));
-                                assert_eq!((ticket, position, max_items), (0, 0, 4096));
+                                assert_eq!(
+                                    (ticket, position, item_offset, max_items),
+                                    (0, 0, 0, 4096)
+                                );
                                 let mut ord = Mt5Order {
                                     ticket: 1001,
                                     time_setup: 1_700_000_300,

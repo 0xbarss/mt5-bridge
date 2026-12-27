@@ -1,7 +1,7 @@
 use crate::error::{Mt5Error, Result};
 use crate::types::*;
 use std::ffi::CString;
-use std::thread;
+#[cfg(test)]
 use time::{Duration, OffsetDateTime, Weekday};
 use tracing::warn;
 
@@ -10,8 +10,9 @@ use super::client::Mt5Client;
 /// Maximum bars per single-frame response — keeps each response under Wine's
 /// ~64KB named pipe buffer (~1000 bars @ 60 B/bar). Must match the EA's
 /// `BAR_LIST_CAPACITY` in `mql5/Include/Mt5Bridge/MarketData_Rates.mqh`.
-const BAR_LIST_CAPACITY: usize = 1000;
+pub(crate) const BAR_LIST_CAPACITY: usize = 1000;
 
+#[cfg(test)]
 fn range_overlaps_weekday(start: i64, end: i64) -> bool {
     let start = match OffsetDateTime::from_unix_timestamp(start) {
         Ok(value) => value,
@@ -366,6 +367,10 @@ impl Mt5Client {
     }
 
     /// Robust, chunked historical data downloader with completeness and missing range tracking.
+    ///
+    /// Each page is capped at [`BAR_LIST_CAPACITY`] bars so a single frame never exceeds the
+    /// EA's response limit; oversized windows are bisected automatically. Returns a
+    /// [`HistoryResult`] whose `missing_ranges` lists any windows that could not be fetched.
     pub fn copy_rates_chunked_detailed(
         &self,
         symbol: &str,
@@ -378,6 +383,11 @@ impl Mt5Client {
     }
 
     /// Robust, chunked historical data downloader with cancellation token support.
+    ///
+    /// Each page is capped at [`BAR_LIST_CAPACITY`] bars (`chunk_bars` is clamped to that
+    /// limit), oversized windows are bisected before fetching, and each page is fetched
+    /// exactly once. On cooperative cancellation the partial result is returned with
+    /// [`HistoryState::Cancelled`].
     pub fn copy_rates_chunked_cancellable(
         &self,
         symbol: &str,
@@ -395,15 +405,21 @@ impl Mt5Client {
         let tf_const = timeframe.to_mt5_const();
         let tf_secs = timeframe.seconds().max(1);
 
-        const MT5_MAX_BARS_PER_FETCH: usize = 100_000;
-        let chunk_size = chunk_bars.clamp(100, MT5_MAX_BARS_PER_FETCH);
-        let chunk_duration = (chunk_size as i64).saturating_mul(tf_secs);
+        // The EA caps a single-frame response at BAR_LIST_CAPACITY bars and replies
+        // with status -2 for larger ranges. Never request a window larger than that so
+        // healthy ranges download completely with no false missing ranges. The effective
+        // chunk is clamped here regardless of the caller-supplied chunk_bars.
+        let chunk_size = chunk_bars.clamp(100, BAR_LIST_CAPACITY);
 
         let mut all_rates: Vec<Rate> = Vec::new();
         let mut missing_ranges: Vec<(i64, i64)> = Vec::new();
-        let mut current_start = start;
 
-        while current_start <= end {
+        // Work list of time windows (LIFO, mirroring copy_ticks_range/copy_rates). The
+        // final sort/dedup makes processing order irrelevant to correctness, and lets
+        // status -2 responses be bisected into smaller windows.
+        let mut stack: Vec<(i64, i64)> = vec![(start, end)];
+
+        while let Some((range_start, range_end)) = stack.pop() {
             if let Some(cancel_token) = cancel {
                 if cancel_token.load(std::sync::atomic::Ordering::Relaxed) {
                     all_rates.sort_by_key(|r| r.time);
@@ -416,86 +432,49 @@ impl Mt5Client {
                 }
             }
 
-            let current_end = current_start.saturating_add(chunk_duration).min(end);
-            let max_bars = ((current_end - current_start) / tf_secs + 20) as usize;
+            // Bars potentially present in an inclusive [range_start, range_end] window.
+            let window_bars = ((range_end - range_start) / tf_secs + 1).max(1) as usize;
 
-            let mut attempts = 0;
-            let max_attempts = 30; // up to 3 seconds wait
-            let mut last_count = -1;
-            let mut chunk_result: Vec<Rate> = Vec::new();
-            let mut chunk_failed = false;
+            // Bisect oversized windows before fetching so the EA never sees a frame
+            // larger than BAR_LIST_CAPACITY (avoids spurious status -2 round-trips).
+            if window_bars > chunk_size && range_end.saturating_sub(range_start) >= 2 {
+                let mid = range_start + (range_end - range_start) / 2;
+                stack.push((mid + 1, range_end));
+                stack.push((range_start, mid));
+                continue;
+            }
 
-            while attempts < max_attempts {
-                let fetched = self.direct.fetch_rates_raw(
-                    symbol,
-                    tf_const,
-                    current_start,
-                    current_end,
-                    max_bars,
-                );
-
-                match fetched {
-                    Ok(rates) if !rates.is_empty() => {
-                        let filled = rates.len() as i32;
-                        if filled > last_count {
-                            last_count = filled;
-                            chunk_result = rates;
-                        } else {
-                            // Rate count stabilized
-                            break;
-                        }
-                    }
-                    Ok(_) => {
-                        last_count = 0;
-                        chunk_result.clear();
-                        if attempts >= 5 {
-                            if range_overlaps_weekday(current_start, current_end) {
-                                warn!(
-                                    symbol = symbol,
-                                    start = current_start,
-                                    end = current_end,
-                                    "CopyRates returned no bars during a weekday range; tracking as missing"
-                                );
-                                chunk_failed = true;
-                            }
-                            break;
-                        }
-                    }
-                    Err(_) => {
-                        // status < 0 (server still loading or error)
-                        if attempts >= 10 {
-                            warn!(
-                                symbol = symbol,
-                                start = current_start,
-                                "CopyRates returned error multiple times; tracking as missing range"
-                            );
-                            chunk_failed = true;
-                            break;
-                        }
+            let max_bars = window_bars;
+            match self
+                .direct
+                .fetch_rates_raw(symbol, tf_const, range_start, range_end, max_bars)
+            {
+                Ok(rates) => {
+                    // Fetch each page exactly once; keep bars inside the requested window.
+                    let filtered: Vec<Rate> = rates
+                        .into_iter()
+                        .filter(|r| r.time >= range_start && r.time <= range_end)
+                        .collect();
+                    all_rates.extend(filtered);
+                }
+                Err(-2) => {
+                    // Frame still too large (boundary bar) or a transient capacity limit;
+                    // bisect and retry the halves rather than reporting a false missing range.
+                    if range_end.saturating_sub(range_start) >= 2 {
+                        let mid = range_start + (range_end - range_start) / 2;
+                        stack.push((mid + 1, range_end));
+                        stack.push((range_start, mid));
+                    } else {
+                        missing_ranges.push((range_start, range_end));
                     }
                 }
-
-                attempts += 1;
-                thread::sleep(std::time::Duration::from_millis(100));
+                Err(_) => {
+                    // Transient transport/read error: this window could not be fetched.
+                    missing_ranges.push((range_start, range_end));
+                }
             }
-
-            if chunk_failed {
-                missing_ranges.push((current_start, current_end));
-            }
-
-            let filtered_chunk: Vec<Rate> = chunk_result
-                .into_iter()
-                .filter(|r| r.time >= current_start && r.time <= current_end)
-                .collect();
-
-            all_rates.extend(filtered_chunk);
-            if current_end == i64::MAX {
-                break;
-            }
-            current_start = current_end + 1;
         }
 
-        // Sort and deduplicate by timestamp
         all_rates.sort_by_key(|r| r.time);
         all_rates.dedup_by_key(|r| r.time);
 
@@ -509,8 +488,9 @@ impl Mt5Client {
 
     /// Robust, chunked historical data downloader.
     ///
-    /// Requests historical bars in chunks (default 2,000 bars per chunk) with a retry loop
-    /// to give MetaTrader 5 time to asynchronously fetch older history from the broker server.
+    /// Requests historical bars in pages capped at [`BAR_LIST_CAPACITY`] bars each, bisecting
+    /// oversized windows automatically so MetaTrader 5 has time to asynchronously fetch older
+    /// history from the broker server. Logs when the download finishes with missing ranges.
     pub fn copy_rates_chunked(
         &self,
         symbol: &str,

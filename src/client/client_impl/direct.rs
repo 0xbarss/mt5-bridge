@@ -104,10 +104,15 @@ fn perform_handshake(
         .unwrap_or(RequestOutcome::UnknownExecution);
     match outcome {
         RequestOutcome::Responded { status: 1, payload } => {
-            if payload.len() < 4 {
+            if payload.len() < 8 {
                 return Ok(0);
             }
             let capabilities = u32::from_le_bytes([payload[0], payload[1], payload[2], payload[3]]);
+            let server_protocol =
+                u32::from_le_bytes([payload[4], payload[5], payload[6], payload[7]]);
+            if server_protocol != PROTOCOL_VERSION {
+                return Err(Mt5Error::InitFailed(-1));
+            }
             if (capabilities & CAP_KILL_SWITCH) == 0 {
                 return Err(Mt5Error::InitFailed(-1));
             }
@@ -1922,13 +1927,17 @@ mod tests {
                             assert_eq!(secret, "my-secret");
                             assert_eq!(server, "Demo-Server");
                             assert_eq!(proto, PROTOCOL_VERSION);
+                            let mut init_payload = [0u8; 8];
+                            init_payload[0..4]
+                                .copy_from_slice(&SUPPORTED_CAPABILITIES.to_le_bytes());
+                            init_payload[4..8].copy_from_slice(&PROTOCOL_VERSION.to_le_bytes());
                             write_frame(
                                 &mut server_stream,
                                 PacketKind::Response,
                                 cmd_id,
                                 1,
                                 req_id,
-                                &[],
+                                &init_payload,
                             )
                             .await
                             .unwrap();
@@ -2685,13 +2694,16 @@ mod tests {
                     let cmd_id = frame.header.id;
                     let req_id = frame.header.request_id;
                     if cmd_id == ProtocolCmd::Init as u16 {
+                        let mut init_payload = [0u8; 8];
+                        init_payload[0..4].copy_from_slice(&SUPPORTED_CAPABILITIES.to_le_bytes());
+                        init_payload[4..8].copy_from_slice(&PROTOCOL_VERSION.to_le_bytes());
                         let _ = write_frame(
                             &mut server_stream,
                             PacketKind::Response,
                             cmd_id,
                             1,
                             req_id,
-                            &[],
+                            &init_payload,
                         )
                         .await;
                     } else if cmd_id == ProtocolCmd::Shutdown as u16 {
@@ -2934,13 +2946,16 @@ mod tests {
                     let cmd_id = frame.header.id;
                     let req_id = frame.header.request_id;
                     if cmd_id == ProtocolCmd::Init as u16 {
+                        let mut init_payload = [0u8; 8];
+                        init_payload[0..4].copy_from_slice(&SUPPORTED_CAPABILITIES.to_le_bytes());
+                        init_payload[4..8].copy_from_slice(&PROTOCOL_VERSION.to_le_bytes());
                         write_frame(
                             &mut server_stream,
                             PacketKind::Response,
                             cmd_id,
                             1,
                             req_id,
-                            &[],
+                            &init_payload,
                         )
                         .await
                         .unwrap();
@@ -3034,13 +3049,16 @@ mod tests {
                     let cmd_id = frame.header.id;
                     let req_id = frame.header.request_id;
                     if cmd_id == ProtocolCmd::Init as u16 {
+                        let mut init_payload = [0u8; 8];
+                        init_payload[0..4].copy_from_slice(&SUPPORTED_CAPABILITIES.to_le_bytes());
+                        init_payload[4..8].copy_from_slice(&PROTOCOL_VERSION.to_le_bytes());
                         let _ = write_frame(
                             &mut server_stream,
                             PacketKind::Response,
                             cmd_id,
                             1,
                             req_id,
-                            &[],
+                            &init_payload,
                         )
                         .await;
                     } else if cmd_id == ProtocolCmd::Shutdown as u16 {
@@ -3101,13 +3119,16 @@ mod tests {
                     let cmd_id = frame.header.id;
                     let req_id = frame.header.request_id;
                     if cmd_id == ProtocolCmd::Init as u16 {
+                        let mut init_payload = [0u8; 8];
+                        init_payload[0..4].copy_from_slice(&SUPPORTED_CAPABILITIES.to_le_bytes());
+                        init_payload[4..8].copy_from_slice(&PROTOCOL_VERSION.to_le_bytes());
                         let _ = write_frame(
                             &mut server_stream,
                             PacketKind::Response,
                             cmd_id,
                             1,
                             req_id,
-                            &[],
+                            &init_payload,
                         )
                         .await;
                     } else if cmd_id == ProtocolCmd::Shutdown as u16 {
@@ -3205,13 +3226,16 @@ mod tests {
                     let cmd_id = frame.header.id;
                     let req_id = frame.header.request_id;
                     if cmd_id == ProtocolCmd::Init as u16 {
+                        let mut init_payload = [0u8; 8];
+                        init_payload[0..4].copy_from_slice(&SUPPORTED_CAPABILITIES.to_le_bytes());
+                        init_payload[4..8].copy_from_slice(&PROTOCOL_VERSION.to_le_bytes());
                         let _ = write_frame(
                             &mut server_stream,
                             PacketKind::Response,
                             cmd_id,
                             1,
                             req_id,
-                            &[],
+                            &init_payload,
                         )
                         .await;
                     } else if cmd_id == ProtocolCmd::Shutdown as u16 {
@@ -3300,13 +3324,16 @@ mod tests {
                     let cmd_id = frame.header.id;
                     let req_id = frame.header.request_id;
                     if cmd_id == ProtocolCmd::Init as u16 {
+                        let mut init_payload = [0u8; 8];
+                        init_payload[0..4].copy_from_slice(&SUPPORTED_CAPABILITIES.to_le_bytes());
+                        init_payload[4..8].copy_from_slice(&PROTOCOL_VERSION.to_le_bytes());
                         let _ = write_frame(
                             &mut server_stream,
                             PacketKind::Response,
                             cmd_id,
                             1,
                             req_id,
-                            &[],
+                            &init_payload,
                         )
                         .await;
                     } else if cmd_id == ProtocolCmd::Shutdown as u16 {
@@ -3385,13 +3412,16 @@ mod tests {
                     let cmd_id = frame.header.id;
                     let req_id = frame.header.request_id;
                     if cmd_id == ProtocolCmd::Init as u16 {
+                        let mut init_payload = [0u8; 8];
+                        init_payload[0..4].copy_from_slice(&SUPPORTED_CAPABILITIES.to_le_bytes());
+                        init_payload[4..8].copy_from_slice(&PROTOCOL_VERSION.to_le_bytes());
                         let _ = write_frame(
                             &mut server_stream,
                             PacketKind::Response,
                             cmd_id,
                             1,
                             req_id,
-                            &[],
+                            &init_payload,
                         )
                         .await;
                     } else if cmd_id == ProtocolCmd::Shutdown as u16 {
@@ -3494,13 +3524,16 @@ mod tests {
                     let cmd_id = frame.header.id;
                     let req_id = frame.header.request_id;
                     if cmd_id == ProtocolCmd::Init as u16 {
+                        let mut init_payload = [0u8; 8];
+                        init_payload[0..4].copy_from_slice(&SUPPORTED_CAPABILITIES.to_le_bytes());
+                        init_payload[4..8].copy_from_slice(&PROTOCOL_VERSION.to_le_bytes());
                         let _ = write_frame(
                             &mut server_stream,
                             PacketKind::Response,
                             cmd_id,
                             1,
                             req_id,
-                            &[],
+                            &init_payload,
                         )
                         .await;
                     } else if cmd_id == ProtocolCmd::Shutdown as u16 {
@@ -3678,16 +3711,18 @@ mod tests {
                     let cmd_id = frame.header.id;
                     let req_id = frame.header.request_id;
                     if cmd_id == ProtocolCmd::Init as u16 {
-                        // Advertise capabilities including CAP_KILL_SWITCH.
-                        let mut caps = Vec::new();
-                        caps.extend_from_slice(&crate::ffi::CAP_KILL_SWITCH.to_le_bytes());
+                        // Advertise capabilities including CAP_KILL_SWITCH and protocol version.
+                        let mut init_payload = [0u8; 8];
+                        init_payload[0..4]
+                            .copy_from_slice(&crate::ffi::CAP_KILL_SWITCH.to_le_bytes());
+                        init_payload[4..8].copy_from_slice(&PROTOCOL_VERSION.to_le_bytes());
                         let _ = write_frame(
                             &mut server_stream,
                             PacketKind::Response,
                             cmd_id,
                             1,
                             req_id,
-                            &caps,
+                            &init_payload,
                         )
                         .await;
                     } else if cmd_id == ProtocolCmd::Shutdown as u16 {
@@ -3783,13 +3818,16 @@ mod tests {
                     let req_id = frame.header.request_id;
                     let payload = frame.payload;
                     if cmd_id == ProtocolCmd::Init as u16 {
+                        let mut init_payload = [0u8; 8];
+                        init_payload[0..4].copy_from_slice(&SUPPORTED_CAPABILITIES.to_le_bytes());
+                        init_payload[4..8].copy_from_slice(&PROTOCOL_VERSION.to_le_bytes());
                         let _ = write_frame(
                             &mut server_stream,
                             PacketKind::Response,
                             cmd_id,
                             1,
                             req_id,
-                            &SUPPORTED_CAPABILITIES.to_le_bytes(),
+                            &init_payload,
                         )
                         .await;
                     } else if cmd_id == ProtocolCmd::Shutdown as u16 {
@@ -3994,14 +4032,18 @@ mod tests {
                     main_seen_srv.lock().unwrap().push(cmd_id);
                     match cmd_id {
                         x if x == ProtocolCmd::Init as u16 => {
-                            let caps = (SUPPORTED_CAPABILITIES | CAP_SPLIT_PIPE).to_le_bytes();
+                            let mut init_payload = [0u8; 8];
+                            init_payload[0..4].copy_from_slice(
+                                &(SUPPORTED_CAPABILITIES | CAP_SPLIT_PIPE).to_le_bytes(),
+                            );
+                            init_payload[4..8].copy_from_slice(&PROTOCOL_VERSION.to_le_bytes());
                             write_frame(
                                 &mut main_server,
                                 PacketKind::Response,
                                 cmd_id,
                                 1,
                                 req_id,
-                                &caps,
+                                &init_payload,
                             )
                             .await
                             .unwrap();
@@ -4071,14 +4113,17 @@ mod tests {
                     cmd_seen_srv.lock().unwrap().push(cmd_id);
                     match cmd_id {
                         x if x == ProtocolCmd::Init as u16 => {
-                            let caps = SUPPORTED_CAPABILITIES.to_le_bytes();
+                            let mut init_payload = [0u8; 8];
+                            init_payload[0..4]
+                                .copy_from_slice(&SUPPORTED_CAPABILITIES.to_le_bytes());
+                            init_payload[4..8].copy_from_slice(&PROTOCOL_VERSION.to_le_bytes());
                             write_frame(
                                 &mut cmd_server,
                                 PacketKind::Response,
                                 cmd_id,
                                 1,
                                 req_id,
-                                &caps,
+                                &init_payload,
                             )
                             .await
                             .unwrap();
@@ -4233,13 +4278,16 @@ mod tests {
                     let req_id = frame.header.request_id;
                     seen_cmds_srv.lock().unwrap().push(cmd_id);
                     if cmd_id == ProtocolCmd::Init as u16 {
+                        let mut init_payload = [0u8; 8];
+                        init_payload[0..4].copy_from_slice(&0u32.to_le_bytes());
+                        init_payload[4..8].copy_from_slice(&PROTOCOL_VERSION.to_le_bytes());
                         let _ = write_frame(
                             &mut server_stream,
                             PacketKind::Response,
                             cmd_id,
                             1,
                             req_id,
-                            &0u32.to_le_bytes(),
+                            &init_payload,
                         )
                         .await;
                     } else if cmd_id == ProtocolCmd::SubscribeTrade as u16 {

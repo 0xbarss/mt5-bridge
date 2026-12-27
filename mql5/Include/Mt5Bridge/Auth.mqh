@@ -77,10 +77,11 @@ void HandleInit(long h, const uchar &payload[], uint len) {
     }
 
     g_auth_state = Authenticated;
-    // Advertise supported capabilities as a trailing u32 on the CMD_INIT response.
+    // Advertise supported capabilities and protocol version on the CMD_INIT response.
     uint caps = AdvertisedCapabilities();
     uchar cap_data[];
     PackU32(cap_data, caps);
+    PackU32(cap_data, PROTOCOL_VERSION);
     SendOkData(h, cap_data, (uint)ArraySize(cap_data));
     Print("MT5Bridge: client authenticated (account: ", actual_login, ", server: ", actual_server,
           ", capabilities=", (int)caps, ")");

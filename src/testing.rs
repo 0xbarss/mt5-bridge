@@ -320,13 +320,16 @@ impl FakeEaServer {
 
                     let should_close = match cmd_id {
                         x if x == ProtocolCmd::Init as u16 => {
+                            let mut init_payload = [0u8; 8];
+                            init_payload[0..4].copy_from_slice(&config.capabilities.to_le_bytes());
+                            init_payload[4..8].copy_from_slice(&PROTOCOL_VERSION.to_le_bytes());
                             let _ = write_frame(
                                 &mut server_stream,
                                 PacketKind::Response,
                                 cmd_id,
                                 1,
                                 req_id,
-                                &config.capabilities.to_le_bytes(),
+                                &init_payload,
                             )
                             .await;
                             false

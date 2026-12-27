@@ -79,7 +79,7 @@ TRADE_ACTION_PENDING = 2
 TRADE_ACTION_SLTP = 3
 TRADE_ACTION_MODIFY = 4
 TRADE_ACTION_REMOVE = 5
-TRADE_ACTION_CLOSE_BY = 7
+TRADE_ACTION_CLOSE_BY = 6
 
 # ---------------------------------------------------------------------------
 # Module-level connection state (mirrors official mt5 module behaviour)

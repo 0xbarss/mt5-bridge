@@ -375,7 +375,7 @@ impl Mt5Client {
 
     /// Robust, chunked historical data downloader with completeness and missing range tracking.
     ///
-    /// Each page is capped at [`BAR_LIST_CAPACITY`] bars so a single frame never exceeds the
+    /// Each page is capped at `BAR_LIST_CAPACITY` bars so a single frame never exceeds the
     /// EA's response limit; oversized windows are bisected automatically. Returns a
     /// [`HistoryResult`] whose `missing_ranges` lists any windows that could not be fetched.
     pub fn copy_rates_chunked_detailed(
@@ -391,7 +391,7 @@ impl Mt5Client {
 
     /// Robust, chunked historical data downloader with cancellation token support.
     ///
-    /// Each page is capped at [`BAR_LIST_CAPACITY`] bars (`chunk_bars` is clamped to that
+    /// Each page is capped at `BAR_LIST_CAPACITY` bars (`chunk_bars` is clamped to that
     /// limit), oversized windows are bisected before fetching, and each page is fetched
     /// exactly once. On cooperative cancellation the partial result is returned with
     /// [`HistoryState::Cancelled`].
@@ -495,7 +495,7 @@ impl Mt5Client {
 
     /// Robust, chunked historical data downloader.
     ///
-    /// Requests historical bars in pages capped at [`BAR_LIST_CAPACITY`] bars each, bisecting
+    /// Requests historical bars in pages capped at `BAR_LIST_CAPACITY` bars each, bisecting
     /// oversized windows automatically so MetaTrader 5 has time to asynchronously fetch older
     /// history from the broker server. Logs when the download finishes with missing ranges.
     pub fn copy_rates_chunked(

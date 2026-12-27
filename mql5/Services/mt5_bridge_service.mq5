@@ -28,6 +28,11 @@ ulong  g_closing_deadline_us = 0;
 bool   g_servicing_pipe      = false;
 ulong  g_ticks_dropped_total = 0;
 ulong  g_trades_dropped_total = 0;
+// Queue-depth counters mirrored here so the shared HandleStats (MarketData_Terminal.mqh)
+// compiles identically in the EA and the service. The service carries no tick/trade
+// queues, so these stay at zero for the command-pipe service.
+int    g_tick_queue_count   = 0;
+int    g_trade_queue_count  = 0;
 
 #include "../Include/Mt5Bridge/Protocol.mqh"
 #include "../Include/Mt5Bridge/Inputs.mqh"

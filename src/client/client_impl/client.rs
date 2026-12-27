@@ -124,7 +124,9 @@ impl Mt5Client {
         self.direct.version()
     }
 
-    /// Query bridge-wide statistics (queue depths, drop counts, uptime, protocol version).
+    /// Query client-side bridge statistics (queue depths, drop counts, uptime, protocol version).
+    ///
+    /// These are local client-side metrics; they are not queried from the EA via `CMD_STATS`.
     pub fn stats(&self) -> Result<crate::types::BridgeStats> {
         Ok(self.direct.stats())
     }

@@ -169,7 +169,7 @@ For full lifecycle streaming examples (`session_state_stream()`, `subscribe_disc
 | Method | Returns | Description |
 | :--- | :--- | :--- |
 | `client.ping()` | `PyPingResult` | Raw broker server time, protocol, RTT |
-| `client.stats()` | `PyBridgeStats` | Bridge uptime, requests, drops, latency (percentiles populated by the `metrics` feature) |
+| `client.stats()` | `PyBridgeStats` | Bridge uptime, requests, drops, latency (percentiles populated by the `metrics` feature); client-side local metrics, not queried from the EA |
 | `client.account_info()` | `PyAccountInfo` | Full account info (settings, balances, margin, broker details) |
 | `client.terminal_info()` | `PyTerminalInfo` | Terminal status, capabilities, connectivity, build, ping, and paths |
 | `client.version()` | `PyVersionInfo` | Terminal build, MQL5/EA build, and EA compilation date |

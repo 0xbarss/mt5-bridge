@@ -841,3 +841,81 @@ fn rust_ea_enforce_magic_defaults_to_true() {
         .expect("failed to extract InpEnforceMagicNumber default from shared MQL5 inputs");
     assert_eq!(value, "true");
 }
+
+#[test]
+fn ea_stats_response_layout_matches_rust_wire_order() {
+    // EA HandleStats must pack the full Mt5Stats wire layout (64 bytes) in the
+    // same field order as src/ffi.rs::Mt5Stats:
+    //   u64 uptime_secs; u64 requests_total; u64 tick_drops; u64 trade_drops;
+    //   u64 book_drops; u64 bar_drops; u32 tick_queue_depth; u32 trade_queue_depth;
+    //   i32 last_error; u32 protocol.
+    let ea = ea_source();
+    let body = &ea[ea
+        .find("void HandleStats(")
+        .expect("EA HandleStats must be present")..];
+    let body = &body[..body.find("\n}\n").expect("end of EA HandleStats body")];
+
+    let packs = [
+        "PackU64(data, 0)",                         // uptime_secs
+        "PackU64(data, 0)",                         // requests_total
+        "PackU64(data, g_ticks_dropped_total)",     // tick_drops
+        "PackU64(data, g_trades_dropped_total)",    // trade_drops
+        "PackU64(data, 0)",                         // book_drops
+        "PackU64(data, 0)",                         // bar_drops
+        "PackU32(data, (uint)g_tick_queue_count)",  // tick_queue_depth
+        "PackU32(data, (uint)g_trade_queue_count)", // trade_queue_depth
+        "PackI32(data, 0)",                         // last_error
+        "PackU32(data, PROTOCOL_VERSION)",          // protocol
+    ];
+    let mut pos = 0;
+    for pack in &packs {
+        let found = body[pos..]
+            .find(pack)
+            .unwrap_or_else(|| panic!("EA HandleStats missing {pack}"));
+        pos += found + pack.len();
+    }
+    assert_eq!(
+        body.matches("PackU64").count(),
+        6,
+        "EA HandleStats must pack 6 x u64 counters"
+    );
+    assert_eq!(
+        body.matches("PackU32").count(),
+        3,
+        "EA HandleStats must pack 3 x u32 fields"
+    );
+    assert_eq!(
+        body.matches("PackI32").count(),
+        1,
+        "EA HandleStats must pack 1 x i32 field"
+    );
+    // 6 x 8 + 4 x 4 = 64 bytes
+    assert_eq!(std::mem::size_of::<Mt5Stats>(), 64);
+}
+
+#[test]
+fn service_stats_handler_matches_ea() {
+    // The command-pipe service shares MarketData_Terminal.mqh / MarketData_Dispatch.mqh
+    // with the EA, so its CMD_STATS handling and queue-depth globals must mirror the EA.
+    let manifest_dir = env!("CARGO_MANIFEST_DIR");
+    let svc = fs::read_to_string(format!(
+        "{manifest_dir}/mql5/Services/mt5_bridge_service.mq5"
+    ))
+    .unwrap_or_else(|e| panic!("cannot read service: {e}"));
+    assert!(
+        svc.contains("MarketData_Terminal.mqh"),
+        "service must include MarketData_Terminal.mqh (HandleStats)"
+    );
+    assert!(
+        svc.contains("MarketData_Dispatch.mqh"),
+        "service must include MarketData_Dispatch.mqh (CMD_STATS dispatch)"
+    );
+    assert!(
+        svc.contains("g_tick_queue_count"),
+        "service must mirror tick queue depth"
+    );
+    assert!(
+        svc.contains("g_trade_queue_count"),
+        "service must mirror trade queue depth"
+    );
+}

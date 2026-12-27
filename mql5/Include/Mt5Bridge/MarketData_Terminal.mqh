@@ -15,9 +15,23 @@ void HandlePing(long h) {
 }
 void HandleStats(long h) {
     uchar data[];
-    PackU32(data, PROTOCOL_VERSION);
-    PackU64(data, g_ticks_dropped_total);
-    PackU64(data, g_trades_dropped_total);
+    // Pack the full Mt5Stats wire layout (64 bytes, little-endian) to match
+    // src/ffi.rs::Mt5Stats field order:
+    //   u64 uptime_secs; u64 requests_total; u64 tick_drops; u64 trade_drops;
+    //   u64 book_drops; u64 bar_drops; u32 tick_queue_depth; u32 trade_queue_depth;
+    //   i32 last_error; u32 protocol.
+    // Client-connection uptime, request totals, book/bar drops and last error are
+    // client-side Rust metrics and are not tracked by the EA, so they are zero here.
+    PackU64(data, 0);                              // uptime_secs
+    PackU64(data, 0);                              // requests_total
+    PackU64(data, g_ticks_dropped_total);          // tick_drops
+    PackU64(data, g_trades_dropped_total);         // trade_drops
+    PackU64(data, 0);                              // book_drops
+    PackU64(data, 0);                              // bar_drops
+    PackU32(data, (uint)g_tick_queue_count);       // tick_queue_depth
+    PackU32(data, (uint)g_trade_queue_count);      // trade_queue_depth
+    PackI32(data, 0);                              // last_error
+    PackU32(data, PROTOCOL_VERSION);               // protocol
     SendOkData(h, data, (uint)ArraySize(data));
 }
 void HandleTerminalInfo(long h) {

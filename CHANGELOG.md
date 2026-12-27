@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **WAL verification and append recovery:** `WalOrderStore::verify()` rejects WAL files with invalid magic or unsupported version (`version > WAL_VERSION`) in `validated_wal_end()`. A failed `append_entry` now truncates to `pre_write_offset` and seeks the file cursor back, so the next append cannot create a zero-filled hole. Snapshot envelope decoding validates the format string and version and bounds string/vector allocations against remaining payload to prevent out-of-memory from untrusted lengths.
 - **Read-only `wal verify` CLI:** The `wal verify` command now verifies through the read-only `WalOrderStore::verify_file()` entry point — it never creates, truncates, migrates, or writes to the WAL — and exits non-zero with a diagnostic when the WAL is invalid (missing file, corrupt magic/version, or torn tail). Valid WALs report the byte count and exit zero.
+- **MQL5 `HandleStats` payload aligned to `Mt5Stats`:** `CMD_STATS` now packs the full 64-byte `Mt5Stats` wire layout (uptime, request totals, tick/trade/book/bar drops, tick/trade queue depths, last error, protocol version) in `src/ffi.rs::Mt5Stats` field order instead of a 20-byte prefix. Client `stats()` remains client-side local and is documented as such; it is not queried from the EA via `CMD_STATS`.
 
 ## [0.9.0] - 2026-12-24
 

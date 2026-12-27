@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Chunked history downloads (`copy_rates_chunked`):** The effective chunk size is capped at 1,000 bars (matching the EA's `BAR_LIST_CAPACITY`) and oversized windows are bisected before fetching, so healthy ranges larger than 1,000 bars download completely with no false missing ranges. Each page is fetched exactly once, and EA status `-2` (frame too large) responses are bisected and retried instead of being reported as missing.
 - **Python async stream iteration:** Async subscriptions (`AsyncTickSubscription`, `AsyncBookSubscription`, `AsyncTradeSubscription`) and polling streams (`AsyncTickStream`, `AsyncBarStream`) now implement genuine asynchronous `__anext__` coroutines that raise `StopAsyncIteration` on stream end instead of blocking the GIL with `rt.block_on()` and returning `None`. Sync getters (`dropped_ticks`, `gaps`, `last_seq`, `lagged`, `dropped`, `reordered`, `try_recv`) on `Async*` types release the GIL via `py.detach()` instead of holding it during blocking Tokio runtime calls.
 
+- **Audit log atomic append:** `AuditLog::append` now holds the chain-tip lock across the full read-tip → compute-hash → file-write → update-tip cycle and calls `File::sync_data()` before releasing the lock, so concurrent appends cannot interleave and corrupt the SHA-256 hash chain. `AuditLog::verify()` remains valid under concurrent writers.
+
 ## [0.9.0] - 2026-12-24
 
 ### Added

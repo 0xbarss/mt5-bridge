@@ -117,6 +117,11 @@ void HandleOrderModify(long h, const uchar &payload[], uint len) {
 
         double target_sl = cur_sl;
         if (sl_mode == WIRE_LEVEL_CLEAR) {
+            if (InpRequireStopLoss) {
+                Print("MT5Bridge: rejected modify — clearing SL requires stop loss — ticket=", ticket);
+                SendModifyError(h, 10016, ticket, true); // TRADE_RETCODE_INVALID_STOPS
+                return;
+            }
             target_sl = 0.0;
         } else if (sl_mode == WIRE_LEVEL_SET) {
             target_sl = (sl > 0.0)
@@ -207,6 +212,11 @@ void HandleOrderModify(long h, const uchar &payload[], uint len) {
 
         double target_sl = cur_sl;
         if (sl_mode == WIRE_LEVEL_CLEAR) {
+            if (InpRequireStopLoss) {
+                Print("MT5Bridge: rejected modify — clearing SL requires stop loss — ticket=", ticket);
+                SendModifyError(h, 10016, ticket, false); // TRADE_RETCODE_INVALID_STOPS
+                return;
+            }
             target_sl = 0.0;
         } else if (sl_mode == WIRE_LEVEL_SET) {
             target_sl = (sl > 0.0)

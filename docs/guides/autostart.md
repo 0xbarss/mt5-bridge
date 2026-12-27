@@ -116,7 +116,7 @@ Windows: create a Task Scheduler task at logon that runs `launch_mt5.bat`.
 - **`AllowDllImport=1` is required** or `CreateNamedPipe` fails in `OnInit`.
 - `InpPipeSDDL` is not written to the generated preset, so the EA's secure default (owner/SYSTEM/admins) applies. Add the line manually only if you need a custom descriptor.
 - **Live accounts** need `InpLiveAckAcknowledged=true` (set `MT5_LIVE_ACK=1` before rendering), matching `MT5_LIVE_ACK` on the Rust side.
-- If you change the pipe secret, re-render and restart the terminal; the EA only reads inputs at init.
+- If you change the pipe secret, re-render, restart the terminal, and restart the optional command-pipe service so it fetches the new secret over the protected handoff pipe; the EA only reads inputs at init.
 
 ## Related Documents
 

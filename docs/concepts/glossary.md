@@ -134,7 +134,7 @@ Durable record of a lifecycle operation intent (`OperationKind`: Send, Close, Pa
 BuyLimit, SellLimit, BuyStop, SellStop — an order that activates when price reaches a level.
 
 **Pipe Secret**  
-Shared authentication token (`InpPipeSecret` on EA, `MT5_PIPE_SECRET` env var). Not your broker password.
+Shared authentication token (`InpPipeSecret` on EA, handed to the optional service over a protected pipe, `MT5_PIPE_SECRET` or `MT5_PIPE_SECRET_FILE` on the client). Not your broker password.
 
 **Position**  
 An open market exposure (Buy or Sell) with volume, open price, stop loss, take profit, and floating profit/loss.

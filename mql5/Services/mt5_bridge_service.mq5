@@ -9,8 +9,9 @@
 //|                                                                  |
 //| Deploy: copy to MQL5/Services/mt5_bridge_service.mq5, compile,   |
 //| then add and start the service from the terminal Navigator.       |
-//| Service settings are read from MQL5/Files/<service config>; set   |
-//| key=value lines matching the shared input names.                  |
+//| Optional non-secret service settings are read from              |
+//| MQL5/Files/<service config>; the pipe secret is received from   |
+//| the EA over a protected named pipe.                             |
 //+------------------------------------------------------------------+
 #property strict
 #property service
@@ -30,6 +31,8 @@ ulong  g_trades_dropped_total = 0;
 
 #include "../Include/Mt5Bridge/Protocol.mqh"
 #include "../Include/Mt5Bridge/Inputs.mqh"
+#include "../Include/Mt5Bridge/Secret.mqh"
+#include "../Include/Mt5Bridge/SecretHandoff.mqh"
 #include "../Include/Mt5Bridge/Auth.mqh"
 #include "../Include/Mt5Bridge/KillSwitch_Logic.mqh"
 #include "../Include/Mt5Bridge/Orders_Cache.mqh"
@@ -129,7 +132,7 @@ bool ApplyServiceConfigValue(const string key, const string val, string &err) {
         return true;
     }
     if (key == "InpPipeSecret") {
-        err = SERVICE_CONFIG_FILE + ": " + key + " must not be set in ini file; pass via MT5 global variable from the EA";
+        err = key + " is supplied by the bridge EA over the protected handoff pipe and must not be stored in " + SERVICE_CONFIG_FILE;
         return false;
     }
     if (key == "InpPipeSDDL") {
@@ -466,32 +469,30 @@ int ServiceCommandPipe(const uint budget_us, const int max_requests) {
     return processed;
 }
 
+bool TryFetchSecretFromEa() {
+    if (StringLen(InpPipeSecret) > 0) return true;
+    string fetched = "";
+    if (!SecretHandoffFetch(InpPipeName, fetched)) return false;
+    InpPipeSecret = fetched;
+    Print("MT5Bridge Service: pipe secret received from bridge EA over protected pipe");
+    SecretLogStrengthWarning("MT5Bridge Service", InpPipeSecret);
+    return true;
+}
+
 bool ServiceInit() {
     string config_err = "";
     if (!LoadServiceConfig(config_err)) {
         Print("MT5Bridge Service: INIT_FAILED — ", config_err);
         return false;
     }
-    // Resolve pipe secret: prefer MT5 global variable (set by EA via
-    // GlobalVariableSet("MT5_BRIDGE_PIPE_SECRET_" + secret, 1.0)), then compiled input.
-    // No secrets ever written to disk. The secret lives in the variable NAME since
-    // GlobalVariableGet() returns double only.
+    CleanupLegacySecretGlobalsWithLog("MT5Bridge Service");
+    TryFetchSecretFromEa();
     if (StringLen(InpPipeSecret) == 0) {
-        int total = GlobalVariablesTotal();
-        string prefix = "MT5_BRIDGE_PIPE_SECRET_";
-        int prefix_len = StringLen(prefix);
-        for(int i = 0; i < total; i++) {
-            string name = GlobalVariableName(i);
-            if (StringFind(name, prefix, 0) == 0) {
-                InpPipeSecret = StringSubstr(name, prefix_len);
-                Print("MT5Bridge Service: pipe secret loaded from MT5 global variable");
-                break;
-            }
+        if (InpRequireSecret) {
+            Print("MT5Bridge Service: waiting for pipe secret from bridge EA over protected pipe; start the EA to complete handoff");
+        } else {
+            SecretLogStrengthWarning("MT5Bridge Service", InpPipeSecret);
         }
-    }
-    if (InpRequireSecret && StringLen(InpPipeSecret) == 0) {
-        Print("MT5Bridge Service: INIT_FAILED — InpRequireSecret is enabled but InpPipeSecret is empty");
-        return false;
     }
     if (InpServerTimeConvention < SERVER_TIME_FIXED ||
         InpServerTimeConvention > SERVER_TIME_EUROPE_DST) {
@@ -573,7 +574,12 @@ void OnStart() {
 
         KillSwitchAutoTripCheck();
 
-        if (g_client == INVALID_HANDLE) {
+        if (StringLen(InpPipeSecret) == 0) {
+            TryFetchSecretFromEa();
+        }
+
+        if (g_client == INVALID_HANDLE &&
+            (!InpRequireSecret || StringLen(InpPipeSecret) > 0)) {
             ConnectNamedPipe(g_cmd_server, 0);
             uchar peek_conn[1];
             uint peek_rd = 0, peek_av = 0, peek_lf = 0;

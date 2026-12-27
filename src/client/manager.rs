@@ -11,7 +11,7 @@ use tokio::io::{AsyncRead, AsyncWrite};
 pub type TerminalId = String;
 
 /// Configuration for connecting and registering an MT5 terminal in [`Mt5Manager`].
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct TerminalConfig {
     pub id: TerminalId,
     pub pipe_name: String,
@@ -19,6 +19,19 @@ pub struct TerminalConfig {
     pub password: String,
     pub server: String,
     pub connection: ConnectionConfig,
+}
+
+impl std::fmt::Debug for TerminalConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TerminalConfig")
+            .field("id", &self.id)
+            .field("pipe_name", &self.pipe_name)
+            .field("login", &self.login)
+            .field("password", &"<redacted>")
+            .field("server", &self.server)
+            .field("connection", &self.connection)
+            .finish()
+    }
 }
 
 impl TerminalConfig {

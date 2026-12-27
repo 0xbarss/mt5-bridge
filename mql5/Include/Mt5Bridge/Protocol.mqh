@@ -27,6 +27,13 @@ uint  timeEndPeriod(uint uPeriod);
 #import
 
 #import "kernel32.dll"
+long  CreateFileW(string lpFileName,
+                  uint   dwDesiredAccess,
+                  uint   dwShareMode,
+                  long   lpSecurityAttributes,
+                  uint   dwCreationDisposition,
+                  uint   dwFlagsAndAttributes,
+                  long   hTemplateFile);
 long  CreateNamedPipeW(string name,
                        uint   dwOpenMode,
                        uint   dwPipeMode,

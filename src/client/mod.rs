@@ -3,6 +3,7 @@ pub use async_client::AsyncMt5Client;
 pub mod client_impl;
 pub mod manager;
 pub mod pipe;
+pub(crate) mod secret;
 
 #[cfg(test)]
 mod tests;

@@ -117,8 +117,8 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 
 | Method | Description |
 | :--- | :--- |
-| `Client()` | Connect with empty secret (requires `InpRequireSecret = false` on the EA; default EA has `InpRequireSecret = true`) |
-| `Client.connect_with_secret(secret: str)` | Class method — connect with pipe secret token (recommended) |
+| `Client()` | Connect using `MT5_PIPE_SECRET`, then `MT5_PIPE_SECRET_FILE`; when neither is set the secret is empty (requires `InpRequireSecret = false` on the EA) |
+| `Client.connect_with_secret(secret: str)` | Class method — connect with pipe secret token (recommended); an empty token falls back to `MT5_PIPE_SECRET`, then `MT5_PIPE_SECRET_FILE` |
 | `Client.connect(login, password, server)` | Class method — connect with terminal cross-checks; `password` is the pipe secret (`InpPipeSecret`), and non-zero `login` / non-empty `server` must match the account/server already attached to the terminal |
 | `Client.connect_with_pipe(pipe_name, secret=None, login=0, password="", server="")` | Class method — connect directly to a named pipe (`secret` takes precedence over `password`; both are pipe secrets) |
 | `client.is_alive()` | Returns `True` if the transport pipe is connected |
@@ -395,8 +395,8 @@ compat.shutdown()
 
 | Method | Description |
 | :--- | :--- |
-| `AsyncClient()` | Connect with empty secret (requires `InpRequireSecret = false` on the EA; default EA has `InpRequireSecret = true`) |
-| `AsyncClient.connect_with_secret(secret)` | Class method — connect with pipe secret token (recommended) |
+| `AsyncClient()` | Connect using `MT5_PIPE_SECRET`, then `MT5_PIPE_SECRET_FILE`; when neither is set the secret is empty (requires `InpRequireSecret = false` on the EA) |
+| `AsyncClient.connect_with_secret(secret)` | Class method — connect with pipe secret token (recommended); an empty token falls back to `MT5_PIPE_SECRET`, then `MT5_PIPE_SECRET_FILE` |
 | `AsyncClient.connect(login, password, server)` | Class method — connect using the pipe secret in `password` and optional terminal cross-checks in `login`/`server` |
 | `await client.shutdown()` | Disconnect |
 

@@ -3554,14 +3554,15 @@ pub struct AsyncClient {
 }
 #[pymethods]
 impl AsyncClient {
-    /// Connect to MetaTrader 5 using only a pipe authentication secret token,
-    /// running the blocking connect on a Tokio worker thread.
+    /// Connect to MetaTrader 5 using the pipe authentication secret from
+    /// `MT5_PIPE_SECRET`, then `MT5_PIPE_SECRET_FILE`, on a Tokio worker thread.
     #[new]
     fn new() -> PyResult<Self> {
         Self::connect_blocking(|| Mt5Client::connect_with_secret("").map_err(to_py_err))
     }
 
     /// Connect to MetaTrader 5 using a pipe authentication secret token.
+    /// An empty token falls back to `MT5_PIPE_SECRET`, then `MT5_PIPE_SECRET_FILE`.
     #[classmethod]
     fn connect_with_secret(_cls: &Bound<'_, PyType>, secret: &str) -> PyResult<Self> {
         let secret = secret.to_string();

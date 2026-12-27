@@ -21,6 +21,8 @@
 
 #include "../Include/Mt5Bridge/Protocol.mqh"
 #include "../Include/Mt5Bridge/Inputs.mqh"
+#include "../Include/Mt5Bridge/Secret.mqh"
+#include "../Include/Mt5Bridge/SecretHandoff.mqh"
 #include "../Include/Mt5Bridge/Auth.mqh"
 #include "../Include/Mt5Bridge/KillSwitch_Logic.mqh"
 #include "../Include/Mt5Bridge/Takeover.mqh"
@@ -48,14 +50,12 @@ bool g_servicing_pipe = false;
 uchar g_book_batch[];
 
 int OnInit() {
+    CleanupLegacySecretGlobalsWithLog("MT5Bridge");
     if (InpRequireSecret && StringLen(InpPipeSecret) == 0) {
         Print("MT5Bridge: INIT_FAILED — InpRequireSecret is enabled but InpPipeSecret is empty! Set InpPipeSecret in EA inputs or set InpRequireSecret = false to opt out.");
         return INIT_FAILED;
     }
-
-    // Pass pipe secret to the service via MT5 global variable (no secrets on disk).
-    // The service scans for variables named "MT5_BRIDGE_PIPE_SECRET_" + secret.
-    GlobalVariableSet("MT5_BRIDGE_PIPE_SECRET_" + InpPipeSecret, 1.0);
+    SecretLogStrengthWarning("MT5Bridge", InpPipeSecret);
 
     if (InpServerTimeConvention < SERVER_TIME_FIXED ||
         InpServerTimeConvention > SERVER_TIME_EUROPE_DST) {
@@ -145,6 +145,9 @@ bool BindPipe(long my_gen) {
     // is newer. Always write it (including 0) so a stale value cannot block a
     // legitimate refresh.
     GlobalVariableSet(GenerationVarName(), (double)my_gen);
+    if (StringLen(InpPipeSecret) > 0 && !SecretHandoffStartServer(InpPipeName, InpPipeSDDL)) {
+        Print("MT5Bridge: WARNING — could not create protected secret handoff pipe");
+    }
     return true;
 }
 
@@ -297,6 +300,9 @@ void OnTimer() {
     }
 
     if (!g_running || g_server == INVALID_HANDLE) return;
+
+    // Serve the optional command-pipe service's protected secret handoff request.
+    SecretHandoffPollServer(InpPipeSecret);
 
     // Evaluate risk thresholds even when no client is connected or no order is submitted.
     KillSwitchAutoTripCheck();

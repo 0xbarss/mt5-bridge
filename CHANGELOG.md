@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **Pipe secret handoff and secret loading:** The EA no longer writes the pipe secret into MT5 terminal-global variable names. The optional command-pipe service receives `InpPipeSecret` automatically from the EA over the owner-protected named pipe `<InpPipeName>_secret` (same SDDL as the main pipe); no service INI secret is required and `InpPipeSecret` is rejected in `mt5_bridge_service.ini`. The service retries if it starts before the EA. EA/service startup deletes leftover legacy `MT5_BRIDGE_PIPE_SECRET_*` variables. EA and service reject an empty required secret and warn when the secret is empty (authentication opted out) or shorter than 32 characters without printing the value. The Rust/Python client resolves an explicit secret first, then `MT5_PIPE_SECRET`, then `MT5_PIPE_SECRET_FILE` (single-token file, trimmed), and warns on empty/weak secrets without echoing them. Rotate any secret previously passed through terminal global variables because it was persisted in `gvariables.dat` and truncated by the 63-character variable-name limit.
+
 ### Fixed
 
 - **History recovery stop-loss/take-profit snapping:** When the EA recovers an idempotent execution from terminal order history after its in-memory cache is lost, incoming raw SL/TP values are now snapped to the symbol tick grid with the same protective rounding direction used for order submission before comparison against broker-stored stops. Active pending orders use the same match rules, and the request fingerprint remains based on the raw request values.

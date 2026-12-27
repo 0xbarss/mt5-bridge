@@ -85,16 +85,9 @@ fn command_pipe_handles(cmd: ProtocolCmd) -> bool {
 fn perform_handshake(
     conn: &Arc<PipeConnection>,
     auth: &DirectAuth<'_>,
+    auth_token: &str,
     runtime: &TransportRuntime,
 ) -> Result<u32> {
-    let env_secret;
-    let auth_token = if auth.password.is_empty() {
-        env_secret = std::env::var("MT5_PIPE_SECRET").unwrap_or_default();
-        env_secret.as_str()
-    } else {
-        auth.password
-    };
-
     let mut writer = PayloadWriter::new();
     writer.push_i64(auth.login);
     writer.push_str(auth_token);
@@ -402,7 +395,16 @@ impl DirectClient {
     }
 
     fn handshake(&mut self, auth: DirectAuth<'_>) -> Result<()> {
-        match perform_handshake(&self.conn, &auth, &self.runtime) {
+        let env_secret = std::env::var(crate::client::secret::PIPE_SECRET_ENV).ok();
+        let env_file = std::env::var(crate::client::secret::PIPE_SECRET_FILE_ENV).ok();
+        let resolved = crate::client::secret::resolve_pipe_secret(
+            auth.password,
+            env_secret.as_deref(),
+            env_file.as_deref(),
+        )?;
+        let auth_token = resolved.value.as_str();
+
+        match perform_handshake(&self.conn, &auth, auth_token, &self.runtime) {
             Ok(capabilities) => self.capabilities.store(capabilities, Ordering::Release),
             Err(err) => {
                 self.kill_connection();
@@ -414,7 +416,7 @@ impl DirectClient {
         if self.conn.config().split_pipe
             && (self.capabilities.load(Ordering::Acquire) & CAP_SPLIT_PIPE) != 0
         {
-            if let Err(err) = self.connect_command_pipe(&auth) {
+            if let Err(err) = self.connect_command_pipe(&auth, auth_token) {
                 tracing::debug!(error = %err, "command pipe unavailable; using single pipe");
                 self.capabilities
                     .fetch_and(!CAP_SPLIT_PIPE, Ordering::AcqRel);
@@ -424,7 +426,7 @@ impl DirectClient {
     }
 
     #[cfg(windows)]
-    fn connect_command_pipe(&mut self, auth: &DirectAuth<'_>) -> Result<()> {
+    fn connect_command_pipe(&mut self, auth: &DirectAuth<'_>, auth_token: &str) -> Result<()> {
         let base_name = self.conn.config().pipe_name.clone();
         let cmd_name = crate::transport::command_pipe_name(&base_name)?;
         let wake_name = crate::transport::wake_event_name(&base_name);
@@ -446,7 +448,7 @@ impl DirectClient {
             .await
         })??;
         let cmd_conn = Arc::new(cmd_conn);
-        if let Err(err) = perform_handshake(&cmd_conn, auth, &self.runtime) {
+        if let Err(err) = perform_handshake(&cmd_conn, auth, auth_token, &self.runtime) {
             let conn = Arc::clone(&cmd_conn);
             let _ = self.runtime.block_on(async move { conn.kill().await });
             return Err(err);
@@ -4130,6 +4132,7 @@ mod tests {
                 password: "secret",
                 server: "Demo-Server",
             },
+            "secret",
             &client.direct.runtime,
         )
         .unwrap();

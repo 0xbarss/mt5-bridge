@@ -36,7 +36,15 @@ void HandleInit(long h, const uchar &payload[], uint len) {
     long actual_login = AccountInfoInteger(ACCOUNT_LOGIN);
     string actual_server = AccountInfoString(ACCOUNT_SERVER);
 
-    // If a shared pipe secret is configured on the EA, verify client supplied exact match
+    // Fail closed while a required pipe secret has not been received yet.
+    if (InpRequireSecret && StringLen(InpPipeSecret) == 0) {
+        Print("MT5Bridge: auth failed — shared pipe secret is not available yet");
+        g_auth_state = Unauthenticated;
+        SendError(h);
+        return;
+    }
+
+    // If a shared pipe secret is configured on the EA/service, verify client supplied exact match
     if (StringLen(InpPipeSecret) > 0 && req_password != InpPipeSecret) {
         Print("MT5Bridge: auth failed — invalid shared secret / pipe token");
         g_auth_state = Unauthenticated;

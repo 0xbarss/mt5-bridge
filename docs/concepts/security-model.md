@@ -15,7 +15,7 @@
 | 1 | **Local IPC Boundary** | Windows Named Pipes (`\\.\pipe\mt5bridge`) | All communication is local to the host; no network exposure. |
 | 2 | **Persistent Authentication** | `CMD_INIT` handshake required | All commands rejected unless preceded by a valid authenticated handshake. |
 | 3 | **Wire Protocol Versioning** | `PROTOCOL_VERSION = 10` negotiated in `CMD_INIT` | Version mismatches between client and EA are rejected immediately, guaranteeing ABI compatibility for packed structs. |
-| 4 | **Shared Secret Token** | `InpPipeSecret` + `InpRequireSecret = true` | Application-level authentication. EA refuses to start without a secret. Provided via `Mt5Client::connect_with_secret` or `MT5_PIPE_SECRET` env var. |
+| 4 | **Shared Secret Token** | `InpPipeSecret` + `InpRequireSecret = true` | Application-level authentication. EA refuses to start without a secret; the service requires the secret handed over by the EA on the owner-protected handoff pipe. Client uses explicit secret, `MT5_PIPE_SECRET`, or `MT5_PIPE_SECRET_FILE`. |
 | 5 | **Pipe Security Descriptor (ACL)** | Win32 SDDL `D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;OW)` | Restricts pipe access to owner user, Local System, and Administrators only. |
 | 6 | **Terminal Account Verification** | `ACCOUNT_LOGIN` / `ACCOUNT_SERVER` cross-check | Verifies requested account/login match the active MT5 terminal connection, preventing execution against the wrong account. |
 | 7 | **Memory & Bounds Safety** | `SafeUnpack*` strict bounds checks | Rejects truncated or malformed payloads without crashing the EA event loop. |
@@ -28,10 +28,12 @@
 
 `InpPipeSecret` is the **bridge authentication token**, not your broker account password:
 
-- Read from environment at runtime: `MT5_PIPE_SECRET` (Rust) or `os.environ["MT5_PIPE_SECRET"]` (Python).
+- EA reads it from its input parameters; the optional service receives it automatically from the EA over the owner-protected named pipe `\\.\pipe\<InpPipeName>_secret` (no service INI secret).
+- Client reads an explicit connection secret, then `MT5_PIPE_SECRET`, then `MT5_PIPE_SECRET_FILE` (protected file path). Empty or short (<32 characters) secrets log a warning without echoing the value.
 - Never hardcode the secret in client code.
-- Never log or leak the secret to stdout/files.
-- Set `InpRequireSecret = true` on the EA (default) to enforce secret-based authentication.
+- Never log or leak the secret to stdout/files; an EA preset or client secret file written to disk must be owner-readable only.
+- Set `InpRequireSecret = true` on the EA and service (default) to enforce secret-based authentication.
+- Legacy terminal-global handoff (`MT5_BRIDGE_PIPE_SECRET_*` names in `gvariables.dat`) is removed; startup deletes leftover variables and any secret previously used that way must be rotated.
 
 ## Authentication vs Broker Login
 

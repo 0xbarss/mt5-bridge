@@ -2,8 +2,9 @@
 //| Inputs.mqh                                                       |
 //| MT5 Bridge — shared EA and Service settings.                     |
 //|                                                                  |
-//| Experts expose these as inputs. Services have no input UI, so   |
-//| they load the same names from MQL5/Files/mt5_bridge_service.ini. |
+//| Experts expose these as inputs. Services have no input UI, so    |
+//| they load non-secret settings from mt5_bridge_service.ini; the   |
+//| pipe secret is handed over from the EA on a protected pipe.      |
 //+------------------------------------------------------------------+
 
 #ifdef MT5BRIDGE_SERVICE

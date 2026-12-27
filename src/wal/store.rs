@@ -520,6 +520,29 @@ impl WalOrderStore {
         })
     }
 
+    /// Verify the integrity of a WAL file on disk **without creating,
+    /// truncating, migrating, or otherwise mutating any files**.
+    ///
+    /// Opens the file read-only and replays every frame, checking magic,
+    /// version, CRC, and truncation. Returns a [`WalVerifyReport`] describing
+    /// whether the file is intact and how many bytes, if any, would be
+    /// discarded as a torn tail on the next mutating `open`.
+    pub fn verify_file(path: &Path) -> Result<WalVerifyReport> {
+        let file = File::open(path).map_err(|e| io_err("open wal", path, e))?;
+        let file_len = file
+            .metadata()
+            .map_err(|e| io_err("metadata", path, e))?
+            .len();
+        let valid_end = Self::validated_wal_end(path, file_len)?;
+        Ok(WalVerifyReport {
+            valid: valid_end == file_len,
+            valid_end,
+            file_len,
+            discarded_bytes: file_len.saturating_sub(valid_end),
+            entries_count: 0,
+        })
+    }
+
     fn append_entry(
         inner: &mut WalInner,
         record_type: u8,

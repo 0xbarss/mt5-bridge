@@ -105,8 +105,8 @@ impl Mt5Client {
                 .history_deals_filtered(start, end, magic, symbol, None, None)
             {
                 Ok(chunk) => {
-                    if let Some(last_time) = all_deals.last().map(|d: &Deal| d.time) {
-                        all_deals.extend(chunk.into_iter().filter(|d| d.time > last_time));
+                    if let Some(last_ticket) = all_deals.last().map(|d: &Deal| d.ticket) {
+                        all_deals.extend(chunk.into_iter().filter(|d| d.ticket > last_ticket));
                     } else {
                         all_deals.extend(chunk);
                     }

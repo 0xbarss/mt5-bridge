@@ -149,9 +149,10 @@ impl Mt5Client {
         let mut all_rates = Vec::with_capacity(count);
         let mut remaining = count;
         let mut current_from = date_from;
+        let mut page_size = BAR_LIST_CAPACITY;
 
         while remaining > 0 {
-            let fetch_count = remaining.min(BAR_LIST_CAPACITY);
+            let fetch_count = remaining.min(page_size);
             let count_i32 = i32::try_from(fetch_count).unwrap_or(i32::MAX);
             match self
                 .direct
@@ -168,7 +169,8 @@ impl Mt5Client {
                     current_from = all_rates.last().map(|r| r.time + 1).unwrap_or(current_from);
                 }
                 Err(-2) => {
-                    // Response too large even at BAR_LIST_CAPACITY; halve and retry.
+                    // Response too large; halve the page size and retry the same window.
+                    // Do not subtract unfetched bars from remaining — they were never fetched.
                     let half = fetch_count / 2;
                     if half == 0 {
                         return Err(Mt5Error::CopyRatesFailed {
@@ -176,8 +178,8 @@ impl Mt5Client {
                             status: -2,
                         });
                     }
-                    // Don't advance current_from; retry the same window with fewer bars.
-                    remaining = remaining.saturating_sub(fetch_count - half);
+                    // Retain the reduced page size for the retry.
+                    page_size = half;
                 }
                 Err(status) => {
                     return Err(Mt5Error::CopyRatesFailed {
@@ -234,9 +236,10 @@ impl Mt5Client {
         let mut all_rates = Vec::with_capacity(count);
         let mut remaining = count;
         let mut current_pos = start_pos_i32;
+        let mut page_size = BAR_LIST_CAPACITY;
 
         while remaining > 0 {
-            let fetch_count = remaining.min(BAR_LIST_CAPACITY);
+            let fetch_count = remaining.min(page_size);
             let count_i32 = i32::try_from(fetch_count).unwrap_or(i32::MAX);
             match self
                 .direct
@@ -253,7 +256,8 @@ impl Mt5Client {
                     current_pos = current_pos.saturating_add(chunk_len as i32);
                 }
                 Err(-2) => {
-                    // Response too large even at BAR_LIST_CAPACITY; halve and retry.
+                    // Response too large; halve the page size and retry the same window.
+                    // Do not subtract unfetched bars from remaining — they were never fetched.
                     let half = fetch_count / 2;
                     if half == 0 {
                         return Err(Mt5Error::CopyRatesFailed {
@@ -261,8 +265,8 @@ impl Mt5Client {
                             status: -2,
                         });
                     }
-                    // Don't advance current_pos; retry the same window with fewer bars.
-                    remaining = remaining.saturating_sub(fetch_count - half);
+                    // Retain the reduced page size for the retry.
+                    page_size = half;
                 }
                 Err(status) => {
                     return Err(Mt5Error::CopyRatesFailed {
@@ -344,15 +348,14 @@ impl Mt5Client {
                 .fetch_ticks_range_raw(symbol, start, end, flags_const)
             {
                 Ok(chunk) => {
-                    if let Some(last_msc) = all_ticks.last().map(|t: &Tick| t.time_msc) {
-                        all_ticks.extend(chunk.into_iter().filter(|t| t.time_msc > last_msc));
-                    } else {
-                        all_ticks.extend(chunk);
-                    }
+                    all_ticks.extend(chunk);
                 }
                 Err(-2) if end.saturating_sub(start) >= 2 => {
                     let mid = start + (end - start) / 2;
-                    stack.push((mid, end));
+                    // Non-overlapping bisection: [start, mid] and [mid+1, end] so no
+                    // boundary tick appears in both halves. Same-millisecond ticks
+                    // within a chunk are preserved.
+                    stack.push((mid + 1, end));
                     stack.push((start, mid));
                 }
                 Err(status) => {
@@ -363,6 +366,10 @@ impl Mt5Client {
                 }
             }
         }
+        // Deduplicate exact ticks as a safety net for any overlapping data;
+        // preserves distinct ticks that share the same millisecond timestamp.
+        all_ticks.sort_by_key(|t| t.time_msc);
+        all_ticks.dedup();
         Ok(all_ticks)
     }
 

@@ -417,9 +417,11 @@ impl DirectClient {
             && (self.capabilities.load(Ordering::Acquire) & CAP_SPLIT_PIPE) != 0
         {
             if let Err(err) = self.connect_command_pipe(&auth, auth_token) {
-                tracing::debug!(error = %err, "command pipe unavailable; using single pipe");
-                self.capabilities
-                    .fetch_and(!CAP_SPLIT_PIPE, Ordering::AcqRel);
+                return Err(Mt5Error::ConfigError(format!(
+                    "split-pipe mode is enabled but the command pipe is unavailable ({err}); \
+                     refusing to fall back to the main EA pipe to avoid routing commands \
+                     to a pipe with independent kill-switch/risk state"
+                )));
             }
         }
         Ok(())
@@ -4164,6 +4166,23 @@ mod tests {
                 ProtocolCmd::Ping as u16,
                 ProtocolCmd::Shutdown as u16,
             ]
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn split_pipe_command_pipe_unavailable_fails_closed() {
+        use crate::testing::{FakeEaConfig, FakeEaServer};
+
+        let config = FakeEaConfig {
+            capabilities: SUPPORTED_CAPABILITIES | CAP_SPLIT_PIPE,
+            ..Default::default()
+        };
+
+        let err = FakeEaServer::connect(config).unwrap_err();
+        assert!(
+            matches!(&err, Mt5Error::ConfigError(msg) if msg.contains("split-pipe mode is enabled")),
+            "expected ConfigError about split-pipe command pipe unavailable, got {err:?}"
         );
     }
 

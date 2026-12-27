@@ -46,7 +46,7 @@ The Service has no input properties window in MT5. No service config file is nee
 
    The `loaded settings` line appears only when the optional non-secret settings file exists; otherwise compiled defaults are used. If the service starts before the EA, it logs that it is waiting for the pipe secret and accepts the command pipe connection once the EA hands it over. Empty or shorter-than-32-character secrets log a warning without printing the value. Older builds left `MT5_BRIDGE_PIPE_SECRET_*` terminal global variables behind; EA and service startup remove them and log how many were deleted. Rotate any secret that was ever passed through that old mechanism.
 
-The Rust client uses the command pipe automatically when the EA advertises `CAP_SPLIT_PIPE`; set `MT5_SPLIT_PIPE=0` to keep the client on a single pipe. Malformed or unknown settings in the config file fail service startup.
+The Rust client uses the command pipe automatically when the EA advertises `CAP_SPLIT_PIPE`; set `MT5_SPLIT_PIPE=0` to keep the client on a single pipe. If `MT5_SPLIT_PIPE` is enabled and the command pipe `<pipe>_cmd` is unavailable, the client fails closed with an error instead of falling back to the main EA pipe. Malformed or unknown settings in the config file fail service startup.
 
 ## Async Order Submission (`order_send_async`)
 

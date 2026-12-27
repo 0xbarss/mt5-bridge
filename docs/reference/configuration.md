@@ -68,7 +68,7 @@ Read automatically by the Rust and Python clients. Use these instead of hardcodi
 | `MT5_LOGIN` | i64 | `0` | Account login for terminal cross-check. `0` = use the active account attached to the terminal. |
 | `MT5_SERVER` | string | `""` | Broker server name for terminal cross-check. Empty = skip cross-check. |
 | `MT5_PIPE_NAME` | string | `"mt5bridge"` | Custom named pipe name for multi-instance deployments. Must match the EA's `InpPipeName`. |
-| `MT5_SPLIT_PIPE` | string | enabled | Set to `0`/`false` to disable the command-pipe client path and use only the main pipe. When enabled, the client uses `<pipe>_cmd` only if the EA advertises `CAP_SPLIT_PIPE` and falls back to the main pipe otherwise. |
+| `MT5_SPLIT_PIPE` | string | enabled | Set to `0`/`false` to disable the command-pipe client path and use only the main pipe. When enabled, the client uses `<pipe>_cmd` only if the EA advertises `CAP_SPLIT_PIPE`; if the command pipe is unavailable, the client fails closed with an error rather than falling back to the main EA pipe. |
 
 Secret resolution precedence for the Rust/Python client is: explicit `connect_with_secret(...)`/`password` argument, then `MT5_PIPE_SECRET`, then `MT5_PIPE_SECRET_FILE`. Empty or shorter-than-32-character secrets log a warning without echoing the secret value.
 

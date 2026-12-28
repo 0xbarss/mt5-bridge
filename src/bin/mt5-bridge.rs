@@ -122,6 +122,9 @@ fn run_stats(_args: StatsArgs) -> Result<(), Box<dyn std::error::Error>> {
     println!("bar_drops: {}", stats.bar_drops);
     println!("tick_queue_depth: {}", stats.tick_queue_depth);
     println!("trade_queue_depth: {}", stats.trade_queue_depth);
+    println!("latency_p50_us: {}", stats.latency_p50_us);
+    println!("latency_p95_us: {}", stats.latency_p95_us);
+    println!("latency_p99_us: {}", stats.latency_p99_us);
     println!("last_error: {}", stats.last_error);
     println!("protocol: v{}", stats.protocol);
     Ok(())

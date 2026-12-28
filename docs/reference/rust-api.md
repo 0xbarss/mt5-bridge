@@ -34,8 +34,17 @@ For step-by-step installation and connection, see:
 | :--- | :--- | :--- |
 | `ping` | `pub fn ping(&self) -> Result<PingResult>` | Heartbeat returning raw broker server time, protocol version, and RTT. |
 | `version` | `pub fn version(&self) -> Result<VersionInfo>` | Terminal build number, MQL5 / EA build number, and EA compilation date (`CMD_VERSION`). Useful for compatibility checks and bug reports. |
-| `stats` | `pub fn stats(&self) -> Result<BridgeStats>` | Bridge uptime, request/drop counters, queue depths, last error, protocol version. |
+| `stats` | `pub fn stats(&self) -> Result<BridgeStats>` | Bridge uptime, request/drop counters, queue depths, request latency percentiles (`latency_p50_us`, `latency_p95_us`, `latency_p99_us`, populated with the `metrics` feature), last error, protocol version. |
 | `process_connection_count` | `pub fn process_connection_count() -> usize` | Legacy compatibility shim; always returns `0` because direct-pipe clients are not tracked in a process-wide slot. |
+
+With the `metrics` feature enabled, production paths update the process-wide Prometheus registry (`mt5_bridge::telemetry`) in addition to the per-connection `stats()` snapshot:
+
+- `mt5_bridge_requests_total` increments for every request frame written successfully (including fire-and-forget async order writes and the `CMD_INIT` handshake).
+- `mt5_bridge_drops_total` increments whenever a pushed event is dropped by a full transport lane or client raw/callback queue.
+- `mt5_bridge_queue_depth` is updated by `stats()` to the combined bulk and priority event queue depth of that connection.
+- `mt5_bridge_request_latency_us` observes every completed request/response round trip (not only `ping()`); fire-and-forget writes are excluded. Latency fields in `BridgeStats` report the process-wide percentiles from this histogram.
+
+Counters aggregate across clients in the same process because the registry is process-global; per-connection request/drop counters and queue depths remain available from `stats()`.
 
 ### Account & Symbol Data
 

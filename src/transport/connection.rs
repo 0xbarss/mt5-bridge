@@ -351,6 +351,8 @@ impl PipeConnection {
                             payload: frame.payload,
                         };
                         if tx.try_send(ev).is_err() {
+                            #[cfg(feature = "metrics")]
+                            crate::telemetry::inc_drops_total();
                             match id {
                                 x if x == EventType::Tick as u16 => {
                                     task_shared
@@ -437,6 +439,14 @@ impl PipeConnection {
     }
 
     pub fn stats(&self) -> Mt5Stats {
+        // Bulk lane carries ticks and book updates; priority lane carries
+        // trade and bar events.
+        let tick_queue_depth = queue_depth(&self.event_tx);
+        let trade_queue_depth = queue_depth(&self.priority_tx);
+        #[cfg(feature = "metrics")]
+        crate::telemetry::set_queue_depth(
+            u64::from(tick_queue_depth) + u64::from(trade_queue_depth),
+        );
         Mt5Stats {
             uptime_secs: self.shared.metrics.start_time.elapsed().as_secs(),
             requests_total: self.shared.metrics.requests_total.load(Ordering::Relaxed),
@@ -444,10 +454,8 @@ impl PipeConnection {
             trade_drops: self.shared.metrics.trade_drops.load(Ordering::Relaxed),
             book_drops: self.shared.metrics.book_drops.load(Ordering::Relaxed),
             bar_drops: self.shared.metrics.bar_drops.load(Ordering::Relaxed),
-            // Bulk lane carries ticks and book updates; priority lane carries
-            // trade and bar events.
-            tick_queue_depth: queue_depth(&self.event_tx),
-            trade_queue_depth: queue_depth(&self.priority_tx),
+            tick_queue_depth,
+            trade_queue_depth,
             last_error: self.shared.metrics.last_error.load(Ordering::Relaxed),
             protocol: PROTOCOL_VERSION,
         }
@@ -559,7 +567,10 @@ impl PipeConnection {
         };
 
         match write_status {
-            WriteStatus::Ok => {}
+            WriteStatus::Ok => {
+                #[cfg(feature = "metrics")]
+                crate::telemetry::inc_requests_total();
+            }
             WriteStatus::Error => {
                 self.kill().await;
                 let mut guard = self.shared.pending.lock().await;
@@ -584,6 +595,10 @@ impl PipeConnection {
                     .lock()
                     .unwrap_or_else(|e| e.into_inner()) =
                     (write_start_us, write_end_us, response_at_us);
+                #[cfg(feature = "metrics")]
+                crate::telemetry::record_request_latency_us(
+                    response_at_us.saturating_sub(write_start_us),
+                );
                 if status < 0 {
                     self.shared
                         .metrics
@@ -683,6 +698,9 @@ impl PipeConnection {
             return Err(err);
         }
 
+        #[cfg(feature = "metrics")]
+        crate::telemetry::inc_requests_total();
+
         #[cfg(windows)]
         if let Some(ev) = &self.wake_event {
             ev.signal();
@@ -748,6 +766,14 @@ mod tests {
             .unwrap();
         });
 
+        #[cfg(feature = "metrics")]
+        let (requests_before, samples_before) = (
+            crate::telemetry::requests_total().unwrap().get(),
+            crate::telemetry::request_latency_histogram()
+                .unwrap()
+                .get_sample_count(),
+        );
+
         let out = conn
             .request(ProtocolCmd::Ping, &[], Duration::from_secs(2))
             .await;
@@ -758,6 +784,17 @@ mod tests {
                 payload: b"pong".to_vec()
             }
         );
+
+        #[cfg(feature = "metrics")]
+        {
+            assert!(crate::telemetry::requests_total().unwrap().get() > requests_before);
+            assert!(
+                crate::telemetry::request_latency_histogram()
+                    .unwrap()
+                    .get_sample_count()
+                    > samples_before
+            );
+        }
 
         let ev = ev_rx.recv().await.unwrap();
         assert_eq!(ev.event_type, EventType::Tick as u16);
@@ -802,11 +839,17 @@ mod tests {
             req.header.request_id
         });
 
+        #[cfg(feature = "metrics")]
+        let requests_before = crate::telemetry::requests_total().unwrap().get();
+
         let req_id = conn
             .send_request_nowait(ProtocolCmd::OrderSend, PIPE_FLAG_ORDER_ASYNC, b"order")
             .await
             .unwrap();
         assert_ne!(req_id, 0);
+
+        #[cfg(feature = "metrics")]
+        assert!(crate::telemetry::requests_total().unwrap().get() > requests_before);
         let server_id = server_task.await.unwrap();
         assert_eq!(server_id, req_id);
         // No PendingEntry is recorded, so nothing is awaiting a reply.
@@ -925,6 +968,9 @@ mod tests {
         let conn =
             PipeConnection::from_stream(client_stream, ConnectionConfig::default(), Some(ev_tx));
 
+        #[cfg(feature = "metrics")]
+        let drops_before = crate::telemetry::drops_total().unwrap().get();
+
         let server_task = tokio::spawn(async move {
             let req = read_frame(&mut server_stream).await.unwrap();
 
@@ -980,6 +1026,8 @@ mod tests {
         let trade_drops = stats.trade_drops;
         assert_eq!(tick_drops, 2);
         assert_eq!(trade_drops, 1);
+        #[cfg(feature = "metrics")]
+        assert!(crate::telemetry::drops_total().unwrap().get() >= drops_before + 3);
         assert!(ev_rx.recv().await.is_some());
 
         server_task.await.unwrap();

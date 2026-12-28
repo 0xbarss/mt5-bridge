@@ -99,14 +99,16 @@ mt5-bridge = { version = "0.9", features = ["json-audit", "wal"] }
 
 | Feature | Default? | Description |
 | :--- | :--- | :--- |
-| `json-audit` | ✅ | JSON serialization, `JsonFileStore` |
+| `json-audit` | ✅ | JSON serialization and hash-chained audit log (`AuditLog`); enables `json-journal` |
+| `json-journal` | ❌ | JSON snapshot order store (`JsonFileStore`) and JSON/WAL migration helpers (`migrate_json_to_wal`, `wal_to_json` with `wal`) |
 | `wal` | ✅ | Write-ahead log (`WalOrderStore`) |
 | `testing` | ❌ | Fake EA server for offline tests (`FakeEaServer`, `FakeEaConfig`) |
-| `cli` | ❌ | CLI binary (`mt5-bridge schema`, etc.) |
+| `cli` | ❌ | CLI binary (`mt5-bridge doctor`, `stats`, `tail`, `wal verify`, `schema`, etc.) |
 | `schema` | ❌ | JSON Schema export |
-| `metrics` | ❌ | Prometheus metrics |
+| `metrics` | ❌ | Prometheus metrics: request/drop counters, queue-depth gauge, and request-latency histogram/percentiles |
+| `latency-trace` | ❌ | High-resolution request-path trace ring buffer with CSV export (`mt5_bridge::latency_trace`) |
 
-The Python extension (`mt5-bridge-py`) enables `json-audit`, `wal`, `metrics`, and `testing`. The `cli` and `schema` features are not included.
+The Python extension (`mt5-bridge-py`) enables `json-audit`, `wal`, `metrics`, and `testing` (so `json-journal` is enabled transitively by `json-audit`). The `cli` and `schema` features are not included.
 
 ---
 

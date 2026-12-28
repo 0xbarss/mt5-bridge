@@ -525,6 +525,7 @@ fn timeframe_name_from_mt5_const(tf_raw: i32) -> String {
         1 => "M1".to_string(),
         2 => "M2".to_string(),
         3 => "M3".to_string(),
+        4 => "M4".to_string(),
         5 => "M5".to_string(),
         6 => "M6".to_string(),
         10 => "M10".to_string(),

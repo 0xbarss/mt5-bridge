@@ -13,13 +13,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let server = env::var("MT5_SERVER").unwrap_or_default();
 
     println!(
-        "Connecting to MT5 bridge (login: {}, server: {}, Protocol v9)...",
+        "Connecting to MT5 bridge (login: {}, server: {}, Protocol v10)...",
         login, server
     );
     let client = Mt5Client::connect(login, &password, &server)?;
 
     let account = client.account_info()?;
-    println!("=== Account Overview (Protocol v9) ===");
+    println!("=== Account Overview (Protocol v10) ===");
     println!(
         "Account:     {} ({}) on {}",
         account.login, account.name, account.server

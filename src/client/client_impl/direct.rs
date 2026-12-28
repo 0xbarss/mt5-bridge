@@ -63,6 +63,12 @@ enum TradeOp<'a> {
     },
 }
 
+fn note_raw_drop(raw_drops: &AtomicU64) {
+    raw_drops.fetch_add(1, Ordering::Relaxed);
+    #[cfg(feature = "metrics")]
+    crate::telemetry::inc_drops_total();
+}
+
 fn command_pipe_handles(cmd: ProtocolCmd) -> bool {
     !matches!(
         cmd,
@@ -306,7 +312,7 @@ impl DirectClient {
                         .try_send((cb, ev.event_type, ev.payload.clone()))
                         .is_err()
                     {
-                        raw_drops.fetch_add(1, Ordering::Relaxed);
+                        note_raw_drop(&raw_drops);
                     }
                 }
                 Self::dispatch_event(&event_bus, &ev);
@@ -318,7 +324,7 @@ impl DirectClient {
                     &raw_event_tx
                 };
                 if tx.try_send(ev).is_err() {
-                    raw_drops.fetch_add(1, Ordering::Relaxed);
+                    note_raw_drop(&raw_drops);
                 }
             }
             let should_notify = {
@@ -1737,8 +1743,6 @@ impl DirectClient {
         let outcome = self.request(ProtocolCmd::Ping, Vec::new(), timeout);
         let rtt_us = start.elapsed().as_micros() as u64;
         span.record("rtt_us", rtt_us);
-        #[cfg(feature = "metrics")]
-        crate::telemetry::record_request_latency_us(rtt_us);
 
         match outcome {
             RequestOutcome::Responded { status: 1, payload } if payload.len() >= 20 => {
@@ -1909,6 +1913,16 @@ mod tests {
             push_wire_str(&mut out, value);
         }
         out
+    }
+
+    #[cfg(feature = "metrics")]
+    #[test]
+    fn note_raw_drop_updates_local_counter_and_global_drops_total() {
+        let raw_drops = AtomicU64::new(0);
+        let before = crate::telemetry::drops_total().unwrap().get();
+        note_raw_drop(&raw_drops);
+        assert_eq!(raw_drops.load(Ordering::Relaxed), 1);
+        assert!(crate::telemetry::drops_total().unwrap().get() > before);
     }
 
     #[test]

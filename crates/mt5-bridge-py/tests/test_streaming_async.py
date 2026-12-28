@@ -11,6 +11,7 @@ and raises ``StopAsyncIteration`` once the underlying channel closes.
 """
 
 import asyncio
+import struct
 import time
 
 import pytest
@@ -215,3 +216,22 @@ async def test_async_trade_getters_do_not_block_event_loop():
         assert elapsed < 1.0
     finally:
         await client.shutdown()
+
+
+def test_bar_event_m4_timeframe_name():
+    payload = struct.pack(
+        "<32sq4dqiiQ",
+        b"EURUSD".ljust(32, b"\0"),
+        1_700_000_000,
+        1.1000,
+        1.1050,
+        1.0990,
+        1.1040,
+        100,
+        4,
+        10,
+        42,
+    )
+    event = mb.BarEvent.from_bytes(payload)
+    assert event.timeframe == "M4"
+    assert event.timeframe_raw == 4

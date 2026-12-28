@@ -42,7 +42,7 @@ dev = ["pytest>=7.0", "pytest-asyncio>=0.21.0"]
 asyncio_mode = "strict"
 
 [project.urls]
-Documentation = "https://github.com/0xbarss/mt5-bridge/blob/main/docs/python-api.md"
+Documentation = "https://github.com/0xbarss/mt5-bridge/blob/main/docs/reference/python-api.md"
 Source = "https://github.com/0xbarss/mt5-bridge"
 Changelog = "https://github.com/0xbarss/mt5-bridge/blob/main/CHANGELOG.md"
 Issues = "https://github.com/0xbarss/mt5-bridge/issues"

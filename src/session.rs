@@ -136,7 +136,15 @@ impl Mt5Session {
     /// Signal a connection loss or communication failure.
     ///
     /// Transitions state to `Degraded`, increments failure counter, and advances the backoff ladder.
+    /// A terminal `Stopped` state is never resurrected back to `Degraded`.
     pub fn on_disconnect(&mut self, reason: &str) {
+        if self.state == LifecycleState::Stopped {
+            debug!(
+                reason = reason,
+                "Session already stopped; ignoring disconnect"
+            );
+            return;
+        }
         self.consecutive_failures = self.consecutive_failures.saturating_add(1);
         self.state = LifecycleState::Degraded;
 
@@ -353,5 +361,28 @@ mod tests {
         assert!(session.active_book_subscriptions().contains("USDJPY"));
         session.unregister_book_subscription("USDJPY");
         assert_eq!(session.active_book_subscriptions().len(), 0);
+    }
+
+    #[test]
+    fn test_session_on_disconnect_does_not_resurrect_stopped() {
+        let config = SessionConfig {
+            max_reconnect_attempts: Some(1),
+            ..Default::default()
+        };
+        let mut session = Mt5Session::new(config);
+
+        assert_eq!(session.state(), LifecycleState::Starting);
+
+        // First disconnect: Degraded (failure 1 <= max 1)
+        session.on_disconnect("pipe closed");
+        assert_eq!(session.state(), LifecycleState::Degraded);
+
+        // Second disconnect: failure 2 > max 1 -> terminal Stopped
+        session.on_disconnect("pipe closed");
+        assert_eq!(session.state(), LifecycleState::Stopped);
+
+        // A further disconnect must not resurrect Stopped back to Degraded.
+        session.on_disconnect("pipe closed");
+        assert_eq!(session.state(), LifecycleState::Stopped);
     }
 }

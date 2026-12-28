@@ -192,3 +192,45 @@ def test_compat_trade_action_close_by_value():
     assert mb.TRADE_ACTION_CLOSE_BY == 6
     assert compat.TRADE_ACTION_CLOSE_BY == 6
     assert mb.constants.TRADE_ACTION_CLOSE_BY == 6
+
+
+def test_replay_unknown_order_type_rejected():
+    """ReplayOrder rejects unknown order type strings at construction time."""
+    with pytest.raises(ValueError, match="unknown replay order type"):
+        mb.ReplayOrder(
+            client_order_id="rep-bad",
+            symbol="EURUSD",
+            order_type="not_a_real_type",
+            volume=0.1,
+            price=1.0850,
+        )
+
+    # Setting an unknown order type after construction is also rejected.
+    order = mb.ReplayOrder(
+        client_order_id="rep-good",
+        symbol="EURUSD",
+        order_type="buy",
+        volume=0.1,
+        price=1.0850,
+    )
+    with pytest.raises(ValueError, match="unknown replay order type"):
+        order.order_type = "not_a_real_type"
+
+    # Valid order types are accepted.
+    for ot in (
+        "buy",
+        "sell",
+        "buy_limit",
+        "sell_limit",
+        "buy_stop",
+        "sell_stop",
+        "buy_stop_limit",
+        "sell_stop_limit",
+    ):
+        mb.ReplayOrder(
+            client_order_id="rep-ok",
+            symbol="EURUSD",
+            order_type=ot,
+            volume=0.1,
+            price=1.0850,
+        )

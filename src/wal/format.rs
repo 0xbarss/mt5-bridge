@@ -115,8 +115,18 @@ pub(crate) fn write_string<W: Write>(w: &mut W, s: &str) -> std::io::Result<()> 
     w.write_all(s.as_bytes())
 }
 /// Read a length-prefixed UTF-8 string.
+///
+/// The length field is bounded by [`MAX_WAL_ALLOCATION`] so a corrupt or
+/// adversarial WAL frame cannot trigger an out-of-memory allocation before
+/// the payload bounds are validated.
 pub(crate) fn read_string<R: Read>(r: &mut R) -> std::io::Result<String> {
     let len = read_u32(r)? as usize;
+    if len > MAX_WAL_ALLOCATION {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("string length {len} exceeds max allocation {MAX_WAL_ALLOCATION}"),
+        ));
+    }
     let mut b = vec![0u8; len];
     r.read_exact(&mut b)?;
     String::from_utf8(b).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
@@ -166,17 +176,31 @@ pub(crate) fn write_vec<W: Write, F: FnMut(&mut W, &T) -> std::io::Result<()>, T
 }
 
 /// Read a length-prefixed vector.
+///
+/// The length field is bounded by [`MAX_WAL_ALLOCATION`] so a corrupt or
+/// adversarial WAL frame cannot trigger an out-of-memory allocation before
+/// the payload bounds are validated.
 pub(crate) fn read_vec<R: Read, F: FnMut(&mut R) -> std::io::Result<T>, T>(
     r: &mut R,
     mut f: F,
 ) -> std::io::Result<Vec<T>> {
     let len = read_u32(r)? as usize;
+    if len > MAX_WAL_ALLOCATION {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("vector length {len} exceeds max allocation {MAX_WAL_ALLOCATION}"),
+        ));
+    }
     let mut out = Vec::with_capacity(len);
     for _ in 0..len {
         out.push(f(r)?);
     }
     Ok(out)
 }
+
+/// Maximum allocation size for a single length-prefixed string or vector read
+/// from a WAL frame. Prevents out-of-memory from corrupt length fields.
+const MAX_WAL_ALLOCATION: usize = 16 * 1024 * 1024;
 
 /// Read a length-prefixed string from a slice, bounding the allocation by the
 /// remaining bytes so an attacker-controlled length field cannot trigger an
@@ -795,5 +819,65 @@ impl WalConfig {
     pub fn with_migrate_legacy_json(mut self, migrate: bool) -> Self {
         self.migrate_legacy_json = migrate;
         self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::disallowed_methods)]
+    use super::*;
+    use std::io::{Cursor, Read};
+
+    #[test]
+    fn read_string_rejects_oversized_length() {
+        // A length field larger than MAX_WAL_ALLOCATION must be rejected
+        // before any allocation is attempted.
+        let mut buf = Vec::new();
+        buf.extend_from_slice(&(MAX_WAL_ALLOCATION + 1).to_le_bytes());
+        let mut r = Cursor::new(buf);
+        let err = read_string(&mut r).unwrap_err();
+        assert!(err.to_string().contains("exceeds max allocation"));
+    }
+
+    #[test]
+    fn read_vec_rejects_oversized_length() {
+        // A length field larger than MAX_WAL_ALLOCATION must be rejected
+        // before any allocation is attempted.
+        let mut buf = Vec::new();
+        buf.extend_from_slice(&(MAX_WAL_ALLOCATION + 1).to_le_bytes());
+        let mut r = Cursor::new(buf);
+        let err = read_vec(&mut r, |r| {
+            let mut b = [0u8; 1];
+            r.read_exact(&mut b)?;
+            Ok(b[0])
+        })
+        .unwrap_err();
+        assert!(err.to_string().contains("exceeds max allocation"));
+    }
+
+    #[test]
+    fn read_string_accepts_valid_length() {
+        let s = b"hello";
+        let mut buf = Vec::new();
+        buf.extend_from_slice(&(s.len() as u32).to_le_bytes());
+        buf.extend_from_slice(s);
+        let mut r = Cursor::new(buf);
+        let result = read_string(&mut r).unwrap();
+        assert_eq!(result, "hello");
+    }
+
+    #[test]
+    fn read_vec_accepts_valid_length() {
+        let mut buf = Vec::new();
+        buf.extend_from_slice(&3u32.to_le_bytes());
+        buf.extend_from_slice(&[1u8, 2, 3]);
+        let mut r = Cursor::new(buf);
+        let result: Vec<u8> = read_vec(&mut r, |r| {
+            let mut b = [0u8; 1];
+            r.read_exact(&mut b)?;
+            Ok(b[0])
+        })
+        .unwrap();
+        assert_eq!(result, vec![1, 2, 3]);
     }
 }

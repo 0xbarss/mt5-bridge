@@ -44,6 +44,7 @@ void HandleCalendarEvents(long h, const uchar &payload[], uint len) {
         }
 
         PackU64(data, (ulong)values[i].id);
+        // Calendar event times are broker server time; normalize only when UTC conversion is enabled.
         PackI64(data, (long)ConvertServerTimeToUTC(values[i].time));
         PackStr(data, country);
         PackStr(data, currency);

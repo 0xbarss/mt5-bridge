@@ -102,7 +102,7 @@ Error codes (`status < 0`):
 | `22` | `CMD_SYMBOLS_TOTAL` | Req → Resp | Return total number of symbols available. |
 | `23` | `CMD_SYMBOLS_GET` | Req → Resp | Paged symbol list: repeated `[u32 payload_len][wide symbol payload]` entries, where each payload matches the `CMD_SYM_INFO` response. |
 | `24` | `CMD_SYMBOL_SELECT` | Req → Resp | Select/deselect a symbol in Market Watch. |
-| `25` | `CMD_CALENDAR_EVENTS` | Req → Resp | Economic calendar events in a UTC time window. |
+| `25` | `CMD_CALENDAR_EVENTS` | Req → Resp | Economic calendar events in a UTC time window; event timestamps are UTC when `InpConvertToUTC` is enabled and raw server time when disabled. |
 | `26` | `CMD_CALENDAR_COUNTRIES` | Req → Resp | Countries that have calendar events. |
 | `27` | `CMD_STATS` | Req → Resp | Bridge statistics snapshot (`Mt5Stats`, 64 bytes packed). |
 | `28` | `CMD_TERMINAL_INFO` | Req → Resp | Query terminal status, capabilities, connectivity, and paths (46-byte fixed prefix + 6 length-prefixed strings). |

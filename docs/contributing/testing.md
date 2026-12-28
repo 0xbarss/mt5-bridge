@@ -49,14 +49,23 @@ Before running live tests, confirm:
 CI does not install MetaTrader 5 or compile the EA, so MQL5 test EAs must be compiled locally with MetaEditor64 under Wine and require `0 errors, 0 warnings`. The MQL5 test scripts live in `mql5/Tests/` and include `../Include/Mt5Bridge/...`, so they must be synced to the MetaTrader `MQL5/Tests/` directory (one level below `MQL5/`) for MetaEditor64 to resolve includes.
 
 ```bash
-# Sync MQL5 test scripts into the Wine MetaTrader MQL5/Tests/ directory
-MQL5_TESTS="$HOME/.wine/drive_c/Program Files/MetaTrader 5/MQL5/Tests"
-mkdir -p "$MQL5_TESTS"
-cp mql5/Tests/*.mq5 "$MQL5_TESTS/"
+# Sync MQL5 includes and test scripts into the Wine MetaTrader tree
+MQL5_DIR="$HOME/.wine/drive_c/Program Files/MetaTrader 5"
+mkdir -p "$MQL5_DIR/MQL5/Tests"
+cp mql5/Include/Mt5Bridge/*.mqh "$MQL5_DIR/MQL5/Include/Mt5Bridge/"
+cp mql5/Tests/*.mq5 "$MQL5_DIR/MQL5/Tests/"
 
-# Compile each test EA with MetaEditor64 (0 errors, 0 warnings expected)
-wine "C:\\Program Files\\MetaTrader 5\\MetaEditor64.exe" /compile:"$MQL5_TESTS/test_order_inflight.mq5"
+# Run MetaEditor64 from the install directory with relative Windows paths.
+cd "$MQL5_DIR"
+wine MetaEditor64.exe /compile:"MQL5\\Experts\\mt5_bridge.mq5"
+wine MetaEditor64.exe /compile:"MQL5\\Services\\mt5_bridge_service.mq5"
+wine MetaEditor64.exe /compile:"MQL5\\Tests\\test_market_data_utc.mq5"
+
+# Confirm the result in the UTF-16 compiler log; MetaEditor's exit status is unreliable.
+iconv -f UTF-16LE -t UTF-8 logs/metaeditor.log | tail -20
 ```
+
+Run MetaEditor from the MetaTrader install directory with relative `MQL5\...` paths; absolute `/compile:` paths containing spaces can be silently ignored. Do not rely on MetaEditor's exit code (it may be non-zero even after a successful compile); verify each log line reports `0 errors, 0 warnings`.
 
 The test EAs are self-contained deterministic regression suites (they run `OnStart` and `Print` PASS/FAIL checks) and do not require a live broker connection or terminal login to compile and execute.
 

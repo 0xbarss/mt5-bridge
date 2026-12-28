@@ -1092,9 +1092,27 @@ long GetServerUtcOffset(datetime t) {
     return ExpectedServerUtcOffset(t);
 }
 
+// Applies a server-to-UTC offset only when UTC conversion is enabled.
+datetime ConvertServerTimeToUTCWithConfig(datetime t, bool convert_to_utc, long offset_seconds) {
+    if (!convert_to_utc) return t;
+    return (datetime)((long)t - offset_seconds);
+}
+
 datetime ConvertServerTimeToUTC(datetime t) {
-    long sec_diff = GetServerUtcOffset(t);
-    return (datetime)((long)t - sec_diff);
+    return ConvertServerTimeToUTCWithConfig(t, InpConvertToUTC, GetServerUtcOffset(t));
+}
+
+// Normalizes a broker-server tick timestamp to UTC milliseconds when conversion is enabled.
+long ConvertTickTimeMscToUTCWithConfig(datetime tick_time, long tick_time_msc,
+                                       bool convert_to_utc, long offset_seconds) {
+    long tick_ms = tick_time_msc > 0 ? tick_time_msc : (long)tick_time * 1000;
+    if (!convert_to_utc) return tick_ms;
+    return tick_ms - offset_seconds * 1000;
+}
+
+long ConvertTickTimeMscToUTC(datetime tick_time, long tick_time_msc) {
+    return ConvertTickTimeMscToUTCWithConfig(tick_time, tick_time_msc,
+                                             InpConvertToUTC, GetServerUtcOffset(tick_time));
 }
 
 // Current server time in epoch milliseconds, normalized to UTC when InpConvertToUTC is enabled.

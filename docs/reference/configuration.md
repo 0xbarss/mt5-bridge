@@ -29,7 +29,7 @@ Set these in the EA inputs when attaching to a chart in MT5. All values can be o
 | `InpKillSwitchMaxDrawdownPct` | `double` | `0.0` | Max drawdown from day-start equity as a fraction before auto-trip (`0` disables; `0.05` = 5%). |
 | `InpRequireStopLoss` | `bool` | `true` | Reject orders without a stop loss (`sl = 0`). Set `false` to allow unprotected orders when the strategy manages its own protection externally. |
 | `InpPipeSDDL` | `string` | `"D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;OW)"` | SDDL restricting pipe access to owner, SYSTEM, and admins (Windows only). |
-| `InpConvertToUTC` | `bool` | `true` | Convert broker history/tick timestamps to UTC. Set `false` for raw broker server timestamps. |
+| `InpConvertToUTC` | `bool` | `true` | Convert broker history, tick, symbol-tick snapshot, and calendar timestamps to UTC. Set `false` for raw broker server timestamps. |
 | `InpTimerIntervalMs` | `int` | `1` | EA timer / pipe-drain loop frequency in ms. Lower = more responsive, higher CPU. |
 | `InpMaxRequestsPerTimer` | `int` | `64` | Max requests serviced per timer tick. |
 | `InpMaxTimerBudgetUs` | `uint` | `5000` | Max execution budget per timer tick in µs. |

@@ -41,6 +41,7 @@ use pyo3::types::PyBytes;
 use pyo3::types::{PyList, PyType};
 use pyo3::Py;
 
+use mt5_bridge::analytics::{DailyPnL, Drawdown, PortfolioAnalytics, SymbolExposure, WinRate};
 use mt5_bridge::client::{Mt5Client, Mt5Manager, TerminalConfig, TerminalHandle, TerminalStatus};
 use mt5_bridge::error::Mt5Error;
 use mt5_bridge::types::{
@@ -2460,6 +2461,214 @@ fn parse_order_requests_list(requests: &[Bound<'_, PyAny>]) -> PyResult<Vec<Orde
     requests.iter().map(parse_order_request_dict).collect()
 }
 
+/// Net exposure for a single symbol.
+#[pyclass(name = "SymbolExposure")]
+#[derive(Clone, Default)]
+pub struct PySymbolExposure {
+    #[pyo3(get, set)]
+    pub symbol: String,
+    #[pyo3(get, set)]
+    pub buy_volume: f64,
+    #[pyo3(get, set)]
+    pub sell_volume: f64,
+    #[pyo3(get, set)]
+    pub net_volume: f64,
+}
+
+#[pymethods]
+impl PySymbolExposure {
+    #[new]
+    fn new() -> Self {
+        Self::default()
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "SymbolExposure(symbol={}, buy_volume={}, sell_volume={}, net_volume={})",
+            self.symbol, self.buy_volume, self.sell_volume, self.net_volume
+        )
+    }
+}
+
+impl From<SymbolExposure> for PySymbolExposure {
+    fn from(s: SymbolExposure) -> Self {
+        Self {
+            symbol: s.symbol,
+            buy_volume: s.buy_volume,
+            sell_volume: s.sell_volume,
+            net_volume: s.net_volume,
+        }
+    }
+}
+
+/// Daily P&L breakdown for a single calendar day.
+#[pyclass(name = "DailyPnL")]
+#[derive(Clone, Default)]
+pub struct PyDailyPnL {
+    #[pyo3(get, set)]
+    pub day: i64,
+    #[pyo3(get, set)]
+    pub realized: f64,
+    #[pyo3(get, set)]
+    pub unrealized: f64,
+    #[pyo3(get, set)]
+    pub total: f64,
+}
+
+#[pymethods]
+impl PyDailyPnL {
+    #[new]
+    fn new() -> Self {
+        Self::default()
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "DailyPnL(day={}, realized={}, unrealized={}, total={})",
+            self.day, self.realized, self.unrealized, self.total
+        )
+    }
+}
+
+impl From<DailyPnL> for PyDailyPnL {
+    fn from(d: DailyPnL) -> Self {
+        Self {
+            day: d.day,
+            realized: d.realized,
+            unrealized: d.unrealized,
+            total: d.total,
+        }
+    }
+}
+
+/// Drawdown statistics from an equity curve.
+#[pyclass(name = "Drawdown")]
+#[derive(Clone, Default)]
+pub struct PyDrawdown {
+    #[pyo3(get, set)]
+    pub peak_equity: f64,
+    #[pyo3(get, set)]
+    pub trough_equity: f64,
+    #[pyo3(get, set)]
+    pub max_drawdown: f64,
+    #[pyo3(get, set)]
+    pub max_drawdown_pct: f64,
+}
+
+#[pymethods]
+impl PyDrawdown {
+    #[new]
+    fn new() -> Self {
+        Self::default()
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "Drawdown(peak_equity={}, trough_equity={}, max_drawdown={}, max_drawdown_pct={})",
+            self.peak_equity, self.trough_equity, self.max_drawdown, self.max_drawdown_pct
+        )
+    }
+}
+
+impl From<Drawdown> for PyDrawdown {
+    fn from(d: Drawdown) -> Self {
+        Self {
+            peak_equity: d.peak_equity,
+            trough_equity: d.trough_equity,
+            max_drawdown: d.max_drawdown,
+            max_drawdown_pct: d.max_drawdown_pct,
+        }
+    }
+}
+
+/// Win rate statistics from deals with determinate P&L.
+#[pyclass(name = "WinRate")]
+#[derive(Clone, Default)]
+pub struct PyWinRate {
+    #[pyo3(get, set)]
+    pub total_trades: u64,
+    #[pyo3(get, set)]
+    pub winning_trades: u64,
+    #[pyo3(get, set)]
+    pub losing_trades: u64,
+    #[pyo3(get, set)]
+    pub win_rate: f64,
+}
+
+#[pymethods]
+impl PyWinRate {
+    #[new]
+    fn new() -> Self {
+        Self::default()
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "WinRate(total_trades={}, winning_trades={}, losing_trades={}, win_rate={})",
+            self.total_trades, self.winning_trades, self.losing_trades, self.win_rate
+        )
+    }
+}
+
+impl From<WinRate> for PyWinRate {
+    fn from(w: WinRate) -> Self {
+        Self {
+            total_trades: w.total_trades,
+            winning_trades: w.winning_trades,
+            losing_trades: w.losing_trades,
+            win_rate: w.win_rate,
+        }
+    }
+}
+
+/// Combined portfolio analytics report.
+#[pyclass(name = "PortfolioAnalyticsReport")]
+pub struct PyPortfolioAnalyticsReport {
+    #[pyo3(get, set)]
+    pub exposure_by_symbol: Vec<Py<PySymbolExposure>>,
+    #[pyo3(get, set)]
+    pub daily_pnl: Vec<Py<PyDailyPnL>>,
+    #[pyo3(get, set)]
+    pub drawdown: Py<PyDrawdown>,
+    #[pyo3(get, set)]
+    pub realized_pnl: f64,
+    #[pyo3(get, set)]
+    pub unrealized_pnl: f64,
+    #[pyo3(get, set)]
+    pub total_pnl: f64,
+    #[pyo3(get, set)]
+    pub win_rate: Py<PyWinRate>,
+}
+
+#[pymethods]
+impl PyPortfolioAnalyticsReport {
+    #[new]
+    fn new(py: Python<'_>) -> PyResult<Self> {
+        Ok(Self {
+            exposure_by_symbol: Vec::new(),
+            daily_pnl: Vec::new(),
+            drawdown: Py::new(py, PyDrawdown::new())?,
+            realized_pnl: 0.0,
+            unrealized_pnl: 0.0,
+            total_pnl: 0.0,
+            win_rate: Py::new(py, PyWinRate::new())?,
+        })
+    }
+
+    fn __repr__(&self, py: Python<'_>) -> String {
+        let wr = self.win_rate.borrow(py);
+        format!(
+            "PortfolioAnalyticsReport(exposure_by_symbol={}, daily_pnl={}, realized_pnl={}, unrealized_pnl={}, total_pnl={}, win_rate={})",
+            self.exposure_by_symbol.len(),
+            self.daily_pnl.len(),
+            self.realized_pnl,
+            self.unrealized_pnl,
+            self.total_pnl,
+            wr.win_rate
+        )
+    }
+}
+
 #[pyclass]
 #[derive(Clone)]
 pub(crate) struct Client {
@@ -3308,6 +3517,71 @@ impl Client {
             py_list.append(PyHistoryOrder::from(h))?;
         }
         Ok(py_list.into_any().unbind())
+    }
+
+    /// Compute portfolio analytics (exposure, P&L, drawdown, win rate) from
+    /// open positions and deal history in `[from, to]` (UTC seconds).
+    ///
+    /// Analytics use open positions plus completed deals including balance
+    /// operations (deposits, withdrawals, commissions, swaps, fees).
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (from, to, magic=None, symbol=None, group=None, ticket=None, position=None))]
+    fn portfolio_analytics<'py>(
+        &self,
+        py: Python<'py>,
+        from: i64,
+        to: i64,
+        magic: Option<u64>,
+        symbol: Option<&str>,
+        group: Option<&str>,
+        ticket: Option<u64>,
+        position: Option<u64>,
+    ) -> PyResult<Py<PyPortfolioAnalyticsReport>> {
+        let positions = py
+            .detach(|| query_positions_filtered(&self.inner, magic, symbol, group, ticket))
+            .map_err(to_py_err)?;
+        let deals = py
+            .detach(|| {
+                query_deals_filtered(
+                    &self.inner,
+                    from,
+                    to,
+                    magic,
+                    symbol,
+                    group,
+                    ticket,
+                    position,
+                )
+            })
+            .map_err(to_py_err)?;
+        let account = py.detach(|| self.inner.account_info()).map_err(to_py_err)?;
+
+        let analytics = PortfolioAnalytics::new(positions, deals, account);
+        let report = analytics.report();
+
+        let exposure_by_symbol: PyResult<Vec<Py<PySymbolExposure>>> = report
+            .exposure_by_symbol
+            .into_iter()
+            .map(|s| Py::new(py, PySymbolExposure::from(s)))
+            .collect();
+        let daily_pnl: PyResult<Vec<Py<PyDailyPnL>>> = report
+            .daily_pnl
+            .into_iter()
+            .map(|d| Py::new(py, PyDailyPnL::from(d)))
+            .collect();
+        let drawdown = Py::new(py, PyDrawdown::from(report.drawdown))?;
+        let win_rate = Py::new(py, PyWinRate::from(report.win_rate))?;
+
+        let py_report = PyPortfolioAnalyticsReport {
+            exposure_by_symbol: exposure_by_symbol?,
+            daily_pnl: daily_pnl?,
+            drawdown,
+            realized_pnl: report.realized_pnl,
+            unrealized_pnl: report.unrealized_pnl,
+            total_pnl: report.total_pnl,
+            win_rate,
+        };
+        Py::new(py, py_report)
     }
 
     /// Return the number of active pending orders.
@@ -5672,6 +5946,11 @@ fn _mt5_bridge_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyHistoryOrder>()?;
     m.add_class::<PyDeal>()?;
     m.add_class::<PyCalendarEvent>()?;
+    m.add_class::<PySymbolExposure>()?;
+    m.add_class::<PyDailyPnL>()?;
+    m.add_class::<PyDrawdown>()?;
+    m.add_class::<PyWinRate>()?;
+    m.add_class::<PyPortfolioAnalyticsReport>()?;
     streaming::register(m)?;
     m.add_function(wrap_pyfunction!(rates_to_arrow, m)?)?;
     m.add_function(wrap_pyfunction!(ticks_to_arrow, m)?)?;

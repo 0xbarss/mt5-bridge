@@ -71,6 +71,11 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 | `BookPosition` | Entry in `PositionBook.open_positions` / `closed_positions` | `position_ticket`, `magic`, `symbol`, `direction`, `volume`, `state`, `stop_loss`, `take_profit`, `entry_price`, `average_entry_price`, `realized_profit`, `deals`, `exit_price`, `exit_time`, `exit_reason` |
 | `BookDeal` | Entry in `BookPosition.deals` | `deal_ticket`, `order_ticket`, `position_ticket`, `time`, `entry`, `direction`, `volume`, `price`, `reason`, `comment` |
 | `BookLevel` | `BookLevel(price=0.0, volume=0.0)` | `price`, `volume` |
+| `SymbolExposure` | `SymbolExposure()` | `symbol`, `buy_volume`, `sell_volume`, `net_volume` |
+| `DailyPnL` | `DailyPnL()` | `day`, `realized`, `unrealized`, `total` |
+| `Drawdown` | `Drawdown()` | `peak_equity`, `trough_equity`, `max_drawdown`, `max_drawdown_pct` |
+| `WinRate` | `WinRate()` | `total_trades`, `winning_trades`, `losing_trades`, `win_rate` |
+| `PortfolioAnalyticsReport` | `PortfolioAnalyticsReport()` | `exposure_by_symbol` (`list[SymbolExposure]`), `daily_pnl` (`list[DailyPnL]`), `drawdown` (`Drawdown`), `realized_pnl`, `unrealized_pnl`, `total_pnl`, `win_rate` (`WinRate`) |
 | `BookSnapshot` | `BookSnapshot(symbol="", time_msc=0, bids=None, asks=None)` | `symbol`, `time_msc`, `bids` (`list[BookLevel]`), `asks` (`list[BookLevel]`); `imbalance(levels)`, `weighted_mid()` |
 | `BookStream` | `BookStream(symbol, throttle_ms=100)` | `on_event(event)`, `snapshot(time_msc)`, `maybe_emit(time_msc)`, `reset()`, `bid_levels`, `ask_levels` |
 | `WalConfig` | `WalConfig()` | `max_wal_entries`, `max_wal_bytes`, `sync_intent`, `migrate_legacy_json`; builders `with_max_entries`, `with_max_bytes`, `with_sync_intent`, `with_migrate_legacy_json` |
@@ -197,6 +202,7 @@ For full lifecycle streaming examples (`session_state_stream()`, `subscribe_disc
 | `client.positions()` | `list[PyPosition]` | Open positions |
 | `client.pending_orders()` | `list[PyWorkingOrder]` | Working pending orders |
 | `client.deals(from_, to, magic=None, symbol=None, group=None, ticket=None, position=None)` | `list[PyDeal]` | Completed trade deals in a time range, optionally filtered by magic, symbol, symbol group mask, deal ticket, or position id; a ticket or position filter searches all available history, and results are paged automatically |
+| `client.portfolio_analytics(from_, to, magic=None, symbol=None, group=None, ticket=None, position=None)` | `PortfolioAnalyticsReport` | Portfolio analytics: exposure by symbol, daily P&L, drawdown, realized/unrealized/total P&L, win rate from open positions and completed deals in `[from_, to]` |
 | `client.history_deals_total(from_, to)` | `int` | Number of completed trade deals in a UTC time range |
 | `client.history_orders(from_, to, group=None, ticket=None, position=None)` | `list[PyHistoryOrder]` | Historical orders (filled, canceled, expired, rejected), optionally filtered by group mask, ticket, or position id |
 | `client.history_orders_total(from_, to)` | `int` | Number of historical orders in a UTC time range |

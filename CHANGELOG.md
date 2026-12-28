@@ -30,6 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Read-only `wal verify` CLI:** The `wal verify` command now verifies through the read-only `WalOrderStore::verify_file()` entry point — it never creates, truncates, migrates, or writes to the WAL — and exits non-zero with a diagnostic when the WAL is invalid (missing file, corrupt magic/version, or torn tail). Valid WALs report the byte count and exit zero.
 - **MQL5 `HandleStats` payload aligned to `Mt5Stats`:** `CMD_STATS` now packs the full 64-byte `Mt5Stats` wire layout (uptime, request totals, tick/trade/book/bar drops, tick/trade queue depths, last error, protocol version) in `src/ffi.rs::Mt5Stats` field order instead of a 20-byte prefix. Client `stats()` remains client-side local and is documented as such; it is not queried from the EA via `CMD_STATS`.
 
+- **Trade-manager rule persistence, journaling, and SL monotonicity:** Removed trade-management rules are now deleted durably (`OrderStore::delete_trade_rule`) instead of being re-persisted, so they stay removed after restart. Rule-driven break-even/trailing modifications are routed through `OrderManager::modify_order` so each SL change is journaled as a durable `ModifySl` operation before reaching the backend. Break-even and trailing stop-losses only move in the favorable direction (up for buys, down for sells); a stop-loss never moves backwards. Trailing with a missing or zero distance is skipped rather than defaulting to trailing at the current price.
+
 ## [0.9.0] - 2026-12-24
 
 ### Added

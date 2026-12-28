@@ -179,19 +179,38 @@ impl TradeManager {
 
             // --- Trailing stop ---
             if rule.trailing_activated {
-                let trailing = TrailingStop {
-                    distance: rule.trailing_distance.unwrap_or(0.0),
-                    step: rule.trailing_step.unwrap_or(0.0),
-                    activation: rule.trailing_activation.unwrap_or(0.0),
-                };
-                if let Some(candidate) = trailing.candidate_sl(&rule, price) {
-                    new_sl = Some(candidate);
+                // A missing or zero trailing distance is unsafe: it would trail at the
+                // current price (distance = 0) instead of at a configured offset.
+                // Skip trailing for this rule rather than defaulting to zero.
+                let distance = rule.trailing_distance.unwrap_or(0.0);
+                if distance > 0.0 {
+                    let trailing = TrailingStop {
+                        distance,
+                        step: rule.trailing_step.unwrap_or(0.0),
+                        activation: rule.trailing_activation.unwrap_or(0.0),
+                    };
+                    if let Some(candidate) = trailing.candidate_sl(&rule, price) {
+                        new_sl = Some(candidate);
+                    }
                 }
             }
 
             let Some(candidate_sl) = new_sl else {
                 continue;
             };
+
+            // Enforce monotonic SL movement: stop-loss only moves in the favorable
+            // direction. Buy: SL moves up (higher price). Sell: SL moves down (lower
+            // price). A rule with no SL yet (stop_loss == 0.0) accepts any initial SL,
+            // since some protection is better than none.
+            let sl_improves = if is_buy {
+                candidate_sl > rule.stop_loss || rule.stop_loss == 0.0
+            } else {
+                candidate_sl < rule.stop_loss || rule.stop_loss == 0.0
+            };
+            if !sl_improves {
+                continue;
+            }
 
             // Skip if no meaningful change.
             if (candidate_sl - rule.stop_loss).abs() < crate::constants::PRICE_TOLERANCE {
@@ -215,10 +234,11 @@ impl TradeManager {
                 }
             }
 
-            // Apply the modification via the backend.
-            self.backend.order_modify_with_magic(
+            // Apply the modification via the OrderManager so the SL/TP change is
+            // journaled as a durable ModifySl operation before reaching the backend.
+            self.manager.modify_order(
+                self.backend.as_ref(),
                 rule.ticket,
-                self.manager.magic().get(),
                 Level::Set(candidate_sl),
                 Level::Keep,
                 Level::Keep,
@@ -251,16 +271,14 @@ impl TradeManager {
     }
 
     /// Remove the rule for `client_order_id` (called internally on `OrderEvent::Closed`).
-    fn remove_rule(&self, client_order_id: &str, symbol: &str) {
+    fn remove_rule(&self, client_order_id: &str, _symbol: &str) {
         let Ok(mut guard) = self.rules.lock() else {
             return;
         };
         if let Some((rule, _)) = guard.remove(client_order_id) {
             if let Some(store) = &self.store {
-                // Re-persist the rule with its current state; the WAL keeps a
-                // last-write-wins record per client order ID, and on restart rules
-                // for terminal orders are ignored by `check_rules`.
-                let _ = store.record_trade_rule(symbol, &rule);
+                // Delete the persisted rule so it does not resurrect on restart.
+                let _ = store.delete_trade_rule(&rule.symbol, &rule.client_order_id);
             }
         }
     }

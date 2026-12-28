@@ -65,6 +65,15 @@ pub trait OrderStore: Send {
         Ok(Vec::new())
     }
 
+    /// Remove a persisted trade rule for `symbol` / `client_order_id`.
+    ///
+    /// The default implementation is a no-op: stores that do not support rule deletion
+    /// (e.g. `JsonFileStore`) silently accept. [`crate::WalOrderStore`] appends a deletion
+    /// marker so the rule does not reappear after restart.
+    fn delete_trade_rule(&self, _symbol: &str, _client_order_id: &str) -> Result<()> {
+        Ok(())
+    }
+
     /// Journal a lifecycle operation intent (close, modify, cancel, close-by).
     ///
     /// The default implementation accepts and discards the record; stores that

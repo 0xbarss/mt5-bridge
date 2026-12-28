@@ -12,8 +12,8 @@ use crate::wal::format::{
     encode_position_record, encode_string_vec, encode_tracked_order, encode_trade_rule, io_err,
     le_u32, le_u64, read_i64, read_string_from_slice, read_u32, read_u64, read_u8,
     read_vec_from_slice, write_string, write_u32, write_u8, FRAME_HEADER_SIZE, REC_INTENT,
-    REC_OPERATION, REC_POSITION, REC_PRUNE, REC_SNAPSHOT, REC_TRADE_RULE, REC_UPDATE,
-    WAL_HEADER_SIZE, WAL_MAGIC, WAL_VERSION,
+    REC_OPERATION, REC_POSITION, REC_PRUNE, REC_SNAPSHOT, REC_TRADE_RULE, REC_TRADE_RULE_DELETE,
+    REC_UPDATE, WAL_HEADER_SIZE, WAL_MAGIC, WAL_VERSION,
 };
 use crate::wal::format::{LoadResult, WalConfig};
 use std::collections::HashMap;
@@ -888,6 +888,16 @@ impl WalOrderStore {
                             trade_rules.retain(|r| r.client_order_id != rule.client_order_id);
                             trade_rules.push(rule);
                         }
+                        REC_TRADE_RULE_DELETE => {
+                            let client_order_id = read_string_from_slice(&mut &payload[..])
+                                .map_err(|e| {
+                                    Mt5Error::PersistenceError(format!(
+                                        "Failed to deserialize trade-rule deletion in WAL '{}': {e}",
+                                        wal_path.display()
+                                    ))
+                                })?;
+                            trade_rules.retain(|r| r.client_order_id != client_order_id);
+                        }
                         REC_OPERATION => {
                             let op = decode_operation(&payload).map_err(|e| {
                                 Mt5Error::PersistenceError(format!(
@@ -1024,6 +1034,15 @@ impl WalOrderStore {
         let bytes = encode_trade_rule(rule).map_err(|e| Mt5Error::Other(e.to_string()))?;
         let mut inner = self.inner.lock_recover();
         Self::append_entry(&mut inner, REC_TRADE_RULE, &bytes, false)
+    }
+
+    /// Journal a deletion marker for `client_order_id` so the rule does not
+    /// reappear on restart.
+    pub fn delete_trade_rule(&self, _symbol: &str, client_order_id: &str) -> Result<()> {
+        let mut buf = Vec::new();
+        write_string(&mut buf, client_order_id).map_err(|e| Mt5Error::Other(e.to_string()))?;
+        let mut inner = self.inner.lock_recover();
+        Self::append_entry(&mut inner, REC_TRADE_RULE_DELETE, &buf, false)
     }
 
     pub fn load_trade_rules(&self, symbol: &str) -> Result<Vec<TradeRule>> {

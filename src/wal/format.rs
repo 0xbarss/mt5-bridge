@@ -26,6 +26,7 @@ pub const REC_PRUNE: u8 = 0x04;
 pub const REC_POSITION: u8 = 0x05;
 pub const REC_TRADE_RULE: u8 = 0x06;
 pub const REC_OPERATION: u8 = 0x07;
+pub const REC_TRADE_RULE_DELETE: u8 = 0x08;
 
 pub const FLAG_SYNC: u8 = 0x01;
 

@@ -32,6 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Trade-manager rule persistence, journaling, and SL monotonicity:** Removed trade-management rules are now deleted durably (`OrderStore::delete_trade_rule`) instead of being re-persisted, so they stay removed after restart. Rule-driven break-even/trailing modifications are routed through `OrderManager::modify_order` so each SL change is journaled as a durable `ModifySl` operation before reaching the backend. Break-even and trailing stop-losses only move in the favorable direction (up for buys, down for sells); a stop-loss never moves backwards. Trailing with a missing or zero distance is skipped rather than defaulting to trailing at the current price.
 
+- **PositionBook reconciliation and reversal deal handling:** `DEAL_ENTRY_INOUT` (reversal) now closes the existing position fully and opens a new reversed position with correct volume and entry price; `DEAL_ENTRY_OUT_BY` (closed by opposite position) is handled explicitly as an exit. Magic filter no longer passes `deal_magic == 0` when a strategy magic is configured. Direction is validated on `In` adds to existing positions. Missing positions are closed (not left in `Unknown`) when absent from a broker snapshot. `TrackedOrder` treats `InOut`/`OutBy` as exit deals, not entry fills.
+
 ## [0.9.0] - 2026-12-24
 
 ### Added

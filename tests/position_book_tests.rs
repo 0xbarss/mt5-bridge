@@ -434,9 +434,10 @@ fn test_broker_snapshot_reconciliation_complex() {
     assert_eq!(pos_9001.stop_loss, 1.0750);
     assert_eq!(pos_9001.take_profit, 1.0950);
 
-    // 2. Position 9002 transitioned to Unknown
-    let pos_9002 = book.get(9002).unwrap();
-    assert_eq!(pos_9002.state, PositionState::Unknown);
+    // 2. Position 9002 is missing from broker snapshot -> closed cleanly
+    assert!(book.get(9002).is_none());
+    let closed_9002 = book.get_closed(9002).unwrap();
+    assert_eq!(closed_9002.state, PositionState::Closed);
 
     // 3. Position 9003 was discovered and opened
     let pos_9003 = book.get(9003).unwrap();
@@ -445,8 +446,8 @@ fn test_broker_snapshot_reconciliation_complex() {
     assert_eq!(pos_9003.symbol, "USDJPY");
 
     assert_eq!(transitions.len(), 3);
-    assert_eq!(book.open_positions().len(), 3); // 9001, 9002(Unknown), 9003
-    assert!(book.has_unknown());
+    assert_eq!(book.open_positions().len(), 2); // 9001 and 9003 only (9002 closed)
+    assert!(!book.has_unknown());
 }
 
 #[test]

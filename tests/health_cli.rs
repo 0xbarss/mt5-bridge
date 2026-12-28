@@ -76,6 +76,88 @@ fn no_subcommand_shows_help_and_errors() {
         .stderr(predicate::str::contains("Usage"));
 }
 
+/// `doctor` runs offline (no `--connect`) and reports warn-level checks for
+/// the unavailable connection slots plus a reconciliation check; it must not
+/// panic or require a live MT5 terminal. It exits non-zero because the report
+/// is unhealthy without a live connection, which is expected.
+#[test]
+fn doctor_offline_reports_checks_without_live_connection() {
+    mt5_bridge()
+        .args(["doctor"])
+        .assert()
+        .failure()
+        .stdout(predicate::str::contains("[WARN] pipe"))
+        .stdout(predicate::str::contains("[WARN] protocol"))
+        .stdout(predicate::str::contains("[WARN] account"))
+        .stdout(predicate::str::contains("[WARN] stats"))
+        .stdout(predicate::str::contains("[WARN] reconciliation"))
+        .stdout(predicate::str::contains("overall: unhealthy"))
+        .stderr(predicate::str::contains("doctor reports unhealthy status"));
+}
+
+/// `doctor --wal` verifies a WAL store read-only and reports the wal check.
+/// Gated on `wal` because it exercises [`WalOrderStore`] to build a fixture.
+/// Without `--connect` the overall report is unhealthy, so the command exits
+/// non-zero; the wal check line itself is what is asserted.
+#[cfg(feature = "wal")]
+mod doctor_wal_tests {
+    use predicates::prelude::*;
+    use std::fs;
+    use std::path::PathBuf;
+
+    use mt5_bridge::{OrderRequest, OrderStore, TrackedOrder, WalOrderStore};
+
+    use super::mt5_bridge;
+
+    fn temp_wal_path(name: &str) -> PathBuf {
+        std::env::temp_dir().join(format!(
+            "mt5_cli_doctor_wal_{}_{}.wal",
+            name,
+            std::process::id()
+        ))
+    }
+
+    fn cleanup(path: &PathBuf) {
+        let _ = fs::remove_file(path);
+        let _ = fs::remove_file(path.with_extension("snap"));
+    }
+
+    fn write_valid_wal(path: &PathBuf) {
+        let store = WalOrderStore::open(path).unwrap();
+        let req = OrderRequest::buy("EURUSD", 0.5);
+        let order = TrackedOrder::new(&req, "doctor-wal-1");
+        store.record_intent(&order).unwrap();
+        store.flush().unwrap();
+        drop(store);
+    }
+
+    #[test]
+    fn doctor_with_wal_reports_wal_check_ok() {
+        let path = temp_wal_path("valid");
+        write_valid_wal(&path);
+        mt5_bridge()
+            .args(["doctor", "--wal", path.to_str().unwrap()])
+            .assert()
+            .failure()
+            .stdout(predicate::str::contains("[OK] wal"))
+            .stdout(predicate::str::contains("overall: unhealthy"));
+        cleanup(&path);
+    }
+
+    #[test]
+    fn doctor_with_wal_reports_wal_check_fail_on_missing() {
+        let path = temp_wal_path("missing");
+        let _ = fs::remove_file(&path);
+        mt5_bridge()
+            .args(["doctor", "--wal", path.to_str().unwrap()])
+            .assert()
+            .failure()
+            .stdout(predicate::str::contains("[FAIL] wal"))
+            .stdout(predicate::str::contains("overall: unhealthy"));
+        cleanup(&path);
+    }
+}
+
 /// `wal verify` must be read-only: it never creates, truncates, migrates, or
 /// writes to the WAL, and exits non-zero when the WAL is invalid.
 /// Gated on `wal` because it exercises [`WalOrderStore`] to build fixtures.

@@ -20,7 +20,7 @@ Entry point to all `mt5-bridge` documentation. Choose the path that matches what
 | Migrate from the official `MetaTrader5` package | [MetaTrader5 Migration Guide](migration/from-metatrader5.md) |
 | Async streaming and events | [Python API](reference/python-api.md) → Async Client → Event System |
 | Multi-terminal dispatch | [Python API](reference/python-api.md) → Multi-Terminal Manager |
-| Go live on a real account | [Going-Live Checklist](guides/going-live-checklist.md) (planned) |
+| Go live on a real account | [Going-Live Checklist](guides/going-live-checklist.md) |
 
 ## I want to trade from Rust
 

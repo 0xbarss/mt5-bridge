@@ -1,6 +1,6 @@
 # Code Examples
 
-This page maps each Rust example in `examples/01…15.rs` to the capability it demonstrates and the `cargo run` command to try it.
+This page maps each Rust example in `examples/01…16.rs` to the capability it demonstrates and the `cargo run` command to try it.
 
 ## Example Index
 
@@ -21,6 +21,7 @@ This page maps each Rust example in `examples/01…15.rs` to the capability it d
 | 13 | [`examples/13_calendar.rs`](../examples/13_calendar.rs) | Economic calendar events and country list | `cargo run --example 13_calendar` |
 | 14 | [`examples/14_subscriptions.rs`](../examples/14_subscriptions.rs) | Register and unregister tick/trade/book/bar subscriptions | `cargo run --example 14_subscriptions` |
 | 15 | [`examples/15_filtered_queries.rs`](../examples/15_filtered_queries.rs) | Query positions/orders/deals filtered by magic + symbol | `cargo run --example 15_filtered_queries` |
+| 16 | [`examples/16_order_send_async.rs`](../examples/16_order_send_async.rs) | Fire-and-forget async order submission via `order_send_async` (live Wine smoke test) | `cargo run --example 16_order_send_async` |
 
 ## Python Examples
 

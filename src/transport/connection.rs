@@ -642,22 +642,46 @@ impl PipeConnection {
             req_id = self.shared.next_req_id.fetch_add(1, Ordering::Relaxed);
         }
 
-        let mut writer = self.writer.lock().await;
+        let deadline = tokio::time::Instant::now() + self.config.order_timeout;
+
+        let mut writer = match tokio::time::timeout_at(deadline, self.writer.lock()).await {
+            Ok(guard) => guard,
+            Err(_) => {
+                return Err(Mt5Error::TransmissionFailed(format!(
+                    "Timed out waiting for pipe writer before sending {cmd:?}"
+                )))
+            }
+        };
         if !self.is_alive() {
             return Err(Mt5Error::TransmissionFailed(
                 "Bridge pipe is disconnected".to_string(),
             ));
         }
 
-        write_frame(
-            &mut *writer,
-            PacketKind::Request,
-            cmd as u16,
-            status,
-            req_id,
-            payload,
+        let write_result = match tokio::time::timeout_at(
+            deadline,
+            write_frame(
+                &mut *writer,
+                PacketKind::Request,
+                cmd as u16,
+                status,
+                req_id,
+                payload,
+            ),
         )
-        .await?;
+        .await
+        {
+            Ok(result) => result,
+            Err(_) => Err(Mt5Error::Timeout {
+                operation: format!("write {cmd:?} request frame"),
+            }),
+        };
+        drop(writer);
+
+        if let Err(err) = write_result {
+            self.kill().await;
+            return Err(err);
+        }
 
         #[cfg(windows)]
         if let Some(ev) = &self.wake_event {
@@ -790,6 +814,47 @@ mod tests {
 
         conn.kill().await;
         assert!(!conn.is_alive());
+    }
+
+    #[tokio::test]
+    async fn send_request_nowait_times_out_on_stalled_pipe_and_kills_connection() {
+        let (client_stream, _server_stream) = tokio::io::duplex(16);
+        let config = ConnectionConfig {
+            order_timeout: Duration::from_millis(50),
+            ..ConnectionConfig::default()
+        };
+        let conn = PipeConnection::from_stream(client_stream, config, None);
+
+        let payload = vec![0xABu8; 256];
+        let err = conn
+            .send_request_nowait(ProtocolCmd::OrderSend, PIPE_FLAG_ORDER_ASYNC, &payload)
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(err, Mt5Error::Timeout { .. }),
+            "expected Timeout, got {err:?}"
+        );
+        assert!(!conn.is_alive());
+    }
+
+    #[tokio::test]
+    async fn send_request_nowait_writer_lock_timeout_returns_transmission_failed() {
+        let (client_stream, _server_stream) = tokio::io::duplex(1024);
+        let config = ConnectionConfig {
+            order_timeout: Duration::from_millis(30),
+            ..ConnectionConfig::default()
+        };
+        let conn = PipeConnection::from_stream(client_stream, config, None);
+
+        let _held_lock = conn.writer.lock().await;
+        let err = conn
+            .send_request_nowait(ProtocolCmd::OrderSend, PIPE_FLAG_ORDER_ASYNC, b"order")
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(err, Mt5Error::TransmissionFailed(_)),
+            "expected TransmissionFailed, got {err:?}"
+        );
     }
 
     #[tokio::test]

@@ -78,7 +78,7 @@ Error codes (`status < 0`):
 
 | ID | Constant | Direction | Payload Description |
 | :---: | :--- | :---: | :--- |
-| `1` | `CMD_INIT` | Req → Resp | Handshake: login (`int64`), secret (`string`), server (`string`), protocol version (`int32 = 10`). |
+| `1` | `CMD_INIT` | Req → Resp | Handshake: request is login (`int64`), secret (`string`), server (`string`), protocol version (`u32 = 10`); success response is capabilities (`u32` bitmask) plus negotiated protocol version (`u32`). Both sides reject protocol version mismatches. |
 | `2` | `CMD_SHUTDOWN` | Req → Resp | Clean disconnect and pipe teardown. |
 | `3` | `CMD_RATES` | Req → Resp | Historical OHLCV query: symbol, timeframe, from UTC, to UTC, max bars. |
 | `4` | `CMD_ACCOUNT` | Req → Resp | Query full account info: settings, balances, margin, and broker details (151-byte fixed prefix + 4 length-prefixed strings). |
@@ -123,7 +123,7 @@ Error codes (`status < 0`):
 
 ## 4. Capability Bitmask
 
-The EA advertises supported optional features as a `uint32` bitmask in the trailing payload of the `CMD_INIT` success response. The Rust client reads this during the handshake and verifies required capabilities are present.
+The EA advertises supported optional features as a `uint32` capability bitmask followed by a `uint32` protocol version in the `CMD_INIT` success response. The Rust client reads both during the handshake, rejects missing or mismatched protocol versions, and verifies required capabilities are present.
 
 | Bit | Value | Constant | Feature |
 | :-: | :---: | :--- | :--- |

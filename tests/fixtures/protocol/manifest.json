@@ -36,7 +36,7 @@
     },
     {
       "file": "v10_handshake_init_response.bin",
-      "description": "CMD_INIT handshake response frame with capability bitmask",
+      "description": "CMD_INIT handshake response frame with capability bitmask and protocol version",
       "kind": "response",
       "cmd": 1,
       "cmd_name": "CMD_INIT",
@@ -47,9 +47,14 @@
           "name": "capabilities",
           "type": "u32",
           "value": 255
+        },
+        {
+          "name": "proto_ver",
+          "type": "u32",
+          "value": 10
         }
       ],
-      "total_size": 20
+      "total_size": 24
     },
     {
       "file": "v10_ping_request.bin",

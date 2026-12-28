@@ -105,7 +105,7 @@ fn perform_handshake(
     match outcome {
         RequestOutcome::Responded { status: 1, payload } => {
             if payload.len() < 8 {
-                return Ok(0);
+                return Err(Mt5Error::InitFailed(-1));
             }
             let capabilities = u32::from_le_bytes([payload[0], payload[1], payload[2], payload[3]]);
             let server_protocol =
@@ -767,10 +767,23 @@ impl DirectClient {
         let payload = Self::encode_order_send_payload(req);
 
         let conn = self.connection_for(ProtocolCmd::OrderSend);
-        let req_id = self.runtime.block_on(async move {
+        let req_id = match self.runtime.block_on(async move {
             conn.send_request_nowait(ProtocolCmd::OrderSend, PIPE_FLAG_ORDER_ASYNC, &payload)
                 .await
-        })??;
+        }) {
+            Ok(Ok(req_id)) => req_id,
+            Ok(Err(Mt5Error::Timeout { operation })) => {
+                return Err(Mt5Error::UnknownExecutionState {
+                    symbol: req.symbol.clone(),
+                    client_order_id: req.client_order_id.clone(),
+                    description: format!(
+                        "Async order write timed out ({operation}); execution outcome is unknown. Reconcile broker state before retrying."
+                    ),
+                });
+            }
+            Ok(Err(err)) => return Err(err),
+            Err(err) => return Err(err),
+        };
 
         Ok(req_id as u64)
     }
@@ -1207,11 +1220,11 @@ impl DirectClient {
         off += 4;
 
         let level_size = std::mem::size_of::<Mt5BookLevel>();
-        if payload.len() < off + count * level_size {
+        let remaining = payload.len().saturating_sub(off);
+        if count > remaining / level_size {
             return Err(Mt5Error::Other(format!(
                 "book snapshot payload too short: need {} levels, {} bytes remaining for symbol {symbol}",
-                count,
-                payload.len() - off
+                count, remaining
             )));
         }
 
@@ -3371,6 +3384,127 @@ mod tests {
         );
 
         client.shutdown().unwrap();
+        server_thread.join().unwrap();
+    }
+
+    #[test]
+    fn book_get_rejects_count_exceeding_remaining_payload() {
+        use crate::client::Mt5Client;
+        use crate::protocol::{read_frame, write_frame};
+        let (client_stream, mut server_stream) = tokio::io::duplex(64 * 1024);
+        let server_thread = std::thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            rt.block_on(async move {
+                while let Ok(frame) = read_frame(&mut server_stream).await {
+                    let cmd_id = frame.header.id;
+                    let req_id = frame.header.request_id;
+                    if cmd_id == ProtocolCmd::Init as u16 {
+                        let mut init_payload = [0u8; 8];
+                        init_payload[0..4].copy_from_slice(&SUPPORTED_CAPABILITIES.to_le_bytes());
+                        init_payload[4..8].copy_from_slice(&PROTOCOL_VERSION.to_le_bytes());
+                        let _ = write_frame(
+                            &mut server_stream,
+                            PacketKind::Response,
+                            cmd_id,
+                            1,
+                            req_id,
+                            &init_payload,
+                        )
+                        .await;
+                    } else if cmd_id == ProtocolCmd::Shutdown as u16 {
+                        break;
+                    } else if cmd_id == ProtocolCmd::BookGet as u16 {
+                        let payload = u32::MAX.to_le_bytes();
+                        let _ = write_frame(
+                            &mut server_stream,
+                            PacketKind::Response,
+                            cmd_id,
+                            1,
+                            req_id,
+                            &payload,
+                        )
+                        .await;
+                    }
+                }
+            });
+        });
+
+        let client = Mt5Client::from_stream(
+            client_stream,
+            ConnectionConfig::default(),
+            12345,
+            "secret",
+            "Demo-Server",
+            true,
+        )
+        .unwrap();
+
+        let err = client.book_get("EURUSD").unwrap_err();
+        assert!(
+            matches!(&err, Mt5Error::Other(msg) if msg.contains("book snapshot payload too short")),
+            "expected book snapshot payload error, got {err:?}"
+        );
+
+        client.shutdown().unwrap();
+        server_thread.join().unwrap();
+    }
+
+    #[test]
+    fn order_send_async_write_timeout_maps_to_unknown_execution_state() {
+        use crate::client::Mt5Client;
+        use crate::protocol::{read_frame, write_frame};
+        let (client_stream, mut server_stream) = tokio::io::duplex(32);
+        let server_thread = std::thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            rt.block_on(async move {
+                let init = read_frame(&mut server_stream).await.unwrap();
+                let mut init_payload = [0u8; 8];
+                init_payload[0..4].copy_from_slice(&SUPPORTED_CAPABILITIES.to_le_bytes());
+                init_payload[4..8].copy_from_slice(&PROTOCOL_VERSION.to_le_bytes());
+                write_frame(
+                    &mut server_stream,
+                    PacketKind::Response,
+                    init.header.id,
+                    1,
+                    init.header.request_id,
+                    &init_payload,
+                )
+                .await
+                .unwrap();
+                // Stop reading so the client's async order write stalls.
+                tokio::time::sleep(Duration::from_millis(250)).await;
+            });
+        });
+
+        let config = ConnectionConfig {
+            order_timeout: Duration::from_millis(50),
+            ..ConnectionConfig::default()
+        };
+        let client =
+            Mt5Client::from_stream(client_stream, config, 12345, "secret", "Demo-Server", true)
+                .unwrap();
+
+        let mut req = OrderRequest::buy("EURUSD", 0.01);
+        req.client_order_id = Some("cid-timeout".to_string());
+        let err = client.order_send_async(&req).unwrap_err();
+        assert!(
+            matches!(
+                &err,
+                Mt5Error::UnknownExecutionState {
+                    symbol,
+                    client_order_id: Some(client_order_id),
+                    ..
+                } if symbol == "EURUSD" && client_order_id == "cid-timeout"
+            ),
+            "expected UnknownExecutionState with order identity, got {err:?}"
+        );
+        assert!(!client.is_alive());
         server_thread.join().unwrap();
     }
 

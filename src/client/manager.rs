@@ -437,7 +437,10 @@ mod tests {
             let mut should_break = false;
 
             match cmd_id {
-                x if x == ProtocolCmd::Init as u16 => {}
+                x if x == ProtocolCmd::Init as u16 => {
+                    payload.extend_from_slice(&crate::ffi::SUPPORTED_CAPABILITIES.to_le_bytes());
+                    payload.extend_from_slice(&crate::ffi::PROTOCOL_VERSION.to_le_bytes());
+                }
                 x if x == ProtocolCmd::Account as u16 => {
                     payload = encode_account_payload(balance, balance + 50.0, 100.0, &currency);
                 }

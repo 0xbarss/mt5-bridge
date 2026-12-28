@@ -89,9 +89,9 @@ init_request_frame = frame(PKT_REQUEST, CMD_INIT, 0, init_request_id, init_paylo
 
 # ═════════════════════════════════════════════════════════════════════════════
 # 2. Handshake: CMD_INIT response (EA → client)
-# Payload: [u32 capabilities]
+# Payload: [u32 capabilities][u32 protocol_version]
 # ═════════════════════════════════════════════════════════════════════════════
-init_response_payload = struct.pack("<I", SUPPORTED_CAPABILITIES)
+init_response_payload = struct.pack("<II", SUPPORTED_CAPABILITIES, PROTOCOL_VERSION)
 init_response_frame = frame(
     PKT_RESPONSE, CMD_INIT, 1, init_request_id, init_response_payload
 )
@@ -342,7 +342,7 @@ manifest = {
         },
         {
             "file": "v10_handshake_init_response.bin",
-            "description": "CMD_INIT handshake response frame with capability bitmask",
+            "description": "CMD_INIT handshake response frame with capability bitmask and protocol version",
             "kind": "response",
             "cmd": CMD_INIT,
             "cmd_name": "CMD_INIT",
@@ -350,6 +350,7 @@ manifest = {
             "request_id": init_request_id,
             "payload_fields": [
                 {"name": "capabilities", "type": "u32", "value": SUPPORTED_CAPABILITIES},
+                {"name": "proto_ver", "type": "u32", "value": PROTOCOL_VERSION},
             ],
             "total_size": len(init_response_frame),
         },

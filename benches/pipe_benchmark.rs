@@ -10,7 +10,7 @@
 
 use mt5_bridge::ffi::{
     EventType, Mt5Position, Mt5Tick, Mt5TickEvent, Mt5TradeResult, PacketKind, ProtocolCmd,
-    PROTOCOL_VERSION,
+    PROTOCOL_VERSION, SUPPORTED_CAPABILITIES,
 };
 use mt5_bridge::protocol::{read_frame, write_frame, PayloadWriter};
 use mt5_bridge::transport::connection::ConnectionConfig;
@@ -103,6 +103,7 @@ where
 
         if cmd_id == ProtocolCmd::Init as u16 {
             let mut p = PayloadWriter::new();
+            p.push_u32(SUPPORTED_CAPABILITIES);
             p.push_u32(PROTOCOL_VERSION);
             let _ = write_frame(
                 &mut stream,

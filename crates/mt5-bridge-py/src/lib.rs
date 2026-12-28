@@ -30,7 +30,7 @@ use constants::{
 use errors::{stream_err_to_py, to_py_err};
 use numpy_out::{
     bar_to_namedtuple, bars_to_numpy_or_columns, rate_to_namedtuple, rates_to_columns,
-    rates_to_numpy_or_columns, tick_to_namedtuple,
+    rates_to_numpy_or_columns, tick_to_namedtuple, ticks_to_numpy_or_columns,
 };
 
 use std::time::Duration;
@@ -2874,12 +2874,12 @@ impl Client {
         timeframe: PyTimeframeArg,
         start_pos: usize,
         count: usize,
-    ) -> PyResult<Vec<PyRate>> {
+    ) -> PyResult<Py<PyAny>> {
         let tf = parse_timeframe(timeframe)?;
         let rates = py
             .detach(|| self.inner.copy_rates_from_pos(symbol, tf, start_pos, count))
             .map_err(to_py_err)?;
-        Ok(rates.into_iter().map(PyRate::from).collect())
+        rates_to_numpy_or_columns(py, &rates)
     }
 
     /// Fetch up to `count` historical ticks starting from `date_from` (UTC seconds).
@@ -2891,7 +2891,7 @@ impl Client {
         date_from: i64,
         count: usize,
         flags: u32,
-    ) -> PyResult<Vec<PyTick>> {
+    ) -> PyResult<Py<PyAny>> {
         let parsed_flags = parse_copy_ticks_flags(flags)?;
         let ticks = py
             .detach(|| {
@@ -2899,7 +2899,7 @@ impl Client {
                     .copy_ticks_from(symbol, date_from, count, parsed_flags)
             })
             .map_err(to_py_err)?;
-        Ok(ticks.into_iter().map(PyTick::from).collect())
+        ticks_to_numpy_or_columns(py, &ticks)
     }
 
     /// Fetch historical ticks within `[date_from, date_to]` (UTC seconds).
@@ -2911,7 +2911,7 @@ impl Client {
         date_from: i64,
         date_to: i64,
         flags: u32,
-    ) -> PyResult<Vec<PyTick>> {
+    ) -> PyResult<Py<PyAny>> {
         let parsed_flags = parse_copy_ticks_flags(flags)?;
         let ticks = py
             .detach(|| {
@@ -2919,7 +2919,7 @@ impl Client {
                     .copy_ticks_range(symbol, date_from, date_to, parsed_flags)
             })
             .map_err(to_py_err)?;
-        Ok(ticks.into_iter().map(PyTick::from).collect())
+        ticks_to_numpy_or_columns(py, &ticks)
     }
 
     /// Fetch historical rates in chunks, bypassing the 1M-bar single-call limit.
@@ -4026,14 +4026,14 @@ impl AsyncClient {
         timeframe: PyTimeframeArg,
         start_pos: usize,
         count: usize,
-    ) -> PyResult<Vec<PyRate>> {
+    ) -> PyResult<Py<PyAny>> {
         let inner = Arc::clone(&self.inner);
         let symbol = symbol.to_string();
         let tf = parse_timeframe(timeframe)?;
         let rates = self
             .run_blocking(move || inner.copy_rates_from_pos(&symbol, tf, start_pos, count))
             .await?;
-        Ok(rates.into_iter().map(PyRate::from).collect())
+        Python::attach(|py| rates_to_numpy_or_columns(py, &rates))
     }
 
     /// Fetch up to `count` historical ticks starting from `date_from` (UTC seconds).
@@ -4044,14 +4044,14 @@ impl AsyncClient {
         date_from: i64,
         count: usize,
         flags: u32,
-    ) -> PyResult<Vec<PyTick>> {
+    ) -> PyResult<Py<PyAny>> {
         let inner = Arc::clone(&self.inner);
         let symbol = symbol.to_string();
         let parsed_flags = parse_copy_ticks_flags(flags)?;
         let ticks = self
             .run_blocking(move || inner.copy_ticks_from(&symbol, date_from, count, parsed_flags))
             .await?;
-        Ok(ticks.into_iter().map(PyTick::from).collect())
+        Python::attach(|py| ticks_to_numpy_or_columns(py, &ticks))
     }
 
     /// Fetch historical ticks within `[date_from, date_to]` (UTC seconds).
@@ -4062,14 +4062,14 @@ impl AsyncClient {
         date_from: i64,
         date_to: i64,
         flags: u32,
-    ) -> PyResult<Vec<PyTick>> {
+    ) -> PyResult<Py<PyAny>> {
         let inner = Arc::clone(&self.inner);
         let symbol = symbol.to_string();
         let parsed_flags = parse_copy_ticks_flags(flags)?;
         let ticks = self
             .run_blocking(move || inner.copy_ticks_range(&symbol, date_from, date_to, parsed_flags))
             .await?;
-        Ok(ticks.into_iter().map(PyTick::from).collect())
+        Python::attach(|py| ticks_to_numpy_or_columns(py, &ticks))
     }
 
     /// Fetch historical rates in chunks, bypassing the 1M-bar single-call limit.
@@ -5886,6 +5886,18 @@ fn rates_to_arrow(py: Python<'_>, rates: Bound<'_, PyList>) -> PyResult<Py<PyAny
     arrow_out::rates_to_arrow_table(py, &items?)
 }
 
+/// Register the `testing` submodule (`connect_fake`, `connect_fake_async`,
+/// `connect_fake_reconnecting`). Only compiled with the `testing` feature.
+#[cfg(feature = "testing")]
+fn register_testing_mod(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    let testing_mod = PyModule::new(m.py(), "testing")?;
+    testing_mod.add_function(wrap_pyfunction!(connect_fake, &testing_mod)?)?;
+    testing_mod.add_function(wrap_pyfunction!(connect_fake_async, &testing_mod)?)?;
+    testing_mod.add_function(wrap_pyfunction!(connect_fake_reconnecting, &testing_mod)?)?;
+    m.add_submodule(&testing_mod)?;
+    Ok(())
+}
+
 /// Convert a list of [`PyTick`] objects into a PyArrow `Table`.
 #[pyfunction]
 fn ticks_to_arrow(py: Python<'_>, ticks: Bound<'_, PyList>) -> PyResult<Py<PyAny>> {
@@ -5909,12 +5921,9 @@ fn _mt5_bridge_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
     #[cfg(feature = "wal")]
     wal::register(m)?;
     session_gateway::register(m)?;
+    #[cfg(feature = "testing")]
     {
-        let testing_mod = PyModule::new(m.py(), "testing")?;
-        testing_mod.add_function(wrap_pyfunction!(connect_fake, &testing_mod)?)?;
-        testing_mod.add_function(wrap_pyfunction!(connect_fake_async, &testing_mod)?)?;
-        testing_mod.add_function(wrap_pyfunction!(connect_fake_reconnecting, &testing_mod)?)?;
-        m.add_submodule(&testing_mod)?;
+        register_testing_mod(m)?;
     }
     m.add_class::<Client>()?;
     m.add_class::<AsyncClient>()?;

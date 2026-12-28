@@ -1,7 +1,7 @@
 //! Optional NumPy structured-array and pure-Python columnar conversions for
 //! market history bars, rates, and ticks.
 
-use mt5_bridge::{Bar, Rate};
+use mt5_bridge::{Bar, Rate, Tick};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyBytes, PyDict, PyList};
@@ -175,6 +175,39 @@ impl TickView for PyTickEvent {
     }
     fn volume_real(&self) -> f64 {
         0.0
+    }
+    fn flags(&self) -> u32 {
+        self.flags
+    }
+    fn event_seq(&self) -> u64 {
+        self.event_seq
+    }
+}
+
+impl TickView for Tick {
+    fn symbol(&self) -> &str {
+        &self.symbol
+    }
+    fn time_msc(&self) -> i64 {
+        self.time_msc
+    }
+    fn time(&self) -> i64 {
+        self.time
+    }
+    fn bid(&self) -> f64 {
+        self.bid
+    }
+    fn ask(&self) -> f64 {
+        self.ask
+    }
+    fn last(&self) -> f64 {
+        self.last
+    }
+    fn volume(&self) -> u64 {
+        self.volume
+    }
+    fn volume_real(&self) -> f64 {
+        self.volume_real
     }
     fn flags(&self) -> u32 {
         self.flags
@@ -380,6 +413,70 @@ pub fn rates_to_columns<R: RateView>(py: Python<'_>, rates: &[R]) -> PyResult<Py
             rates.iter().map(RateView::real_volume),
             i64::to_ne_bytes,
         )?,
+    )?;
+    Ok(columns.into())
+}
+
+/// Convert ticks to a NumPy structured array, or a dict of typed arrays without NumPy.
+pub fn ticks_to_numpy_or_columns<T: TickView>(py: Python<'_>, ticks: &[T]) -> PyResult<Py<PyAny>> {
+    if let Ok(np) = py.import("numpy") {
+        // 52-byte packed record matching Mt5Tick wire layout:
+        // time_msc(i64) + bid(f64) + ask(f64) + last(f64) + volume(u64) + flags(u32) + volume_real(f64)
+        let mut buf = Vec::with_capacity(ticks.len() * 52);
+        for t in ticks {
+            buf.extend_from_slice(&t.time_msc().to_le_bytes());
+            buf.extend_from_slice(&t.bid().to_le_bytes());
+            buf.extend_from_slice(&t.ask().to_le_bytes());
+            buf.extend_from_slice(&t.last().to_le_bytes());
+            buf.extend_from_slice(&t.volume().to_le_bytes());
+            buf.extend_from_slice(&t.flags().to_le_bytes());
+            buf.extend_from_slice(&t.volume_real().to_le_bytes());
+        }
+        let spec = [
+            ("time_msc", "<i8"),
+            ("bid", "<f8"),
+            ("ask", "<f8"),
+            ("last", "<f8"),
+            ("volume", "<u8"),
+            ("flags", "<u4"),
+            ("volume_real", "<f8"),
+        ];
+        return build_structured_array(py, &np, &spec, &buf);
+    }
+
+    ticks_to_columns(py, ticks)
+}
+
+/// Convert ticks to a dict of typed arrays.
+pub fn ticks_to_columns<T: TickView>(py: Python<'_>, ticks: &[T]) -> PyResult<Py<PyAny>> {
+    let columns = PyDict::new(py);
+    columns.set_item(
+        "time_msc",
+        array_from_values(py, "q", ticks.iter().map(TickView::time_msc), i64::to_ne_bytes)?,
+    )?;
+    columns.set_item(
+        "bid",
+        array_from_values(py, "d", ticks.iter().map(TickView::bid), f64::to_ne_bytes)?,
+    )?;
+    columns.set_item(
+        "ask",
+        array_from_values(py, "d", ticks.iter().map(TickView::ask), f64::to_ne_bytes)?,
+    )?;
+    columns.set_item(
+        "last",
+        array_from_values(py, "d", ticks.iter().map(TickView::last), f64::to_ne_bytes)?,
+    )?;
+    columns.set_item(
+        "volume",
+        array_from_values(py, "q", ticks.iter().map(TickView::volume), u64::to_ne_bytes)?,
+    )?;
+    columns.set_item(
+        "flags",
+        array_from_values(py, "I", ticks.iter().map(TickView::flags), u32::to_ne_bytes)?,
+    )?;
+    columns.set_item(
+        "volume_real",
+        array_from_values(py, "d", ticks.iter().map(TickView::volume_real), f64::to_ne_bytes)?,
     )?;
     Ok(columns.into())
 }

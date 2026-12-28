@@ -120,8 +120,7 @@ pub fn spawn_reconciler<B>(
 where
     B: TradingBackend + Send + Sync + 'static,
 {
-    let (trigger_tx, mut trigger_rx): (mpsc::Sender<()>, mpsc::Receiver<()>) =
-        mpsc::channel(32);
+    let (trigger_tx, mut trigger_rx): (mpsc::Sender<()>, mpsc::Receiver<()>) = mpsc::channel(32);
     let (stop_tx, mut stop_rx) = mpsc::channel(1);
     let (report_tx, _report_rx) = broadcast::channel(256);
 

@@ -25,6 +25,26 @@ docs/benchmarks/
 | **Python comparison** (`comparison.md`) | `mt5_bridge_py` vs official `MetaTrader5`, scenarios s01–s12 | Wine Python against live MT5 terminal |
 | **Named-pipe baseline** (`named_pipe_baseline.md`) | Consolidated named-pipe performance baseline: latency percentiles, throughput, drops, command responsiveness, CPU, allocations | Native Linux (`cargo bench`) or Wine (`--live` against MT5 EA) |
 
+## Evaluated and Rejected: Shared-Memory Market-Data Transport
+
+A shared-memory SPSC ring buffer transport was implemented and benchmarked, then removed. Measured results:
+
+| Metric | Shared Memory (ring buffer) | Named Pipe (EventBus push) |
+|--------|----------------------------|---------------------------|
+| Per-op latency (tick) | ~8 ns | ~90 ns |
+| Throughput | ~120M ops/sec | ~11M ops/sec |
+| Live pipe RTT vs MT5 EA | N/A | 89–108 µs |
+
+**Decision: do not adopt shared memory.** The ring buffer is ~10× faster than EventBus at the Rust level, but live named-pipe round-trip against a running MT5 EA (89–108 µs) is four orders of magnitude slower than either Rust-side transport. The Win32 named-pipe / MT5 EA boundary dominates end-to-end latency, so speeding up the Rust-side market-data path yields no user-facing benefit.
+
+Additional blockers:
+- Cross-process shared memory (named file mapping) is Windows-only; the Linux path is test-only.
+- Trade events (176 B) exceed `SHM_MAX_PAYLOAD` (116 B), so they must remain on the named-pipe command plane for reliability.
+- SPSC is single-consumer; EventBus supports multiple subscribers per symbol.
+- Shared-memory restart/reinitialization is prototype-level; named-pipe reconnect and session resume are mature.
+
+Named pipes remain the command plane and the default market-data transport.
+
 ## Run Rust Benchmarks Locally
 
 ```bash

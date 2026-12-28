@@ -34,6 +34,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **PositionBook reconciliation and reversal deal handling:** `DEAL_ENTRY_INOUT` (reversal) now closes the existing position fully and opens a new reversed position with correct volume and entry price; `DEAL_ENTRY_OUT_BY` (closed by opposite position) is handled explicitly as an exit. Magic filter no longer passes `deal_magic == 0` when a strategy magic is configured. Direction is validated on `In` adds to existing positions. Missing positions are closed (not left in `Unknown`) when absent from a broker snapshot. `TrackedOrder` treats `InOut`/`OutBy` as exit deals, not entry fills.
 
+- **Gateway risk serialization, reconciler lifecycle, and subscription backpressure:** Pre-trade risk evaluation is serialized with order submission via a `risk_submission_lock` held across the risk check and `OrderManager::submit_order` in `P1Command::SubmitOrder`, so concurrent submissions cannot exceed configured risk limits (`max_open_positions`, `max_total_volume`, per-symbol volume, rate limits). The background reconciler is spawned only after successful symbol sync and initial reconciliation, so a failed sync leaves no leaked reconciler task. `Mt5GatewayHandle` subscription methods (`register_tick_subscription`, `unregister_tick_subscription`, `register_trade_subscription`, `unregister_trade_subscription`, `register_book_subscription`, `unregister_book_subscription`, `register_bars_subscription`, `unregister_bars_subscription`) now return `Result<(), Mt5Error>` instead of silently dropping `try_send` failures; channel-full or closed-channel errors surface as `Mt5Error::ChannelDisconnected`.
+
 ## [0.9.0] - 2026-12-24
 
 ### Added

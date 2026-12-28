@@ -1598,34 +1598,33 @@ impl PyReconnectingClient {
     }
 
     /// Register a symbol tick subscription to replay after reconnect.
-    fn register_tick_subscription(&self, symbol: &str) {
-        self.handle.register_tick_subscription(symbol);
+    fn register_tick_subscription(&self, symbol: &str) -> PyResult<()> {
+        self.handle.register_tick_subscription(symbol).map_err(to_py_err)
     }
 
-    fn unregister_tick_subscription(&self, symbol: &str) {
-        self.handle.unregister_tick_subscription(symbol);
+    fn unregister_tick_subscription(&self, symbol: &str) -> PyResult<()> {
+        self.handle.unregister_tick_subscription(symbol).map_err(to_py_err)
     }
 
-    fn register_trade_subscription(&self) {
-        self.handle.register_trade_subscription();
+    fn register_trade_subscription(&self) -> PyResult<()> {
+        self.handle.register_trade_subscription().map_err(to_py_err)
     }
 
-    fn unregister_trade_subscription(&self) {
-        self.handle.unregister_trade_subscription();
+    fn unregister_trade_subscription(&self) -> PyResult<()> {
+        self.handle.unregister_trade_subscription().map_err(to_py_err)
     }
 
-    fn register_book_subscription(&self, symbol: &str) {
-        self.handle.register_book_subscription(symbol);
+    fn register_book_subscription(&self, symbol: &str) -> PyResult<()> {
+        self.handle.register_book_subscription(symbol).map_err(to_py_err)
     }
 
-    fn unregister_book_subscription(&self, symbol: &str) {
-        self.handle.unregister_book_subscription(symbol);
+    fn unregister_book_subscription(&self, symbol: &str) -> PyResult<()> {
+        self.handle.unregister_book_subscription(symbol).map_err(to_py_err)
     }
 
     fn register_bars_subscription(&self, symbol: &str, timeframe: PyTimeframeArg) -> PyResult<()> {
         let tf = parse_timeframe(timeframe)?;
-        self.handle.register_bars_subscription(symbol, tf);
-        Ok(())
+        self.handle.register_bars_subscription(symbol, tf).map_err(to_py_err)
     }
 
     fn unregister_bars_subscription(
@@ -1634,8 +1633,9 @@ impl PyReconnectingClient {
         timeframe: PyTimeframeArg,
     ) -> PyResult<()> {
         let tf = parse_timeframe(timeframe)?;
-        self.handle.unregister_bars_subscription(symbol, tf);
-        Ok(())
+        self.handle
+            .unregister_bars_subscription(symbol, tf)
+            .map_err(to_py_err)
     }
 
     /// Ingest a tick into the gateway's conflated per-symbol watch channels.

@@ -107,6 +107,16 @@ void TestInvalidEquityAndBaseline() {
     Check(non_finite == KS_AUTO_NONE, "non-finite equity does not trip");
 }
 
+void TestDrawdownFractionValidation() {
+    Check(KillSwitchIsValidMaxDrawdownFraction(0.0), "zero drawdown fraction is valid (disabled)");
+    Check(KillSwitchIsValidMaxDrawdownFraction(0.05), "small drawdown fraction is valid");
+    Check(KillSwitchIsValidMaxDrawdownFraction(1.0), "fully drawn-down fraction is valid");
+    Check(!KillSwitchIsValidMaxDrawdownFraction(-0.01), "negative drawdown fraction is rejected");
+    Check(!KillSwitchIsValidMaxDrawdownFraction(1.01), "drawdown fraction above 1.0 is rejected");
+    double nan_fraction = MathSqrt(-1.0);
+    Check(!KillSwitchIsValidMaxDrawdownFraction(nan_fraction), "non-finite drawdown fraction is rejected");
+}
+
 void TestServerDate() {
     Check(KillSwitchServerDate(D'2026.12.25 00:00') == 20261225,
           "server date formats as YYYYMMDD");
@@ -183,6 +193,7 @@ void OnStart() {
     TestAutoTripDrawdownBlocksOrders();
     TestManualBlockStaysManual();
     TestInvalidEquityAndBaseline();
+    TestDrawdownFractionValidation();
     TestServerDate();
     TestDayBaselineRolloverResets();
     TestDayBaselineRestartReusesPersisted();

@@ -173,6 +173,7 @@ fn kill_switch_tests_cover_thresholds_and_subsequent_rejection() {
         "TestAutoTripDailyLossBlocksOrders",
         "TestAutoTripDrawdownBlocksOrders",
         "TestManualBlockStaysManual",
+        "TestDrawdownFractionValidation",
         "TestServerDate",
         "TestDayBaselineRolloverResets",
         "TestDayBaselineRestartReusesPersisted",
@@ -186,4 +187,47 @@ fn kill_switch_tests_cover_thresholds_and_subsequent_rejection() {
     assert!(tests.contains("KillSwitchStateBlocksOrders("));
     assert!(tests.contains("KillSwitchEvaluateAutoTrip("));
     assert!(tests.contains("KillSwitchResolveDayBaseline("));
+}
+
+#[test]
+fn kill_switch_drawdown_input_uses_fraction_units_and_validates_range() {
+    let inputs = read_mql5("mql5/Include/Mt5Bridge/Inputs.mqh");
+    assert!(inputs.contains("InpKillSwitchMaxDrawdownFraction"));
+    assert!(
+        !inputs.contains("InpKillSwitchMaxDrawdownPct"),
+        "the drawdown input name must not imply percentage units"
+    );
+    assert!(
+        inputs.contains("fraction of day-start equity"),
+        "the drawdown input comment must document fraction units"
+    );
+
+    let logic = read_mql5("mql5/Include/Mt5Bridge/KillSwitch_Logic.mqh");
+    assert!(logic.contains("bool KillSwitchIsValidMaxDrawdownFraction("));
+    assert!(logic.contains("fraction >= 0.0 && fraction <= 1.0"));
+
+    let kill_switch = read_mql5("mql5/Include/Mt5Bridge/KillSwitch.mqh");
+    assert!(kill_switch.contains("InpKillSwitchMaxDrawdownFraction"));
+    assert!(!kill_switch.contains("InpKillSwitchMaxDrawdownPct"));
+
+    let ea = read_mql5("mql5/Experts/mt5_bridge.mq5");
+    assert!(
+        ea.contains("!KillSwitchIsValidMaxDrawdownFraction(InpKillSwitchMaxDrawdownFraction)"),
+        "EA initialization must reject out-of-range drawdown fractions"
+    );
+    assert!(ea.contains("INIT_FAILED — InpKillSwitchMaxDrawdownFraction"));
+
+    let service = read_mql5("mql5/Services/mt5_bridge_service.mq5");
+    assert!(service.contains("key == \"InpKillSwitchMaxDrawdownFraction\""));
+    assert!(
+        !service.contains("InpKillSwitchMaxDrawdownPct"),
+        "service configuration must not accept the misleading legacy key"
+    );
+    assert!(service.contains("KillSwitchIsValidMaxDrawdownFraction(dv)"));
+    assert!(service.contains("expected fraction between 0 and 1"));
+    assert!(service.contains("INIT_FAILED — InpKillSwitchMaxDrawdownFraction"));
+
+    let tests = read_mql5("mql5/Tests/test_kill_switch.mq5");
+    assert!(tests.contains("TestDrawdownFractionValidation"));
+    assert!(tests.contains("KillSwitchIsValidMaxDrawdownFraction(1.01)"));
 }

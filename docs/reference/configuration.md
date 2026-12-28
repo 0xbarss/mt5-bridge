@@ -26,7 +26,7 @@ Set these in the EA inputs when attaching to a chart in MT5. All values can be o
 | `InpEnableKillSwitch` | `bool` | `false` | Start in the manual kill-switch block state (`Enabled`), rejecting all outgoing orders until explicitly cleared. |
 | `InpKillSwitchAutoTrip` | `bool` | `false` | Enable automatic daily-loss and drawdown monitoring while orders are allowed. |
 | `InpKillSwitchMaxDailyLoss` | `double` | `0.0` | Max daily loss in deposit currency before auto-trip (`0` disables). |
-| `InpKillSwitchMaxDrawdownPct` | `double` | `0.0` | Max drawdown from day-start equity as a fraction before auto-trip (`0` disables; `0.05` = 5%). |
+| `InpKillSwitchMaxDrawdownFraction` | `double` | `0.0` | Max drawdown from day-start equity as a fraction in `0..1` before auto-trip (`0` disables; `0.05` = 5%). Values outside `0..1` fail initialization. |
 | `InpRequireStopLoss` | `bool` | `true` | Reject orders without a stop loss (`sl = 0`). Set `false` to allow unprotected orders when the strategy manages its own protection externally. |
 | `InpPipeSDDL` | `string` | `"D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;OW)"` | SDDL restricting pipe access to owner, SYSTEM, and admins (Windows only). |
 | `InpConvertToUTC` | `bool` | `true` | Convert broker history, tick, symbol-tick snapshot, and calendar timestamps to UTC. Set `false` for raw broker server timestamps. |

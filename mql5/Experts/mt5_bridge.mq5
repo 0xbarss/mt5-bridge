@@ -67,6 +67,10 @@ int OnInit() {
         Print("MT5Bridge: INIT_FAILED — InpServerUtcOffsetHours must be between -14 and 14");
         return INIT_FAILED;
     }
+    if (!KillSwitchIsValidMaxDrawdownFraction(InpKillSwitchMaxDrawdownFraction)) {
+        Print("MT5Bridge: INIT_FAILED — InpKillSwitchMaxDrawdownFraction must be between 0.0 and 1.0 as a fraction (0 = disabled, 0.05 = 5%)");
+        return INIT_FAILED;
+    }
 
     long account_type = AccountInfoInteger(ACCOUNT_TRADE_MODE);
     if (account_type == ACCOUNT_TRADE_MODE_REAL && InpRequireLiveAck && !InpLiveAckAcknowledged) {

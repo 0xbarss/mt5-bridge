@@ -108,7 +108,7 @@ bool KillSwitchAutoTripCheck() {
 
     KillSwitchAutoTripReason reason = KillSwitchEvaluateAutoTrip(
         g_kill_switch_state, InpKillSwitchAutoTrip,
-        InpKillSwitchMaxDailyLoss, InpKillSwitchMaxDrawdownPct,
+        InpKillSwitchMaxDailyLoss, InpKillSwitchMaxDrawdownFraction,
         g_kill_switch_day_start_equity, equity);
 
     if (reason == KS_AUTO_DAILY_LOSS) {
@@ -126,7 +126,7 @@ bool KillSwitchAutoTripCheck() {
         g_kill_switch_state = KillSwitchStateEnum::KS_Tripped;
         g_kill_switch_reason = "Auto-tripped: max drawdown exceeded";
         Print("MT5Bridge: kill switch auto-tripped — drawdown ", DoubleToString(drawdown * 100.0, 2),
-              "% exceeds limit ", DoubleToString(InpKillSwitchMaxDrawdownPct * 100.0, 2), "%");
+              "% exceeds limit ", DoubleToString(InpKillSwitchMaxDrawdownFraction * 100.0, 2), "%");
         return true;
     }
 

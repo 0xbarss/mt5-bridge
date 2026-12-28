@@ -75,7 +75,7 @@ Set these in the EA inputs when attaching to a chart:
 | `InpEnableKillSwitch` | `bool` | `false` | Start in the manual kill-switch block state (`Enabled`) |
 | `InpKillSwitchAutoTrip` | `bool` | `false` | Enable automatic daily-loss/drawdown monitoring while orders are allowed |
 | `InpKillSwitchMaxDailyLoss` | `double` | `0.0` | Max daily loss before auto-trip (`0` disables) |
-| `InpKillSwitchMaxDrawdownPct` | `double` | `0.0` | Max drawdown fraction from day-start equity before auto-trip (`0` disables) |
+| `InpKillSwitchMaxDrawdownFraction` | `double` | `0.0` | Max drawdown fraction from day-start equity before auto-trip (`0` disables; `0.05` = 5%; valid range `0..1`) |
 | `InpRequireStopLoss` | `bool` | `true` | Reject orders without a stop loss (`sl = 0`) |
 | `InpPipeSDDL` | `string` | `"D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;OW)"` | SDDL restricting pipe access to owner, SYSTEM, admins |
 | `InpConvertToUTC` | `bool` | `true` | Convert broker history/tick timestamps to UTC |

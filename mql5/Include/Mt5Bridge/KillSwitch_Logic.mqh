@@ -22,6 +22,12 @@ enum KillSwitchDayBaselineAction {
     KS_BASELINE_RESET = 2
 };
 
+// Drawdown thresholds are fractions of day-start equity: 0.05 = 5%, 0 disables.
+// Values outside [0, 1] or non-finite values are invalid configuration.
+bool KillSwitchIsValidMaxDrawdownFraction(const double fraction) {
+    return MathIsValidNumber(fraction) && fraction >= 0.0 && fraction <= 1.0;
+}
+
 bool KillSwitchStateBlocksOrders(const KillSwitchStateEnum state) {
     return (state == KS_Enabled || state == KS_Tripped);
 }

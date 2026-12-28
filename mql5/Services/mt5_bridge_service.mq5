@@ -216,10 +216,12 @@ bool ApplyServiceConfigValue(const string key, const string val, string &err) {
         InpKillSwitchMaxDailyLoss = dv;
         return true;
     }
-    if (key == "InpKillSwitchMaxDrawdownPct") {
+    if (key == "InpKillSwitchMaxDrawdownFraction") {
         if (!ParseServiceDouble(val, dv))
             return ServiceConfigValueError(err, key, "expected number");
-        InpKillSwitchMaxDrawdownPct = dv;
+        if (!KillSwitchIsValidMaxDrawdownFraction(dv))
+            return ServiceConfigValueError(err, key, "expected fraction between 0 and 1 (0.05 = 5%)");
+        InpKillSwitchMaxDrawdownFraction = dv;
         return true;
     }
     if (key == "InpMaxVolumePerOrder") {
@@ -507,6 +509,10 @@ bool ServiceInit() {
     if (InpServerTimeConvention == SERVER_TIME_FIXED &&
         (InpServerUtcOffsetHours < -14 || InpServerUtcOffsetHours > 14)) {
         Print("MT5Bridge Service: INIT_FAILED — InpServerUtcOffsetHours must be between -14 and 14");
+        return false;
+    }
+    if (!KillSwitchIsValidMaxDrawdownFraction(InpKillSwitchMaxDrawdownFraction)) {
+        Print("MT5Bridge Service: INIT_FAILED — InpKillSwitchMaxDrawdownFraction must be between 0.0 and 1.0 as a fraction (0 = disabled, 0.05 = 5%)");
         return false;
     }
 

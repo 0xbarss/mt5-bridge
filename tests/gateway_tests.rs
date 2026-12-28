@@ -1528,11 +1528,8 @@ async fn test_gateway_sync_failure_stops_reconciler() {
         sync_symbols_fail: true,
         ..Default::default()
     };
-    let (gateway, join_handle) = Mt5Gateway::spawn_supervised_with_config(
-        FixedConnector::new(broker.clone()),
-        mgr,
-        config,
-    );
+    let (gateway, join_handle) =
+        Mt5Gateway::spawn_supervised_with_config(FixedConnector::new(broker.clone()), mgr, config);
 
     // Gateway should never reach Ready because sync_symbols fails.
     let ready_res = gateway.wait_ready(Duration::from_secs(2)).await;

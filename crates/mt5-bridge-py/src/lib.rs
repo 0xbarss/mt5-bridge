@@ -27,7 +27,7 @@ use constants::{
     parse_trade_action, parse_type_time, PyFillingModeArg, PyOrderTypeArg, PyOrderTypeTimeArg,
     PyTimeframeArg, PyTradeActionArg,
 };
-use errors::to_py_err;
+use errors::{stream_err_to_py, to_py_err};
 use numpy_out::{
     bar_to_namedtuple, bars_to_numpy_or_columns, rate_to_namedtuple, rates_to_columns,
     rates_to_numpy_or_columns, tick_to_namedtuple,
@@ -48,7 +48,7 @@ use mt5_bridge::types::{
     KillSwitchStatus, Level, OrderBookLevel, OrderBookSnapshot, OrderCheckResult, OrderRequest,
     PingResult, Rate, SymbolInfo, TerminalInfo, Tick, TradeResult, TradeSide, VersionInfo,
 };
-use mt5_bridge::{CalendarEvent, Deal, HistoryOrder, Position, WorkingOrder};
+use mt5_bridge::{CalendarEvent, Deal, HistoryOrder, Position, StreamError, WorkingOrder};
 use std::os::raw::c_int;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -3180,6 +3180,7 @@ impl Client {
     ///
     /// `state` accepts a `KillSwitchState` value (`Disabled`, `Enabled`,
     /// `Tripped`). An optional `reason` string is recorded by the EA for auditing.
+    #[pyo3(signature = (state, reason=""))]
     fn kill_switch_set(
         &self,
         py: Python<'_>,
@@ -4777,8 +4778,8 @@ impl PyEventStream {
                     let mut guard = rx.lock().await;
                     match guard.recv().await {
                         Ok(event) => Some(event),
-                        Err(broadcast::error::RecvError::Lagged(_)) => {
-                            Some(PyEvent::new(0, vec![]))
+                        Err(broadcast::error::RecvError::Lagged(skipped)) => {
+                            return Err(stream_err_to_py(StreamError::Lagged { skipped }));
                         }
                         Err(broadcast::error::RecvError::Closed) => None,
                     }
@@ -4810,6 +4811,21 @@ fn close_order_sync(
     deviation: Option<u32>,
     magic: Option<u64>,
 ) -> mt5_bridge::error::Result<TradeResult> {
+    // Resolve magic: when not specified for a partial close (volume/deviation),
+    // look up the position's magic instead of defaulting to 0, which could
+    // mismatch the position's strategy magic and cause ownership rejection.
+    let resolved_magic = if let Some(m) = magic {
+        m
+    } else if volume.is_some() || deviation.is_some() {
+        let positions = inner.positions()?;
+        positions
+            .iter()
+            .find(|p| p.ticket == ticket)
+            .map(|p| p.magic)
+            .unwrap_or(0)
+    } else {
+        0 // unused when neither volume nor deviation (order_close below ignores magic)
+    };
     if let Some(vol) = volume {
         if !vol.is_finite() || vol <= 0.0 {
             return Err(Mt5Error::Other(format!(
@@ -4818,13 +4834,13 @@ fn close_order_sync(
         }
         return inner.order_close_with_deviation(
             ticket,
-            magic.unwrap_or(0),
+            resolved_magic,
             deviation.unwrap_or(20),
             vol,
         );
     }
     if let Some(dev) = deviation {
-        return inner.order_close_with_deviation(ticket, magic.unwrap_or(0), dev, 0.0);
+        return inner.order_close_with_deviation(ticket, resolved_magic, dev, 0.0);
     }
     match magic {
         Some(m) => inner.order_close_with_magic(ticket, m),

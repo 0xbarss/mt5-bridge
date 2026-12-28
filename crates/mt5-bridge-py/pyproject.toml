@@ -39,7 +39,7 @@ manifest-path = "Cargo.toml"
 dev = ["pytest>=7.0", "pytest-asyncio>=0.21.0"]
 
 [tool.pytest.ini_options]
-asyncio_mode = "auto"
+asyncio_mode = "strict"
 
 [project.urls]
 Documentation = "https://github.com/0xbarss/mt5-bridge/blob/main/docs/python-api.md"

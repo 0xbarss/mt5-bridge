@@ -1010,7 +1010,9 @@ impl<B: TradingBackend + Send + Sync + 'static> Mt5Gateway<B> {
                             // max_open_positions, max_total_volume, and rate
                             // limits where two concurrent checks could both
                             // pass before either submission reaches the backend.
-                            let _lock = risk_submission_lock.lock().unwrap_or_else(|p| p.into_inner());
+                            let _lock = risk_submission_lock
+                                .lock()
+                                .unwrap_or_else(|p| p.into_inner());
 
                             // Pre-trade risk check: reject before any backend submission so a
                             // risk rejection never reaches the MT5 backend. Run the three

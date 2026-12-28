@@ -426,10 +426,7 @@ impl mt5_bridge::journal::OrderStore for WalRuleStore {
     }
 
     fn delete_trade_rule(&self, _symbol: &str, client_order_id: &str) -> Result<()> {
-        self.rules
-            .lock()
-            .unwrap()
-            .remove(client_order_id);
+        self.rules.lock().unwrap().remove(client_order_id);
         Ok(())
     }
 
@@ -501,7 +498,11 @@ fn test_removed_rule_stays_removed_after_restart() {
         Arc::new(MockBackend::default()) as Arc<dyn TradingBackend + Send + Sync>,
     );
     let loaded = store.load_trade_rules("EURUSD").unwrap();
-    assert_eq!(loaded.len(), 0, "deleted rule must not reload after restart");
+    assert_eq!(
+        loaded.len(),
+        0,
+        "deleted rule must not reload after restart"
+    );
     tm2.import_rules(loaded);
     assert!(tm2.get_rule("ord-del-1").is_none());
 }

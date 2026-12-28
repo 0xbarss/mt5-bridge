@@ -192,10 +192,7 @@ impl TrackedOrder {
                 return EventEffect::Duplicate;
             }
             let entry = DealEntry::from_raw(ev.deal_entry);
-            if matches!(
-                entry,
-                DealEntry::Out | DealEntry::InOut | DealEntry::OutBy
-            ) {
+            if matches!(entry, DealEntry::Out | DealEntry::InOut | DealEntry::OutBy) {
                 // Exit or reversal deal — not an entry fill for this order.
                 return EventEffect::ExitDealIgnored;
             }

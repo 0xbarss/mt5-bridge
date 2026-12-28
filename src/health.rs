@@ -152,23 +152,41 @@ pub fn check_stats(stats: Option<&BridgeStats>) -> HealthCheck {
         Some(s) => {
             let drops = s.tick_drops + s.trade_drops + s.book_drops + s.bar_drops;
             let depth = s.tick_queue_depth + s.trade_queue_depth;
-            HealthCheck::ok(
-                "stats",
-                format!(
-                    "uptime={}s requests={} drops={} depth={} last_error={}",
-                    s.uptime_secs, s.requests_total, drops, depth, s.last_error
-                ),
-            )
+            let detail = format!(
+                "uptime={}s requests={} drops={} depth={} last_error={}",
+                s.uptime_secs, s.requests_total, drops, depth, s.last_error
+            );
+            if drops > 0 || s.last_error != 0 {
+                HealthCheck::warn("stats", detail)
+            } else {
+                HealthCheck::ok("stats", detail)
+            }
         }
         None => HealthCheck::warn("stats", "bridge stats export unavailable"),
     }
 }
 
 /// Result of checking the WAL store.
+///
+/// The check is read-only: it calls [`crate::wal::WalOrderStore::verify_file`]
+/// and never creates, truncates, migrates, or modifies the WAL file.
 #[cfg(feature = "wal")]
 pub fn check_wal(path: &Path) -> HealthCheck {
-    match crate::wal::WalOrderStore::open(path) {
-        Ok(_) => HealthCheck::ok("wal", path.to_string_lossy().to_string()),
+    match crate::wal::WalOrderStore::verify_file(path) {
+        Ok(report) if report.valid => HealthCheck::ok(
+            "wal",
+            format!("{} ({} bytes)", path.display(), report.file_len),
+        ),
+        Ok(report) => HealthCheck::fail(
+            "wal",
+            format!(
+                "{}: {} trailing byte(s) after valid end {} of {} bytes",
+                path.display(),
+                report.discarded_bytes,
+                report.valid_end,
+                report.file_len
+            ),
+        ),
         Err(err) => HealthCheck::fail("wal", err.to_string()),
     }
 }
@@ -177,9 +195,11 @@ pub fn check_wal(path: &Path) -> HealthCheck {
 ///
 /// `client` is an optional already-connected [`crate::Mt5Client`]; when `None` the
 /// connection-dependent checks (protocol, account, stats) report as unavailable
-/// instead of failing. `manager` is the reconciliation manager to inspect.
-/// `wal_path`, when `Some`, is opened to verify the WAL store (requires the
-/// `wal` feature).
+/// instead of failing. When `Some`, the pipe check reports the client's actual
+/// transport state and the connection-dependent checks query the live client.
+/// `manager` is the reconciliation manager to inspect. `wal_path`, when `Some`,
+/// is verified read-only without mutating the WAL store (requires the `wal`
+/// feature).
 ///
 /// This function performs no connection itself; the caller (typically the CLI
 /// binary) connects the client before invoking `doctor`.
@@ -192,7 +212,7 @@ pub fn doctor(
 
     match client {
         Some(client) => {
-            checks.push(check_pipe(true));
+            checks.push(check_pipe(client.is_alive()));
             match client.ping() {
                 Ok(ping) => checks.push(check_protocol(ping.protocol)),
                 Err(err) => checks.push(HealthCheck::fail("protocol", err.to_string())),
@@ -203,7 +223,10 @@ pub fn doctor(
             }
             match client.stats() {
                 Ok(stats) => checks.push(check_stats(Some(&stats))),
-                Err(_) => checks.push(check_stats(None::<&BridgeStats>)),
+                Err(err) => checks.push(HealthCheck::warn(
+                    "stats",
+                    format!("bridge stats export unavailable: {err}"),
+                )),
             }
         }
         None => {
@@ -375,6 +398,36 @@ mod tests {
     }
 
     #[test]
+    fn check_stats_reports_drops_and_last_error_as_warning() {
+        let stats = BridgeStats {
+            uptime_secs: 10,
+            requests_total: 3,
+            tick_drops: 2,
+            trade_drops: 1,
+            book_drops: 0,
+            bar_drops: 4,
+            tick_queue_depth: 5,
+            trade_queue_depth: 6,
+            last_error: 10004,
+            protocol: PROTOCOL_VERSION,
+            latency_p50_us: 0,
+            latency_p95_us: 0,
+            latency_p99_us: 0,
+        };
+        let check = check_stats(Some(&stats));
+        assert_eq!(check.status, HealthStatus::Warn);
+        assert!(check.detail.contains("drops=7"));
+        assert!(check.detail.contains("depth=11"));
+        assert!(check.detail.contains("last_error=10004"));
+    }
+
+    #[test]
+    fn check_pipe_reflects_connection_state() {
+        assert_eq!(check_pipe(true).status, HealthStatus::Ok);
+        assert_eq!(check_pipe(false).status, HealthStatus::Warn);
+    }
+
+    #[test]
     fn doctor_without_client_reports_warns_not_fails() {
         let manager = test_manager();
         let report = doctor(None, &manager, None);
@@ -413,5 +466,100 @@ mod tests {
             .checks
             .iter()
             .any(|c| c.name == "reconciliation" && c.status == HealthStatus::Warn));
+    }
+
+    #[cfg(feature = "wal")]
+    mod wal_checks {
+        use super::*;
+        use crate::journal::OrderStore;
+        use crate::types::{OrderRequest, TrackedOrder};
+        use crate::wal::WalOrderStore;
+        use std::io::Write;
+
+        fn temp_wal(name: &str) -> std::path::PathBuf {
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos();
+            std::env::temp_dir().join(format!(
+                "mt5_health_wal_{}_{}_{}.wal",
+                name,
+                std::process::id(),
+                nanos
+            ))
+        }
+
+        fn cleanup(path: &Path) {
+            let _ = std::fs::remove_file(path);
+            let _ = std::fs::remove_file(path.with_extension("snap"));
+        }
+
+        #[test]
+        fn check_wal_missing_file_fails() {
+            let path = temp_wal("missing");
+            let _ = std::fs::remove_file(&path);
+            let check = check_wal(&path);
+            assert_eq!(check.status, HealthStatus::Fail);
+            assert!(check.detail.contains("open wal"));
+            cleanup(&path);
+        }
+
+        #[test]
+        fn check_wal_valid_file_is_ok() {
+            let path = temp_wal("valid");
+            {
+                let store = WalOrderStore::open(&path).unwrap();
+                let ord = TrackedOrder::new(&OrderRequest::buy("EURUSD", 0.1), "cid-health-1");
+                store.record_intent(&ord).unwrap();
+                store.flush().unwrap();
+            }
+            let check = check_wal(&path);
+            assert_eq!(check.status, HealthStatus::Ok);
+            assert!(check.detail.contains("bytes"));
+            cleanup(&path);
+        }
+
+        #[test]
+        fn check_wal_torn_tail_reports_failure_without_mutating_file() {
+            let path = temp_wal("torn");
+            {
+                let store = WalOrderStore::open(&path).unwrap();
+                let ord = TrackedOrder::new(&OrderRequest::buy("EURUSD", 0.1), "cid-health-2");
+                store.record_intent(&ord).unwrap();
+                store.flush().unwrap();
+            }
+            {
+                let mut file = std::fs::OpenOptions::new()
+                    .append(true)
+                    .open(&path)
+                    .unwrap();
+                file.write_all(&[0xDE, 0xAD, 0xBE, 0xEF]).unwrap();
+            }
+            let before = std::fs::read(&path).unwrap();
+            let check = check_wal(&path);
+            assert_eq!(check.status, HealthStatus::Fail);
+            assert!(check.detail.contains("trailing byte"));
+            let after = std::fs::read(&path).unwrap();
+            assert_eq!(before, after, "health check must not modify the WAL");
+            cleanup(&path);
+        }
+
+        #[test]
+        fn doctor_with_wal_path_reports_wal_check() {
+            let path = temp_wal("doctor");
+            {
+                let store = WalOrderStore::open(&path).unwrap();
+                let ord = TrackedOrder::new(&OrderRequest::buy("EURUSD", 0.1), "cid-health-3");
+                store.record_intent(&ord).unwrap();
+                store.flush().unwrap();
+            }
+            let manager = test_manager();
+            let report = doctor(None, &manager, Some(&path));
+            assert!(report
+                .checks
+                .iter()
+                .any(|c| c.name == "wal" && c.status == HealthStatus::Ok));
+            cleanup(&path);
+        }
     }
 }

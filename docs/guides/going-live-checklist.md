@@ -42,9 +42,9 @@ Use this checklist before running `mt5-bridge` against a live (non-demo) account
 
 ## 5. Durability
 
-- [ ] `JsonFileStore` (WAL) configured for production order persistence
+- [ ] `JsonFileStore` (snapshot journal) or `WalOrderStore` (WAL) configured for production order persistence
 - [ ] WAL journal path on durable storage with adequate disk space
-- [ ] `WalOrderStore.verify()` runs periodically to detect corruption
+- [ ] WAL integrity is checked read-only (`WalOrderStore.verify_file()`, `WalOrderStore.verify()`, or `mt5-bridge doctor --wal <path>`) periodically to detect corruption
 - [ ] Crash recovery tested: kill process mid-submission, restart, confirm `Submitting` orders → `Unknown` → reconciled
 
 ## 6. Observability

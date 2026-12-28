@@ -43,6 +43,29 @@ async fn retries_n_times_then_succeeds() {
     assert_eq!(result.unwrap(), 3);
 }
 #[tokio::test]
+async fn zero_max_attempts_performs_no_attempt() {
+    let p = RetryPolicy {
+        max_attempts: 0,
+        initial: Duration::from_millis(1),
+        max: Duration::from_millis(20),
+        jitter: 0.0,
+    };
+    let calls = Arc::new(AtomicU32::new(0));
+    let calls_clone = Arc::clone(&calls);
+    let result: Result<u32, _> = p
+        .run(move || {
+            let calls = Arc::clone(&calls_clone);
+            Box::pin(async move {
+                calls.fetch_add(1, Ordering::SeqCst);
+                Ok(1)
+            })
+        })
+        .await;
+    assert!(matches!(result, Err(Mt5Error::ConfigError(_))));
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
 async fn unknown_error_is_not_retried() {
     let p = policy();
     let calls = Arc::new(AtomicU32::new(0));

@@ -7,8 +7,11 @@
 
 use crate::error::Result;
 use crate::error::{classify_retcode, Mt5Error, RetcodeClass};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 use std::time::{SystemTime, UNIX_EPOCH};
+
+static JITTER_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 /// Policy governing how many times and with what backoff a fallible operation
 /// is retried.
@@ -24,7 +27,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 /// plus jitter (`0..jitter * delay`) to avoid thundering herds.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RetryPolicy {
-    /// Maximum total number of attempts (including the first one).
+    /// Maximum total number of attempts (including the first one). Must be at
+    /// least 1; [`RetryPolicy::run`] returns [`Mt5Error::ConfigError`] without
+    /// invoking the operation when set to 0.
     pub max_attempts: u32,
     /// Initial backoff delay.
     pub initial: Duration,
@@ -91,10 +96,7 @@ impl RetryPolicy {
         if jitter_nanos == 0 {
             return capped;
         }
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.subsec_nanos() as u64 % jitter_nanos)
-            .unwrap_or(0);
+        let nanos = jitter_offset(jitter_nanos);
         capped + Duration::from_nanos(nanos)
     }
 
@@ -103,11 +105,18 @@ impl RetryPolicy {
     ///
     /// The first error that is not retryable (or once `max_attempts` is
     /// exhausted) is returned as-is. Returns the first successful result.
+    /// When `max_attempts` is 0, `f` is never invoked and
+    /// [`Mt5Error::ConfigError`] is returned.
     pub async fn run<F, T, Fut>(&self, mut f: F) -> Result<T>
     where
         F: FnMut() -> Fut,
         Fut: std::future::Future<Output = Result<T>>,
     {
+        if self.max_attempts == 0 {
+            return Err(Mt5Error::ConfigError(
+                "retry policy max_attempts must be at least 1".to_string(),
+            ));
+        }
         let mut attempt: u32 = 0;
         loop {
             match f().await {
@@ -123,6 +132,28 @@ impl RetryPolicy {
             }
         }
     }
+}
+
+fn mix_jitter(timestamp: u64, seq: u64) -> u64 {
+    let mut mixed = timestamp.wrapping_add(seq.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+    mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    mixed ^ (mixed >> 31)
+}
+
+/// Returns a per-call pseudo-random offset in `0..bound`. Mixing both the
+/// current time and a process-wide sequence counter keeps sequential retries in
+/// the same clock tick from producing the same jitter.
+fn jitter_offset(bound: u64) -> u64 {
+    if bound == 0 {
+        return 0;
+    }
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0);
+    let seq = JITTER_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    mix_jitter(timestamp, seq) % bound
 }
 
 #[cfg(test)]
@@ -253,11 +284,24 @@ mod tests {
     }
 
     #[test]
-    fn zero_max_attempts_means_one_try_no_retry() {
+    fn jitter_varies_across_sequential_calls() {
         let p = RetryPolicy {
-            max_attempts: 0,
+            initial: Duration::from_secs(1),
+            max: Duration::from_secs(10),
+            jitter: 0.5,
             ..Default::default()
         };
-        assert_eq!(p.max_attempts, 0);
+        let mut seen = std::collections::HashSet::new();
+        for _ in 0..32 {
+            seen.insert(p.backoff_delay(1));
+        }
+        assert!(seen.len() > 1, "jitter repeated across sequential calls");
+    }
+
+    #[test]
+    fn jitter_mix_with_same_timestamp_varies_by_sequence() {
+        let timestamp = 1_700_000_000_123_456_789;
+        assert_ne!(mix_jitter(timestamp, 0), mix_jitter(timestamp, 1));
+        assert_eq!(jitter_offset(0), 0);
     }
 }

@@ -74,6 +74,8 @@ let mut manager = OrderManager::with_store(998877, Box::new(store))?;
 manager.set_policy(SafetyPolicy::default());
 ```
 
+`JsonFileStore` also supports direct `record_intent`, `record_update`, and `prune` calls by rewriting the atomic snapshot; backup-copy failures are returned as `PersistenceError` rather than ignored. Custom `OrderStore` implementations that do not support incremental journaling, trade rules, operations, or pruning receive explicit `UnsupportedFeature` errors from the default methods instead of silent success.
+
 ### WAL compaction and crash recovery
 
 `WalOrderStore` appends length-prefixed frames with per-frame CRC32 checksums and sequence numbers. Compaction writes a new snapshot to a temporary file, fsyncs it, renames it into place, and only then truncates the WAL.

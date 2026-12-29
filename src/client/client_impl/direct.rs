@@ -4163,6 +4163,18 @@ mod tests {
         let main_seen = Arc::new(Mutex::new(Vec::new()));
         let cmd_seen = Arc::new(Mutex::new(Vec::new()));
 
+        // split_pipe must be false so handshake() does not try to open a real
+        // named pipe (\\\\.\\pipe\\mt5bridge_cmd) on Windows; the test wires
+        // cmd_conn manually below, and connection_for() routes cmd pipe
+        // commands to it regardless of the split_pipe flag.
+        let config = ConnectionConfig::default();
+        #[cfg(windows)]
+        let config = {
+            let mut config = config;
+            config.split_pipe = false;
+            config
+        };
+
         let main_seen_srv = Arc::clone(&main_seen);
         let main_thread = std::thread::spawn(move || {
             let rt = tokio::runtime::Builder::new_current_thread()
@@ -4322,15 +4334,9 @@ mod tests {
             });
         });
 
-        let mut client = Mt5Client::from_stream(
-            main_client,
-            ConnectionConfig::default(),
-            12345,
-            "secret",
-            "Demo-Server",
-            true,
-        )
-        .unwrap();
+        let mut client =
+            Mt5Client::from_stream(main_client, config, 12345, "secret", "Demo-Server", true)
+                .unwrap();
 
         let cmd_conn = Arc::new(
             client

@@ -18,6 +18,7 @@ mod constants;
 mod errors;
 mod numpy_out;
 mod order_manager;
+mod runtime;
 mod session_gateway;
 mod streaming;
 #[cfg(feature = "wal")]
@@ -41,6 +42,7 @@ use pyo3::types::PyBytes;
 use pyo3::types::{PyList, PyType};
 use pyo3::Py;
 
+use crate::runtime::SafeRuntime;
 use mt5_bridge::analytics::{DailyPnL, Drawdown, PortfolioAnalytics, SymbolExposure, WinRate};
 use mt5_bridge::client::{Mt5Client, Mt5Manager, TerminalConfig, TerminalHandle, TerminalStatus};
 use mt5_bridge::error::Mt5Error;
@@ -3821,7 +3823,7 @@ impl Client {
 #[derive(Clone)]
 pub struct AsyncClient {
     inner: Arc<Mt5Client>,
-    runtime: Arc<Runtime>,
+    runtime: Arc<SafeRuntime>,
     events_tx: broadcast::Sender<PyEvent>,
     /// Per-client Python callback slot. Keeping this on the client (instead of a
     /// process-global static) preserves callback isolation across terminals.
@@ -4953,7 +4955,7 @@ impl AsyncClient {
     fn connect_blocking(
         f: impl FnOnce() -> Result<Mt5Client, PyErr> + Send + 'static,
     ) -> PyResult<Self> {
-        let runtime = Arc::new(Runtime::new().map_err(|e| {
+        let runtime = SafeRuntime::new(Runtime::new().map_err(|e| {
             PyRuntimeError::new_err(format!("failed to create Tokio runtime: {e}"))
         })?);
         let client = runtime
@@ -4962,7 +4964,7 @@ impl AsyncClient {
         Ok(Self::from_arc(Arc::new(client), runtime))
     }
 
-    fn from_arc(inner: Arc<Mt5Client>, runtime: Arc<Runtime>) -> Self {
+    fn from_arc(inner: Arc<Mt5Client>, runtime: Arc<SafeRuntime>) -> Self {
         let (events_tx, _) = broadcast::channel(1024);
         let event_callback: Arc<std::sync::Mutex<Option<Py<PyAny>>>> =
             Arc::new(std::sync::Mutex::new(None));
@@ -5533,7 +5535,7 @@ impl PyAsyncTerminalHandle {
 #[derive(Clone)]
 pub struct PyMt5Manager {
     inner: Arc<Mt5Manager>,
-    runtime: Arc<Runtime>,
+    runtime: Arc<SafeRuntime>,
 }
 
 fn build_terminal_config(
@@ -5569,7 +5571,7 @@ fn connect_manager_sync(manager: &Mt5Manager, config: TerminalConfig) -> PyResul
 impl PyMt5Manager {
     #[new]
     fn new() -> PyResult<Self> {
-        let runtime = Arc::new(Runtime::new().map_err(|e| {
+        let runtime = SafeRuntime::new(Runtime::new().map_err(|e| {
             PyRuntimeError::new_err(format!("failed to create Tokio runtime: {e}"))
         })?);
         Ok(Self {

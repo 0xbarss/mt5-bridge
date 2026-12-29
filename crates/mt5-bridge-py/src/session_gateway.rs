@@ -27,6 +27,7 @@ use crate::constants::{
 };
 use crate::errors::to_py_err;
 use crate::order_manager::{PyLifecycleState, PyReconciliationReport, PyTrackedOrder};
+use crate::runtime::SafeRuntime;
 use crate::streaming::stream_runtime;
 use crate::{parse_level, Client, PyDeal, PyPosition, PyRate, PyTick, PyTradeResult};
 
@@ -290,11 +291,11 @@ impl PySessionStateStream {
 #[pyclass(name = "AsyncSessionStateStream")]
 pub struct PyAsyncSessionStateStream {
     rx: Arc<StdMutex<watch::Receiver<LifecycleState>>>,
-    runtime: Arc<Runtime>,
+    runtime: Arc<SafeRuntime>,
 }
 
 impl PyAsyncSessionStateStream {
-    fn from_receiver(mut rx: watch::Receiver<LifecycleState>, runtime: Arc<Runtime>) -> Self {
+    fn from_receiver(mut rx: watch::Receiver<LifecycleState>, runtime: Arc<SafeRuntime>) -> Self {
         rx.borrow_and_update();
         Self {
             rx: Arc::new(StdMutex::new(rx)),
@@ -478,11 +479,11 @@ impl PyDisconnectSubscription {
 #[pyclass(name = "AsyncDisconnectSubscription")]
 pub struct PyAsyncDisconnectSubscription {
     slot: Arc<StdMutex<Option<broadcast::Receiver<()>>>>,
-    runtime: Arc<Runtime>,
+    runtime: Arc<SafeRuntime>,
 }
 
 impl PyAsyncDisconnectSubscription {
-    fn from_receiver(rx: broadcast::Receiver<()>, runtime: Arc<Runtime>) -> Self {
+    fn from_receiver(rx: broadcast::Receiver<()>, runtime: Arc<SafeRuntime>) -> Self {
         Self {
             slot: Arc::new(StdMutex::new(Some(rx))),
             runtime,
@@ -676,7 +677,7 @@ async fn recv_conflated_tick(
 #[pyclass(name = "ConflatedTickSubscription")]
 pub struct PyConflatedTickSubscription {
     rx: Arc<StdMutex<watch::Receiver<Option<Tick>>>>,
-    runtime: Arc<Runtime>,
+    runtime: Arc<SafeRuntime>,
     symbol: String,
 }
 
@@ -962,7 +963,7 @@ impl PyPositionBook {
 #[derive(Clone)]
 pub struct PyReconnectingClient {
     handle: Mt5GatewayHandle,
-    runtime: Arc<Runtime>,
+    runtime: Arc<SafeRuntime>,
     join_handle: Arc<StdMutex<Option<tokio::task::JoinHandle<()>>>>,
     strategy_magic: u64,
 }
@@ -972,7 +973,7 @@ impl PyReconnectingClient {
         connector: C,
         strategy_magic: u64,
         session_config: SessionConfig,
-        runtime: Arc<Runtime>,
+        runtime: Arc<SafeRuntime>,
     ) -> PyResult<Self>
     where
         C: mt5_bridge::Connector<Mt5Client> + 'static,
@@ -1037,7 +1038,7 @@ impl PyReconnectingClient {
     where
         C: mt5_bridge::Connector<Mt5Client> + 'static,
     {
-        let runtime = Arc::new(Runtime::new().map_err(|e| {
+        let runtime = SafeRuntime::new(Runtime::new().map_err(|e| {
             PyRuntimeError::new_err(format!("failed to create Tokio runtime: {e}"))
         })?);
         Self::spawn_with_connector(connector, strategy_magic, config, runtime)

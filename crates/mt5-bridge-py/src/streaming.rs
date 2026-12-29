@@ -14,6 +14,7 @@ use mt5_bridge::{
 
 use crate::constants::order_type_name;
 use crate::errors::stream_err_to_py;
+use crate::runtime::SafeRuntime;
 use crate::PyBar;
 use mt5_bridge::{
     BackpressurePolicy, BookSubscription, SequenceTracker, StreamConfig, StreamError,
@@ -947,7 +948,7 @@ impl PyTickSubscription {
 #[pyclass(name = "AsyncTickSubscription")]
 pub struct PyAsyncTickSubscription {
     pub(crate) inner: Arc<TokioMutex<TickSubscription>>,
-    pub(crate) runtime: Arc<Runtime>,
+    pub(crate) runtime: Arc<SafeRuntime>,
     pub(crate) symbol: String,
     pub(crate) mode: PyStreamMode,
 }
@@ -1189,7 +1190,7 @@ impl PyBookSubscription {
 #[pyclass(name = "AsyncBookSubscription")]
 pub struct PyAsyncBookSubscription {
     pub(crate) inner: Arc<TokioMutex<BookSubscription>>,
-    pub(crate) runtime: Arc<Runtime>,
+    pub(crate) runtime: Arc<SafeRuntime>,
     pub(crate) symbol: String,
 }
 #[pymethods]
@@ -1365,7 +1366,7 @@ impl PyTradeSubscription {
 #[pyclass(name = "AsyncTradeSubscription")]
 pub struct PyAsyncTradeSubscription {
     pub(crate) inner: Arc<TokioMutex<TradeSubscription>>,
-    pub(crate) runtime: Arc<Runtime>,
+    pub(crate) runtime: Arc<SafeRuntime>,
 }
 #[pymethods]
 impl PyAsyncTradeSubscription {
@@ -1479,7 +1480,7 @@ impl PyTickStream {
 #[pyclass(name = "AsyncTickStream")]
 pub struct PyAsyncTickStream {
     pub(crate) rx: Arc<TokioMutex<mpsc::Receiver<Result<Tick, StreamError>>>>,
-    pub(crate) runtime: Arc<Runtime>,
+    pub(crate) runtime: Arc<SafeRuntime>,
 }
 #[pymethods]
 impl PyAsyncTickStream {
@@ -1573,7 +1574,7 @@ impl PyBarStream {
 #[pyclass(name = "AsyncBarStream")]
 pub struct PyAsyncBarStream {
     pub(crate) rx: Arc<TokioMutex<mpsc::Receiver<Result<Bar, StreamError>>>>,
-    pub(crate) runtime: Arc<Runtime>,
+    pub(crate) runtime: Arc<SafeRuntime>,
 }
 #[pymethods]
 impl PyAsyncBarStream {

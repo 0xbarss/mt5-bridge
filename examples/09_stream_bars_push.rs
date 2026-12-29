@@ -14,7 +14,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let server = env::var("MT5_SERVER").unwrap_or_default();
 
     println!(
-        "Connecting to MT5 bridge (login: {}, server: '{}', Protocol v10)...",
+        "Connecting to MT5 bridge (login: {}, server: '{}', Protocol v11)...",
         login, server
     );
     let client = Mt5Client::connect(login, &password, &server)?;
@@ -23,7 +23,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let timeframe = Timeframe::M1;
 
     println!(
-        "Subscribing to push bar events for {} {} (Protocol v10 async push)...",
+        "Subscribing to push bar events for {} {} (Protocol v11 async push)...",
         symbol, timeframe
     );
 

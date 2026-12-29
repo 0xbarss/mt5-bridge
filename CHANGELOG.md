@@ -5,11 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.10.0] - 2026-12-29
 
 ### Added
 
-- **Portfolio analytics (X24):** New `PortfolioAnalytics` Rust API and Python `Client.portfolio_analytics(from, to, ...)` method computing exposure by symbol, daily P&L (realized + unrealized), drawdown from the deal-history equity curve, realized/unrealized/total P&L split, and win rate from open positions and completed deals including balance operations (deposits, withdrawals, commissions, swaps, fees). Rust types: `PortfolioAnalytics`, `PortfolioAnalyticsReport`, `SymbolExposure`, `DailyPnL`, `Drawdown`, `WinRate`. Python types: `SymbolExposure`, `DailyPnL`, `Drawdown`, `WinRate`, `PortfolioAnalyticsReport`. Daily P&L uses both realized and unrealized P&L consistent with total-equity-loss risk semantics. No protocol version change (`PROTOCOL_VERSION = 10`).
+- **Portfolio analytics:** New `PortfolioAnalytics` Rust API and Python `Client.portfolio_analytics(from, to, ...)` method computing exposure by symbol, daily P&L (realized + unrealized), drawdown from the deal-history equity curve, realized/unrealized/total P&L split, and win rate from open positions and completed deals including balance operations (deposits, withdrawals, commissions, swaps, fees). Rust types: `PortfolioAnalytics`, `PortfolioAnalyticsReport`, `SymbolExposure`, `DailyPnL`, `Drawdown`, `WinRate`. Python types: `SymbolExposure`, `DailyPnL`, `Drawdown`, `WinRate`, `PortfolioAnalyticsReport`. Daily P&L uses both realized and unrealized P&L consistent with total-equity-loss risk semantics.
 
 ### Security
 
@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **Python async runtime shutdown, retry deduplication, and crash recovery:** Python async wrappers now hold the Tokio runtime through a `SafeRuntime` that calls `Runtime::shutdown_background()` on final drop, so deallocating a pyclass while holding the GIL no longer blocks waiting for blocking-pool tasks (including tasks that need the GIL to schedule callbacks). `OrderManager::retry_order` now refuses to derive another retry when an existing `<client_order_id>-rN` attempt is not `Rejected`/`Cancelled`, preventing repeated retries from placing duplicate exposure, and numbers attempts from the highest existing suffix rather than the count. Restart recovery now attaches the store before `recover_operations`, marks interrupted close/modify operations and their target orders `Unknown` (persisting both the operation status and order state and degrading the lifecycle) instead of marking them `Failed` as reconciled, and resolves recovered close operations against live broker positions/deals so a completed close becomes `Closed`.
-- **Telemetry wiring, latency reporting, and M4 timeframe naming:** With the `metrics` feature enabled, `mt5_bridge_requests_total` now increments for every successfully written request frame (including async order writes and the handshake), `mt5_bridge_drops_total` increments for drops in the transport lanes and client raw/callback queues, and `mt5_bridge_queue_depth` is refreshed from `stats()`. `mt5_bridge_request_latency_us` now records every completed request/response round trip instead of only `ping()`, `BridgeStats`/`PyBridgeStats` latency percentiles reflect that histogram, and the CLI `stats` command prints `latency_p50_us`, `latency_p95_us`, and `latency_p99_us`. Python `BarEvent.timeframe` now formats MT5 timeframe `4` as `M4` instead of `TF(4)`. Protocol comments and example banners now state protocol v10, and `docs/reference/configuration.md` documents all cargo features including `json-journal` and `latency-trace`.
+- **Telemetry wiring, latency reporting, and M4 timeframe naming:** With the `metrics` feature enabled, `mt5_bridge_requests_total` now increments for every successfully written request frame (including async order writes and the handshake), `mt5_bridge_drops_total` increments for drops in the transport lanes and client raw/callback queues, and `mt5_bridge_queue_depth` is refreshed from `stats()`. `mt5_bridge_request_latency_us` now records every completed request/response round trip instead of only `ping()`, `BridgeStats`/`PyBridgeStats` latency percentiles reflect that histogram, and the CLI `stats` command prints `latency_p50_us`, `latency_p95_us`, and `latency_p99_us`. Python `BarEvent.timeframe` now formats MT5 timeframe `4` as `M4` instead of `TF(4)`. Protocol comments and example banners now state protocol v11, and `docs/reference/configuration.md` documents all cargo features including `json-journal` and `latency-trace`.
 - **Retry zero-attempt handling, explicit journal persistence, and read-only health checks:** `RetryPolicy::run` now performs no attempts and returns `Mt5Error::ConfigError` when `max_attempts` is 0, and jitter mixes a per-call sequence counter with the clock so sequential retries cannot share a deterministic delay. `OrderStore` default write methods now return `Mt5Error::UnsupportedFeature` instead of silently discarding records; `JsonFileStore` implements `record_intent`, `record_update`, and `prune` via atomic snapshots and propagates `.bak` copy failures. `health::check_wal` verifies WAL files read-only with `WalOrderStore::verify_file` without truncating torn tails, `doctor` checks the client's actual `is_alive()` state instead of assuming a supplied client is connected, and `check_stats` warns when drops or `last_error` are non-zero.
 - **Kill-switch drawdown input units and validation:** Renamed the EA/service drawdown input from `InpKillSwitchMaxDrawdownPct` to `InpKillSwitchMaxDrawdownFraction` so its name and comment match its fraction semantics (`0.05` = 5%). Initialization now rejects values outside `0..1` with a clear error instead of accepting out-of-range thresholds; update presets and `mt5_bridge_service.ini` keys to the new name.
 - **Python package documentation URL:** The `mt5-bridge-py` package metadata now links to `docs/reference/python-api.md` instead of the removed `docs/python-api.md` path.
@@ -46,6 +46,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **PositionBook reconciliation and reversal deal handling:** `DEAL_ENTRY_INOUT` (reversal) now closes the existing position fully and opens a new reversed position with correct volume and entry price; `DEAL_ENTRY_OUT_BY` (closed by opposite position) is handled explicitly as an exit. Magic filter no longer passes `deal_magic == 0` when a strategy magic is configured. Direction is validated on `In` adds to existing positions. Missing positions are closed (not left in `Unknown`) when absent from a broker snapshot. `TrackedOrder` treats `InOut`/`OutBy` as exit deals, not entry fills.
 
 - **Gateway risk serialization, reconciler lifecycle, and subscription backpressure:** Pre-trade risk evaluation is serialized with order submission via a `risk_submission_lock` held across the risk check and `OrderManager::submit_order` in `P1Command::SubmitOrder`, so concurrent submissions cannot exceed configured risk limits (`max_open_positions`, `max_total_volume`, per-symbol volume, rate limits). The background reconciler is spawned only after successful symbol sync and initial reconciliation, so a failed sync leaves no leaked reconciler task. `Mt5GatewayHandle` subscription methods (`register_tick_subscription`, `unregister_tick_subscription`, `register_trade_subscription`, `unregister_trade_subscription`, `register_book_subscription`, `unregister_book_subscription`, `register_bars_subscription`, `unregister_bars_subscription`) now return `Result<(), Mt5Error>` instead of silently dropping `try_send` failures; channel-full or closed-channel errors surface as `Mt5Error::ChannelDisconnected`.
+
+## [Unreleased]
+
+### Added
+- (none yet)
+
+### Changed
+- (none yet)
+
+### Fixed
+- (none yet)
 
 ## [0.9.0] - 2026-12-24
 

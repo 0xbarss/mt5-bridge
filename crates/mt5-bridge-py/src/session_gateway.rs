@@ -1236,6 +1236,7 @@ impl PyReconnectingClient {
         max_reconnect_attempts=None,
         config=None,
     ))]
+    #[cfg(feature = "testing")]
     #[allow(clippy::too_many_arguments)]
     fn connect_fake(
         _cls: &Bound<'_, PyType>,

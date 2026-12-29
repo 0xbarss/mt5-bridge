@@ -17,7 +17,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let symbol = "EURUSD";
 
     println!(
-        "Starting real-time push tick streams for {} (Protocol v10)...\n",
+        "Starting real-time push tick streams for {} (Protocol v11)...\n",
         symbol
     );
 

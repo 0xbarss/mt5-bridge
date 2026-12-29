@@ -15,7 +15,41 @@ This document details protocol evolution across versions and provides migration 
 | **v7** | `7` | Expanded `Mt5SymInfo` from 60 bytes to 76 bytes (added `bid` and `ask`). Added closed bar streaming (`CMD_SUBSCRIBE_BARS`, `CMD_UNSUBSCRIBE_BARS`, `Mt5BarEvent` 96 bytes). |
 | **v8** | `8` | Python event streaming exports (`RegisterEventCallback`, `PollEvent`, `EventsDroppedTotal`, `GetOrphanCount`). |
 | **v9** | `9` | Widened `CMD_ACCOUNT` to all 28 official account fields (151-byte prefix + 4 strings), widened `CMD_SYM_INFO` and `CMD_SYMBOLS_GET` to all 96 official symbol fields (569-byte `Mt5SymInfo` numeric prefix + 12 strings; minimum payload 617 bytes), and widened `Mt5Order`/`CMD_ORDERS_GET` entries to all 24 official order fields (244 bytes). |
-| **v10** | `10` *(Current)* | Pre-trade checks and trade parity for v0.9.0: `CMD_ORDER_CHECK` (36), `CMD_ORDER_CALC_MARGIN` (37), `CMD_ORDER_CALC_PROFIT` (38), `CMD_KILL_SWITCH` (41); `CMD_ORDER_SEND` extended with `type_filling`, `stop_limit`, `type_time`, `position`, `position_by`; `order_modify` price/expiration/stoplimit levels; optional stop-loss policy (`InpRequireStopLoss`); `calculate_lot_size` position sizing; Python `mt5_bridge_py.compat` compatibility module. Backward-compatible parsing maintained. |
+| **v10** | `10` *(Current)* | Pre-trade checks and trade parity for v0.10.0: `CMD_ORDER_CHECK` (36), `CMD_ORDER_CALC_MARGIN` (37), `CMD_ORDER_CALC_PROFIT` (38), `CMD_KILL_SWITCH` (41); `CMD_ORDER_SEND` extended with `type_filling`, `stop_limit`, `type_time`, `position`, `position_by`; `order_modify` price/expiration/stoplimit levels; optional stop-loss policy (`InpRequireStopLoss`); `calculate_lot_size` position sizing; Python `mt5_bridge_py.compat` compatibility module. Backward-compatible parsing maintained. |
+
+---
+
+## 1. Migrating to Protocol v8 (Crate 0.5.0+)
+
+### Wire Protocol Updates
+1. **`PacketHdr` is 16 bytes:**
+   - Previous versions used a 12-byte header. Protocol v6+ requires a 16-byte header with a 4-byte `request_id` field.
+2. **`Mt5SymInfo` is 76 bytes:**
+   - Two `f64` fields (`bid` and `ask`) were appended to `Mt5SymInfo`. Clients reading raw bytes must account for the 76-byte layout.
+3. **Event Struct Sizes:**
+   - `Mt5TickEvent`: 88 bytes.
+   - `Mt5TradeEvent`: 176 bytes.
+   - `Mt5BookEvent`: 72 bytes.
+   - `Mt5BarEvent`: 96 bytes.
+
+### Rust API Renames & Adjustments
+1. **Streaming Method Names:**
+   - `subscribe_trades()` → [`Mt5Client::subscribe_trade()`](../../src/client/client_impl/streaming.rs)
+   - `unsubscribe_trades()` → [`Mt5Client::unsubscribe_trade()`](../../src/client/client_impl/streaming.rs)
+   - `subscribe_depth()` → [`Mt5Client::subscribe_book()`](../../src/client/client_impl/streaming.rs)
+   - `unsubscribe_depth()` → [`Mt5Client::unsubscribe_book()`](../../src/client/client_impl/streaming.rs)
+   - Added: [`Mt5Client::subscribe_bars()`](../../src/client/client_impl/streaming.rs) / [`unsubscribe_bars()`](../../src/client/client_impl/streaming.rs)
+2. **Channel Types:**
+   - `subscribe_book` returns `BookSubscription` (with `recv_checked()` sequence gap detection and drop pruning).
+   - `subscribe_trade` returns `TradeSubscription` (see [API Reference](../reference/rust-api.md) for current signatures).
+   - `subscribe_ticks` returns `TickSubscription` with configurable mode (`StreamMode::Latest` or `StreamMode::Lossless`).
+3. **Magic Number Default Invariant:**
+   - Introduced `EA_DEFAULT_MAGIC` (`20240101`) matching the MQL5 EA `InpMagicNumber` parameter. Deprecated `DEFAULT_MAGIC` (`424242`).
+   - The MQL5 EA parameter `InpEnforceMagicNumber` defaults to `true`.
+   - `OrderManager::submit_order` populates `req.magic` with `strategy_magic` when `req.magic` is `None` (never silently defaulting to legacy `DEFAULT_MAGIC`).
+   - When submitting orders, ensure the client magic number matches the EA's `InpMagicNumber` (or set `InpEnforceMagicNumber = false` in the EA parameters if multiple strategies share the terminal).
+4. **Session Supervision:**
+   - `Mt5Session` manages connection lifecycle states (`Starting`, `Connecting`, `Syncing`, `Reconciling`, `Ready`, `Degraded`, `Stopped`). In Protocol v8 an intermediate `Authenticating` state existed; it has been folded into `Connecting`/`Syncing` in Protocol v9.
 
 ---
 
@@ -98,34 +132,9 @@ This document details protocol evolution across versions and provides migration 
 
 ---
 
-## 4. Migrating to Protocol v8 (Crate 0.5.0+)
+## 4. Migrating to Protocol v11
 
 ### Wire Protocol Updates
-1. **`PacketHdr` is 16 bytes:**
-   - Previous versions used a 12-byte header. Protocol v6+ requires a 16-byte header with a 4-byte `request_id` field.
-2. **`Mt5SymInfo` is 76 bytes:**
-   - Two `f64` fields (`bid` and `ask`) were appended to `Mt5SymInfo`. Clients reading raw bytes must account for the 76-byte layout.
-3. **Event Struct Sizes:**
-   - `Mt5TickEvent`: 88 bytes.
-   - `Mt5TradeEvent`: 176 bytes.
-   - `Mt5BookEvent`: 72 bytes.
-   - `Mt5BarEvent`: 96 bytes.
+- **`PROTOCOL_VERSION` bumped:** Rust and MQL5 report protocol version `11`. No wire-frame or command-table changes from v10; only the handshake version number changes. Clients and EAs must agree on `11`.
 
-### Rust API Renames & Adjustments
-1. **Streaming Method Names:**
-   - `subscribe_trades()` → [`Mt5Client::subscribe_trade()`](../../src/client/client_impl/streaming.rs)
-   - `unsubscribe_trades()` → [`Mt5Client::unsubscribe_trade()`](../../src/client/client_impl/streaming.rs)
-   - `subscribe_depth()` → [`Mt5Client::subscribe_book()`](../../src/client/client_impl/streaming.rs)
-   - `unsubscribe_depth()` → [`Mt5Client::unsubscribe_book()`](../../src/client/client_impl/streaming.rs)
-   - Added: [`Mt5Client::subscribe_bars()`](../../src/client/client_impl/streaming.rs) / [`unsubscribe_bars()`](../../src/client/client_impl/streaming.rs)
-2. **Channel Types:**
-   - `subscribe_book` returns `BookSubscription` (with `recv_checked()` sequence gap detection and drop pruning).
-   - `subscribe_trade` returns `TradeSubscription` (see [API Reference](../reference/rust-api.md) for current signatures).
-   - `subscribe_ticks` returns `TickSubscription` with configurable mode (`StreamMode::Latest` or `StreamMode::Lossless`).
-3. **Magic Number Default Invariant:**
-   - Introduced `EA_DEFAULT_MAGIC` (`20240101`) matching the MQL5 EA `InpMagicNumber` parameter. Deprecated `DEFAULT_MAGIC` (`424242`).
-   - The MQL5 EA parameter `InpEnforceMagicNumber` defaults to `true`.
-   - `OrderManager::submit_order` populates `req.magic` with `strategy_magic` when `req.magic` is `None` (never silently defaulting to legacy `DEFAULT_MAGIC`).
-   - When submitting orders, ensure the client magic number matches the EA's `InpMagicNumber` (or set `InpEnforceMagicNumber = false` in the EA parameters if multiple strategies share the terminal).
-4. **Session Supervision:**
-   - `Mt5Session` manages connection lifecycle states (`Starting`, `Connecting`, `Syncing`, `Reconciling`, `Ready`, `Degraded`, `Stopped`). In Protocol v8 an intermediate `Authenticating` state existed; it has been folded into `Connecting`/`Syncing` in Protocol v9.
+---

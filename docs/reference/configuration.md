@@ -78,7 +78,7 @@ Secret resolution precedence for the Rust/Python client is: explicit `connect_wi
 
 Before submission, the EA enforces `client_order_id` uniqueness and bounded in-flight capacity, reserving a slot keyed by the pipe request ID and rebinding it to the terminal `res.request_id`. Duplicate and full-table requests are rejected before `OrderSendAsync`; the reservation is rolled back on definitive immediate rejection. Internal lifecycle tracking does not depend on the trade-event subscription: accepted reservations are released exactly once on a confirmed terminal outcome (rejection, cancellation, expiry, or full fill), while `ORDER_ADD`, partial `DEAL_ADD` fills, and unresolved `ORDER_DELETE` events keep the slot active.
 
-Correlate the resulting fill out of band through the trade-event stream (by `Mt5TradeResult.request_id` echoed to Rust, or by `client_order_id`). A missing result times out into [`Mt5Error::UnknownExecutionState`]; reconcile broker state before retrying. This does not make the broker faster — it frees the EA thread. Pipe frame formats are unchanged and `PROTOCOL_VERSION = 10` is preserved.
+Correlate the resulting fill out of band through the trade-event stream (by `Mt5TradeResult.request_id` echoed to Rust, or by `client_order_id`). A missing result times out into [`Mt5Error::UnknownExecutionState`]; reconcile broker state before retrying. This does not make the broker faster — it frees the EA thread. Pipe frame formats are unchanged and `PROTOCOL_VERSION = 11` is preserved.
 
 > **Example (Rust):** `let req_id = client.order_send_async(&req)?;`
 
@@ -94,7 +94,7 @@ Set these in your `Cargo.toml`:
 
 ```toml
 [dependencies]
-mt5-bridge = { version = "0.9", features = ["json-audit", "wal"] }
+mt5-bridge = { version = "0.10", features = ["json-audit", "wal"] }
 ```
 
 | Feature | Default? | Description |

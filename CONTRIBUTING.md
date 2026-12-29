@@ -127,14 +127,14 @@ Before running live tests, confirm:
 Run under Wine Python against live MT5:
 
 ```bash
-# Sync client end-to-end suite
-MT5_PIPE_SECRET=test wine python.exe crates/mt5-bridge-py/tests/test_all_features.py
+# Async streaming suite
+MT5_PIPE_SECRET=test wine python.exe crates/mt5-bridge-py/tests/test_streaming_async.py
 
-# Async-only test suite
-MT5_PIPE_SECRET=test wine python.exe crates/mt5-bridge-py/tests/test_async_only.py
+# Compatibility layer suite
+MT5_PIPE_SECRET=test wine python.exe crates/mt5-bridge-py/tests/test_compat.py
 
 # Module import smoke test
-wine python.exe crates/mt5-bridge-py/tests/test_import.py
+wine python.exe -c "import mt5_bridge_py; print(mt5_bridge_py.__version__)"
 ```
 
 #### MSRV
@@ -187,7 +187,7 @@ The following jobs run on every push and pull request to `main` (see `.github/wo
 | `coverage` | ubuntu-latest | `cargo llvm-cov --all-features` (uploaded to Codecov) |
 | `msrv` | ubuntu-latest | `cargo check --all-features` on Rust 1.81.0 |
 | `fuzz` | ubuntu-latest | `cargo fmt --check`, `cargo clippy -D warnings`, `cargo fuzz build` (nightly) |
-| `python-package` | windows-latest | Build wheel with maturin, `pip install`, `pytest tests/test_import.py tests/test_fake_pipe.py` (Python 3.12) |
+| `python-package` | windows-latest | Build wheel with maturin, `pip install`, `pytest tests/test_compat.py tests/test_streaming_async.py` (Python 3.12) |
 | `python-fake-pipe` | ubuntu-latest | Same Python tests on Linux |
 | `windows-build` | windows-latest | `cargo test --all-features` on Windows natively |
 

@@ -4398,7 +4398,10 @@ mod tests {
             ..Default::default()
         };
 
-        let err = FakeEaServer::connect(config).unwrap_err();
+        let err = match FakeEaServer::connect(config) {
+            Err(e) => e,
+            Ok(_) => panic!("expected ConfigError about split-pipe command pipe unavailable"),
+        };
         assert!(
             matches!(&err, Mt5Error::ConfigError(msg) if msg.contains("split-pipe mode is enabled")),
             "expected ConfigError about split-pipe command pipe unavailable, got {err:?}"

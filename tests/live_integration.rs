@@ -971,7 +971,7 @@ fn test_live_ping() {
         ping.server_time_secs > 0,
         "ping server time should be positive"
     );
-    assert!(ping.protocol == 10, "ping protocol should be 10");
+    assert!(ping.protocol == 11, "ping protocol should be 11");
 }
 
 #[test]
@@ -983,7 +983,7 @@ fn test_live_stats() {
         stats.requests_total > 0,
         "requests_total should be positive"
     );
-    assert!(stats.protocol == 10, "protocol should be 10");
+    assert!(stats.protocol == 11, "protocol should be 11");
 }
 
 #[test]

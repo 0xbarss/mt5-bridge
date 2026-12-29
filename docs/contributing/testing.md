@@ -74,14 +74,14 @@ The test EAs are self-contained deterministic regression suites (they run `OnSta
 Run under Wine Python against live MT5:
 
 ```bash
-# Sync client end-to-end suite
-MT5_PIPE_SECRET=test wine python.exe crates/mt5-bridge-py/tests/test_all_features.py
+# Async streaming suite
+MT5_PIPE_SECRET=test wine python.exe crates/mt5-bridge-py/tests/test_streaming_async.py
 
-# Async-only test suite
-MT5_PIPE_SECRET=test wine python.exe crates/mt5-bridge-py/tests/test_async_only.py
+# Compatibility layer suite
+MT5_PIPE_SECRET=test wine python.exe crates/mt5-bridge-py/tests/test_compat.py
 
 # Module import smoke test
-wine python.exe crates/mt5-bridge-py/tests/test_import.py
+wine python.exe -c "import mt5_bridge_py; print(mt5_bridge_py.__version__)"
 ```
 
 ## MSRV

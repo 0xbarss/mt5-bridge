@@ -452,7 +452,12 @@ pub fn ticks_to_columns<T: TickView>(py: Python<'_>, ticks: &[T]) -> PyResult<Py
     let columns = PyDict::new(py);
     columns.set_item(
         "time_msc",
-        array_from_values(py, "q", ticks.iter().map(TickView::time_msc), i64::to_ne_bytes)?,
+        array_from_values(
+            py,
+            "q",
+            ticks.iter().map(TickView::time_msc),
+            i64::to_ne_bytes,
+        )?,
     )?;
     columns.set_item(
         "bid",
@@ -468,7 +473,12 @@ pub fn ticks_to_columns<T: TickView>(py: Python<'_>, ticks: &[T]) -> PyResult<Py
     )?;
     columns.set_item(
         "volume",
-        array_from_values(py, "q", ticks.iter().map(TickView::volume), u64::to_ne_bytes)?,
+        array_from_values(
+            py,
+            "q",
+            ticks.iter().map(TickView::volume),
+            u64::to_ne_bytes,
+        )?,
     )?;
     columns.set_item(
         "flags",
@@ -476,7 +486,12 @@ pub fn ticks_to_columns<T: TickView>(py: Python<'_>, ticks: &[T]) -> PyResult<Py
     )?;
     columns.set_item(
         "volume_real",
-        array_from_values(py, "d", ticks.iter().map(TickView::volume_real), f64::to_ne_bytes)?,
+        array_from_values(
+            py,
+            "d",
+            ticks.iter().map(TickView::volume_real),
+            f64::to_ne_bytes,
+        )?,
     )?;
     Ok(columns.into())
 }

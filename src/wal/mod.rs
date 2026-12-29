@@ -11,7 +11,10 @@ pub mod format;
 pub mod migration;
 pub mod store;
 
-pub use format::{crc32, WalConfig, CRC_POLY_IEEE, CRC_POLY_V2};
+pub use format::{
+    crc32, WalConfig, CRC_POLY_IEEE, CRC_POLY_V2, FRAME_HEADER_SIZE, WAL_HEADER_SIZE, WAL_MAGIC,
+    WAL_VERSION,
+};
 #[cfg(feature = "json-journal")]
 pub use migration::{migrate_json_to_wal, wal_to_json};
 pub use store::{WalOrderStore, WalVerifyReport};

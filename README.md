@@ -102,7 +102,7 @@ Copy [`mql5/Experts/mt5_bridge.mq5`](mql5/Experts/mt5_bridge.mq5) into MT5's `MQ
 
 ```toml
 [dependencies]
-mt5-bridge = "0.9"
+mt5-bridge = "0.10"
 ```
 
 ```rust,no_run

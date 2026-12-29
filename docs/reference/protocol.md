@@ -1,6 +1,6 @@
 # MetaTrader 5 Binary IPC Protocol Specification
 
-**Current Protocol Version:** `10` (`PROTOCOL_VERSION`)
+**Current Protocol Version:** `11` (`PROTOCOL_VERSION`)
 
 This document defines the authoritative binary wire protocol, packet framing, command table, and packed struct memory layouts for `mt5-bridge`.
 
@@ -78,7 +78,7 @@ Error codes (`status < 0`):
 
 | ID | Constant | Direction | Payload Description |
 | :---: | :--- | :---: | :--- |
-| `1` | `CMD_INIT` | Req → Resp | Handshake: request is login (`int64`), secret (`string`), server (`string`), protocol version (`u32 = 10`); success response is capabilities (`u32` bitmask) plus negotiated protocol version (`u32`). Both sides reject protocol version mismatches. |
+| `1` | `CMD_INIT` | Req → Resp | Handshake: request is login (`int64`), secret (`string`), server (`string`), protocol version (`u32 = 11`); success response is capabilities (`u32` bitmask) plus negotiated protocol version (`u32`). Both sides reject protocol version mismatches. |
 | `2` | `CMD_SHUTDOWN` | Req → Resp | Clean disconnect and pipe teardown. |
 | `3` | `CMD_RATES` | Req → Resp | Historical OHLCV query: symbol, timeframe, from UTC, to UTC, max bars. |
 | `4` | `CMD_ACCOUNT` | Req → Resp | Query full account info: settings, balances, margin, and broker details (151-byte fixed prefix + 4 length-prefixed strings). |
@@ -147,7 +147,7 @@ The broker outcome is reported through the trade-event stream (`TRADE_TRANSACTIO
 
 Internal in-flight lifecycle tracking runs independently of the trade-event delivery subscription and pipe connectivity: unsubscribing from trade events does not disable reservation cleanup. A reservation is released exactly once on a confirmed terminal outcome — definitive request rejection, order-state completion, cancellation, rejection, or expiry, or cumulative `DEAL_ADD` volume reaching the requested volume (full fill). Intermediate events such as `ORDER_ADD`, partial `DEAL_ADD` fills, and `ORDER_DELETE` without an observable terminal state keep the reservation active. A missing result times out into `UnknownExecutionState` and the caller must reconcile broker state before retrying.
 
-This does **not** make the broker faster; it frees the EA thread. Pipe frame formats are unchanged and `PROTOCOL_VERSION = 10` is preserved.
+This does **not** make the broker faster; it frees the EA thread. Pipe frame formats are unchanged and `PROTOCOL_VERSION = 11` is preserved.
 
 ---
 

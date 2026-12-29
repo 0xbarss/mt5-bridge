@@ -8,9 +8,9 @@
 //! legacy v2 polynomial are exercised.
 
 use libfuzzer_sys::fuzz_target;
-use mt5_bridge::wal::{crc32, CRC_POLY_IEEE, CRC_POLY_V2, FRAME_HEADER_SIZE, WAL_HEADER_SIZE, WAL_MAGIC, WAL_VERSION};
-
-const REC_PRUNE: u8 = 0x04;
+use mt5_bridge::wal::{
+    crc32, CRC_POLY_IEEE, CRC_POLY_V2, FRAME_HEADER_SIZE, WAL_HEADER_SIZE, WAL_MAGIC,
+};
 
 fuzz_target!(|bytes: &[u8]| {
     // Frame integrity check: attacker-controlled payload bytes under both polynomials.
@@ -32,8 +32,10 @@ fuzz_target!(|bytes: &[u8]| {
         let _rec_type = bytes[offset];
         let _flags = bytes[offset + 1];
         let _seq = u64::from_le_bytes(bytes[offset + 2..offset + 10].try_into().unwrap_or([0; 8]));
-        let len = u32::from_le_bytes(bytes[offset + 10..offset + 14].try_into().unwrap_or([0; 4])) as usize;
-        let expected_crc = u32::from_le_bytes(bytes[offset + 14..offset + 18].try_into().unwrap_or([0; 4]));
+        let len = u32::from_le_bytes(bytes[offset + 10..offset + 14].try_into().unwrap_or([0; 4]))
+            as usize;
+        let expected_crc =
+            u32::from_le_bytes(bytes[offset + 14..offset + 18].try_into().unwrap_or([0; 4]));
 
         offset += FRAME_HEADER_SIZE;
         // Length bound: a corrupt length field must not let us read past the end of the input.

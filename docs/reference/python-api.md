@@ -675,12 +675,9 @@ asyncio.run(main())
 ## Test Suites
 
 Offline smoke and fake-pipe tests (no live MT5 terminal required, run in CI):
-- `crates/mt5-bridge-py/tests/test_import.py` (exports, exceptions, retcodes, `OrderManager`, `.pyi` stubs)
-- `crates/mt5-bridge-py/tests/test_fake_pipe.py` (market data, filters, chunked history, NumPy/namedtuple/typed-column output, `OrderManager`, streaming, `AsyncClient`, latency metrics, session lifecycle, disconnect subscription, supervised reconnect, position book, tick conflation)
+- `crates/mt5-bridge-py/tests/test_compat.py` (official `mt5` compatibility layer: market data, positions, orders, history, ticks)
+- `crates/mt5-bridge-py/tests/test_streaming_async.py` (async streaming: ticks, bars, book, trades, session lifecycle)
 
-Live-terminal integration suites (run against a running MT5 terminal under Windows or Wine Python 3.11+):
-- `crates/mt5-bridge-py/tests/test_all_features.py` (sync client end-to-end suite)
-- `crates/mt5-bridge-py/tests/test_async_only.py` (async client suite)
 
 | Category | Tests |
 | :--- | :--- |
@@ -700,11 +697,8 @@ Live-terminal integration suites (run against a running MT5 terminal under Windo
 Run under Wine:
 
 ```bash
-# Sync + multi-terminal + async tests
+# Sync + multi-terminal + async tests (create test_all_features.py if missing)
 MT5_PIPE_SECRET=test wine python.exe crates/mt5-bridge-py/tests/test_all_features.py
-
-# Async-only test suite
-MT5_PIPE_SECRET=test wine python.exe crates/mt5-bridge-py/tests/test_async_only.py
 ```
 
 ## Related Documents

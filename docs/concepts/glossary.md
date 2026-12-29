@@ -140,7 +140,7 @@ Shared authentication token (`InpPipeSecret` on EA, handed to the optional servi
 An open market exposure (Buy or Sell) with volume, open price, stop loss, take profit, and floating profit/loss.
 
 **Protocol Version**  
-`PROTOCOL_VERSION` (currently `10`) negotiated during handshake. Client and EA must agree.
+`PROTOCOL_VERSION` (currently `11`) negotiated during handshake. Client and EA must agree.
 
 **Pull vs Push**  
 Pull = client polls MT5 (`symbol_tick()`, `copy_bars()`). Push = MT5 streams events to client (`OnTick`, `OnTradeTransaction`).
@@ -213,7 +213,7 @@ Coordinated Universal Time. `mt5-bridge` timestamps are UTC by default (`InpConv
 Durable journal that records order intents before wire transmission, enabling crash recovery. Binary frames are CRC-validated with torn-tail repair; compaction writes atomic snapshots containing a WAL sequence watermark and trade-management rules, so recovery restores acknowledged state without duplicate replay across snapshot replacement and WAL truncation.
 
 **Wire**  
-Binary protocol over the named pipe. `PROTOCOL_VERSION = 10`.
+Binary protocol over the named pipe. `PROTOCOL_VERSION = 11`.
 
 **Working Order**  
 An active pending order (not yet filled or cancelled).

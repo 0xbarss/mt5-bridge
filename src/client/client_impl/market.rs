@@ -306,13 +306,14 @@ impl Mt5Client {
             )));
         }
 
-        let count_i32 = i32::try_from(count).unwrap_or(i32::MAX);
-        self.direct
-            .fetch_ticks_from_raw(symbol, date_from, count_i32, flags.to_mt5_const())
-            .map_err(|status| Mt5Error::CopyTicksFailed {
-                symbol: symbol.to_string(),
-                status,
-            })
+        page_ticks(date_from, count, |from, want| {
+            self.direct
+                .fetch_ticks_from_raw(symbol, from, want as i32, flags.to_mt5_const())
+        })
+        .map_err(|status| Mt5Error::CopyTicksFailed {
+            symbol: symbol.to_string(),
+            status,
+        })
     }
 
     /// Fetch historical ticks within `[date_from, date_to]` (UTC seconds),
@@ -569,5 +570,87 @@ mod tests {
             saturday.unix_timestamp(),
             sunday.unix_timestamp()
         ));
+    }
+}
+
+/// Collects up to `count` ticks from `date_from` using requests small enough for
+/// one response frame. `fetch(from_seconds, max)` returns ticks in time order.
+fn page_ticks(
+    date_from: i64,
+    count: usize,
+    mut fetch: impl FnMut(i64, usize) -> std::result::Result<Vec<Tick>, i32>,
+) -> std::result::Result<Vec<Tick>, i32> {
+    // The EA rejects a response above this many ticks (status -2).
+    const PAGE_TICKS: usize = 1200;
+    let mut ticks: Vec<Tick> = Vec::new();
+    let mut from = date_from;
+    // Ticks at or after `from` that an earlier page already returned.
+    let mut overlap = 0;
+    loop {
+        let want = (count - ticks.len())
+            .saturating_add(overlap)
+            .min(PAGE_TICKS);
+        let page = fetch(from, want)?;
+        let received = page.len();
+        ticks.extend(page.into_iter().skip(overlap));
+        if received < want || ticks.len() >= count {
+            break;
+        }
+        // Requests have one-second resolution: restart at the last tick's second.
+        from = ticks.last().map_or(from, |t| t.time_msc.div_euclid(1000));
+        let boundary_msc = from.saturating_mul(1000);
+        overlap = ticks
+            .iter()
+            .rev()
+            .take_while(|t| t.time_msc >= boundary_msc)
+            .count();
+        if overlap >= PAGE_TICKS {
+            // One second holds more than a page: paging cannot advance.
+            return Err(-2);
+        }
+    }
+    ticks.truncate(count);
+    Ok(ticks)
+}
+
+#[cfg(test)]
+mod page_ticks_tests {
+    use super::*;
+
+    fn history(n: i64, step_ms: i64) -> Vec<Tick> {
+        (0..n)
+            .map(|i| {
+                let mut raw = crate::ffi::Mt5Tick::default();
+                raw.time = 1_000_000 + i * step_ms;
+                Tick::from_raw("EURUSD", raw)
+            })
+            .collect()
+    }
+
+    fn run(all: &[Tick], count: usize) -> std::result::Result<Vec<i64>, i32> {
+        page_ticks(1000, count, |from, max| {
+            assert!(max <= 1200);
+            Ok(all
+                .iter()
+                .filter(|t| t.time_msc >= from * 1000)
+                .take(max)
+                .cloned()
+                .collect())
+        })
+        .map(|v| v.iter().map(|t| t.time_msc).collect())
+    }
+
+    #[test]
+    fn pages_without_gaps_or_duplicates() {
+        let all = history(5000, 7);
+        let expected: Vec<i64> = all.iter().map(|t| t.time_msc).collect();
+        for count in [1, 1200, 1201, 3000, 5000, 9000] {
+            assert_eq!(run(&all, count).unwrap(), expected[..count.min(5000)]);
+        }
+    }
+
+    #[test]
+    fn reports_a_second_denser_than_a_page() {
+        assert_eq!(run(&history(3000, 0), 2000), Err(-2));
     }
 }

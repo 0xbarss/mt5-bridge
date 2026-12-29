@@ -103,6 +103,22 @@ bool MapCopyTicksFlags(uint flags, uint &mql_flags) {
     }
     return false;
 }
+// Copies at most max_ticks starting at from_msc, so memory use does not grow with
+// the size of the history. Retries while the terminal is still loading ticks.
+int CopyTicksBounded(const string sym, MqlTick &ticks[], uint mql_flags,
+                     ulong from_msc, uint max_ticks) {
+    // from = 0 would make CopyTicks return the latest ticks instead of the oldest.
+    ulong start_msc = (from_msc > 0) ? from_msc : 1;
+    int filled = -1;
+    for (int attempt = 0; attempt < 3; attempt++) {
+        ResetLastError();
+        filled = CopyTicks(sym, ticks, mql_flags, start_msc, max_ticks);
+        if (filled >= 0) return filled;
+        Sleep(500);
+    }
+    Print("MT5Bridge: CopyTicks failed for ", sym, ", error ", GetLastError());
+    return filled;
+}
 void HandleCopyTicksFrom(long h, const uchar &payload[], uint len) {
     int off = 0;
     string sym = "";
@@ -138,8 +154,9 @@ void HandleCopyTicksFrom(long h, const uchar &payload[], uint len) {
     MqlTick ticks[];
     ArraySetAsSeries(ticks, false);
 
-    ResetLastError();
-    int filled = CopyTicksRange(sym, ticks, mql_flags, from_msc, 0);
+    // One more than the frame limit is enough to detect an oversized request.
+    uint max_ticks = (uint)MathMin(count, 1201);
+    int filled = CopyTicksBounded(sym, ticks, mql_flags, from_msc, max_ticks);
 
     if (filled < 0) {
         SendError(h);
@@ -200,22 +217,10 @@ void HandleCopyTicksRange(long h, const uchar &payload[], uint len) {
     MqlTick ticks[];
     ArraySetAsSeries(ticks, false);
 
-    ResetLastError();
-    int filled = CopyTicksRange(sym, ticks, mql_flags, from_msc, to_msc);
-
-    // If the terminal's local tick cache is incomplete, prime it from the broker
-    // server and retry — mirroring the sync-then-retry pattern in HandleCopyRates.
-    if (filled <= 0 && date_from > 0) {
-        datetime now = TimeTradeServer();
-        if ((long)date_from < now) {
-            MqlTick sync_ticks[];
-            ArraySetAsSeries(sync_ticks, false);
-            int sync_filled = CopyTicksRange(sym, sync_ticks, mql_flags, 0, (ulong)now * 1000);
-            if (sync_filled >= 0) {
-                ResetLastError();
-                filled = CopyTicksRange(sym, ticks, mql_flags, from_msc, to_msc);
-            }
-        }
+    int filled = CopyTicksBounded(sym, ticks, mql_flags, from_msc, 1201);
+    // Drop ticks past the end of the range (to_msc = 0 means no upper bound).
+    while (to_msc > 0 && filled > 0 && (ulong)ticks[filled - 1].time_msc > to_msc) {
+        filled--;
     }
 
     if (filled < 0) {

@@ -53,7 +53,7 @@ const ORDER_TYPE_TIME_VARIANTS: &[(&str, i32)] = &[
     ("SPECIFIED_DAY", 3),
 ];
 
-const TRADE_ACTION_VARIANTS: &[(&str, i32)] = &[("DEAL", 1), ("CLOSE_BY", 7)];
+const TRADE_ACTION_VARIANTS: &[(&str, i32)] = &[("DEAL", 1), ("CLOSE_BY", 6)];
 
 const DEAL_ENTRY_VARIANTS: &[(&str, i32)] = &[("IN", 0), ("OUT", 1), ("INOUT", 2), ("OUT_BY", 3)];
 

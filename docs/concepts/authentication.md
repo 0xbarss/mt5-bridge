@@ -8,7 +8,7 @@ The EA runs inside an MT5 terminal that is **already logged in** to a broker acc
 
 | Concept | What it is | Where it's configured |
 | :--- | :--- | :--- |
-| **Pipe secret** (`InpPipeSecret`) | Shared token authenticating the client to the EA | EA input `InpPipeSecret`; client env `MT5_PIPE_SECRET` |
+| **Pipe secret** (`InpPipeSecret`) | Shared token authenticating the client to the EA/service | EA input `InpPipeSecret` (served automatically to the service over a protected named pipe); client explicit secret, `MT5_PIPE_SECRET`, or `MT5_PIPE_SECRET_FILE` |
 | **Broker password** | Your MetaTrader broker account password | Entered once in the MT5 terminal login dialog; **never** sent over IPC |
 
 ## Connection Methods
@@ -55,8 +55,9 @@ client = mb.Client.connect_with_pipe("mt5bridge_account1", secret="secret1")
 ## Requirements
 
 - `InpRequireSecret = true` on the EA (default) — the EA refuses unauthenticated connections.
-- `InpPipeSecret` must match the secret passed from the client.
+- `InpPipeSecret` must match the secret passed from the client; when the command-pipe service is used, the EA hands the same secret to it automatically over the protected `<InpPipeName>_secret` pipe (no service INI secret needed).
 - `login`/`server` cross-check (when provided) must match the terminal's active account.
+- Client secret resolution uses an explicit argument first, then `MT5_PIPE_SECRET`, then `MT5_PIPE_SECRET_FILE`.
 
 ## Related Documents
 

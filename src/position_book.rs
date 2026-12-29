@@ -272,9 +272,10 @@ impl PositionBook {
 
     /// Apply an incoming trade transaction event and compute any position transition.
     pub fn apply_trade_event(&mut self, event: &TradeEvent) -> Option<PositionTransition> {
-        // Enforce magic filter if set
+        // Enforce magic filter if set. A deal with magic 0 does not match a
+        // configured strategy magic and is filtered out.
         if let Some(magic) = self.magic_filter {
-            if magic > 0 && event.deal_magic > 0 && event.deal_magic != magic {
+            if magic > 0 && event.deal_magic != magic {
                 return None;
             }
         }
@@ -306,6 +307,17 @@ impl PositionBook {
                 DealEntry::In => {
                     // Position entry or add
                     if let Some(pos) = self.positions.get_mut(&ticket) {
+                        // Validate direction matches the existing position; an In
+                        // deal adds to a position, so it must share its direction.
+                        if event.order_type != pos.direction {
+                            warn!(
+                                ticket,
+                                expected_direction = ?pos.direction,
+                                deal_direction = ?event.order_type,
+                                "In deal direction does not match position direction; ignoring"
+                            );
+                            return None;
+                        }
                         // Position volume increase
                         let prev_vol = pos.volume;
                         let new_vol = prev_vol + event.volume;
@@ -353,17 +365,11 @@ impl PositionBook {
                         Some(PositionTransition::Opened(pos))
                     }
                 }
-                DealEntry::Out | DealEntry::InOut | DealEntry::OutBy => {
+                DealEntry::Out => {
                     // Position exit or partial close
                     if let Some(mut pos) = self.positions.remove(&ticket) {
-                        let is_inout =
-                            entry == DealEntry::InOut && event.volume > pos.volume + 1e-6;
                         let closed_vol = event.volume.min(pos.volume);
-                        let remaining_vol = if is_inout {
-                            0.0
-                        } else {
-                            (pos.volume - closed_vol).max(0.0)
-                        };
+                        let remaining_vol = (pos.volume - closed_vol).max(0.0);
 
                         pos.deals.push(deal.clone());
                         pos.last_deal_ticket = event.deal;
@@ -385,38 +391,6 @@ impl PositionBook {
                                 reason = ?reason,
                                 "Position closed via broker deal"
                             );
-
-                            if is_inout {
-                                let reversed_vol = event.volume - closed_vol;
-                                let reversed_pos = BookPosition {
-                                    position_ticket: ticket,
-                                    magic: event.deal_magic,
-                                    symbol: event.symbol.clone(),
-                                    direction: event.order_type,
-                                    volume: reversed_vol,
-                                    initial_volume: reversed_vol,
-                                    entry_price: event.price,
-                                    entry_time: event.time,
-                                    stop_loss: event.sl,
-                                    take_profit: event.tp,
-                                    state: PositionState::Open,
-                                    deals: vec![deal],
-                                    exit_price: None,
-                                    exit_time: None,
-                                    exit_reason: None,
-                                    last_deal_ticket: event.deal,
-                                    last_updated: event.time,
-                                };
-                                self.positions.insert(ticket, reversed_pos.clone());
-                                info!(
-                                    ticket,
-                                    symbol = %reversed_pos.symbol,
-                                    volume = reversed_pos.volume,
-                                    price = reversed_pos.entry_price,
-                                    direction = ?reversed_pos.direction,
-                                    "Position reversed via InOut deal"
-                                );
-                            }
 
                             Some(PositionTransition::Closed {
                                 position_ticket: ticket,
@@ -461,6 +435,154 @@ impl PositionBook {
                         None
                     }
                 }
+                DealEntry::OutBy => {
+                    // Position closed by an opposite position (hedging exit).
+                    // Treated as a full or partial exit for bookkeeping purposes.
+                    if let Some(mut pos) = self.positions.remove(&ticket) {
+                        let closed_vol = event.volume.min(pos.volume);
+                        let remaining_vol = (pos.volume - closed_vol).max(0.0);
+
+                        pos.deals.push(deal.clone());
+                        pos.last_deal_ticket = event.deal;
+                        pos.last_updated = event.time;
+
+                        if remaining_vol < 1e-6 {
+                            // Fully closed
+                            pos.volume = 0.0;
+                            pos.state = PositionState::Closed;
+                            pos.exit_price = Some(event.price);
+                            pos.exit_time = Some(event.time);
+                            pos.exit_reason = Some(reason);
+                            self.closed_positions.insert(ticket, pos.clone());
+
+                            info!(
+                                ticket,
+                                symbol = %pos.symbol,
+                                exit_price = event.price,
+                                reason = ?reason,
+                                "Position closed via OutBy deal"
+                            );
+
+                            Some(PositionTransition::Closed {
+                                position_ticket: ticket,
+                                volume: closed_vol,
+                                price: event.price,
+                                reason,
+                                deal_ticket: event.deal,
+                                exit_time: event.time,
+                            })
+                        } else {
+                            // Partially closed
+                            pos.volume = remaining_vol;
+                            self.positions.insert(ticket, pos);
+
+                            info!(
+                                ticket,
+                                closed_vol,
+                                remaining_vol,
+                                exit_price = event.price,
+                                reason = ?reason,
+                                "Position partially closed via OutBy deal"
+                            );
+
+                            Some(PositionTransition::PartiallyClosed {
+                                position_ticket: ticket,
+                                closed_volume: closed_vol,
+                                remaining_volume: remaining_vol,
+                                price: event.price,
+                                reason,
+                                deal_ticket: event.deal,
+                            })
+                        }
+                    } else {
+                        debug!(
+                            ticket,
+                            deal = event.deal,
+                            price = event.price,
+                            reason = ?reason,
+                            "Received OutBy deal for untracked position"
+                        );
+                        None
+                    }
+                }
+                DealEntry::InOut => {
+                    // Reversal deal: close the existing position fully and open a
+                    // new opposite position in the deal's direction at the deal
+                    // price. Volume and average entry price are updated to reflect
+                    // the reversed position.
+                    if let Some(mut pos) = self.positions.remove(&ticket) {
+                        let closed_vol = pos.volume;
+
+                        // Close the existing position
+                        pos.deals.push(deal.clone());
+                        pos.last_deal_ticket = event.deal;
+                        pos.last_updated = event.time;
+                        pos.volume = 0.0;
+                        pos.state = PositionState::Closed;
+                        pos.exit_price = Some(event.price);
+                        pos.exit_time = Some(event.time);
+                        pos.exit_reason = Some(reason);
+                        self.closed_positions.insert(ticket, pos.clone());
+
+                        info!(
+                            ticket,
+                            symbol = %pos.symbol,
+                            exit_price = event.price,
+                            reason = ?reason,
+                            "Position closed via InOut reversal deal"
+                        );
+
+                        // Open the reversed position
+                        let reversed_pos = BookPosition {
+                            position_ticket: ticket,
+                            magic: event.deal_magic,
+                            symbol: event.symbol.clone(),
+                            direction: event.order_type,
+                            volume: event.volume,
+                            initial_volume: event.volume,
+                            entry_price: event.price,
+                            entry_time: event.time,
+                            stop_loss: event.sl,
+                            take_profit: event.tp,
+                            state: PositionState::Open,
+                            deals: vec![deal.clone()],
+                            exit_price: None,
+                            exit_time: None,
+                            exit_reason: None,
+                            last_deal_ticket: event.deal,
+                            last_updated: event.time,
+                        };
+                        self.positions.insert(ticket, reversed_pos.clone());
+
+                        info!(
+                            ticket,
+                            symbol = %reversed_pos.symbol,
+                            volume = reversed_pos.volume,
+                            price = reversed_pos.entry_price,
+                            direction = ?reversed_pos.direction,
+                            "Position reversed via InOut deal"
+                        );
+
+                        Some(PositionTransition::Closed {
+                            position_ticket: ticket,
+                            volume: closed_vol,
+                            price: event.price,
+                            reason,
+                            deal_ticket: event.deal,
+                            exit_time: event.time,
+                        })
+                    } else {
+                        // Reversal deal for an untracked or already-closed position
+                        debug!(
+                            ticket,
+                            deal = event.deal,
+                            price = event.price,
+                            reason = ?reason,
+                            "Received InOut reversal deal for untracked position"
+                        );
+                        None
+                    }
+                }
                 DealEntry::Other => None,
             }
         } else if event.position > 0 {
@@ -492,7 +614,7 @@ impl PositionBook {
 
         for bp in broker_positions {
             if let Some(magic) = self.magic_filter {
-                if magic > 0 && bp.magic > 0 && bp.magic != magic {
+                if magic > 0 && bp.magic != magic {
                     continue;
                 }
             }
@@ -549,21 +671,33 @@ impl PositionBook {
             }
         }
 
-        // Detect positions locally tracked as Open that are missing from the broker snapshot
-        for (ticket, pos) in self.positions.iter_mut() {
-            if !seen_tickets.contains(ticket) && pos.state == PositionState::Open {
+        // Detect positions locally tracked that are missing from the broker
+        // snapshot and close them cleanly rather than leaving them in Unknown
+        // indefinitely.
+        let mut missing_tickets: Vec<u64> = Vec::new();
+        for (ticket, pos) in &self.positions {
+            if !seen_tickets.contains(ticket)
+                && (pos.state == PositionState::Open || pos.state == PositionState::Closing)
+            {
+                missing_tickets.push(*ticket);
+            }
+        }
+        for ticket in missing_tickets {
+            if let Some(mut pos) = self.positions.remove(&ticket) {
                 let old_state = pos.state;
-                pos.state = PositionState::Unknown;
+                pos.state = PositionState::Closed;
+                pos.exit_reason = Some(DealReason::Unknown(0));
+                self.closed_positions.insert(ticket, pos.clone());
                 warn!(
-                    ticket = *ticket,
+                    ticket,
                     symbol = %pos.symbol,
-                    "Position missing from broker snapshot; transitioned to Unknown pending deal reconciliation"
+                    "Position missing from broker snapshot; closed"
                 );
                 transitions.push(PositionTransition::StateChanged {
-                    position_ticket: *ticket,
+                    position_ticket: ticket,
                     old_state,
-                    new_state: PositionState::Unknown,
-                    reason: "Position missing from broker snapshot".to_string(),
+                    new_state: PositionState::Closed,
+                    reason: "Position missing from broker snapshot; closed".to_string(),
                 });
             }
         }
@@ -741,6 +875,8 @@ mod tests {
             deal_magic: 12345,
             deal_position_id: position,
             deal_reason: reason,
+            request_id: 0,
+            retcode: 0,
             event_seq: 1,
         }
     }
@@ -860,9 +996,11 @@ mod tests {
 
         // 1005 was added as Open
         assert!(book.get(1005).is_some());
-        // 1004 was marked Unknown
-        assert_eq!(book.get(1004).unwrap().state, PositionState::Unknown);
-        assert!(book.has_unknown());
+        // 1004 was closed (not left in Unknown)
+        assert!(book.get(1004).is_none());
+        let closed = book.get_closed(1004).unwrap();
+        assert_eq!(closed.state, PositionState::Closed);
+        assert!(!book.has_unknown());
     }
 
     #[test]
@@ -1086,5 +1224,152 @@ mod tests {
         let closed = book.get_closed(1014).unwrap();
         // Only the 1.0 open lot is matched: (1.0900 - 1.0800) * 1.0 = 0.0100.
         assert!((closed.realized_profit() - 0.0100).abs() < 1e-9);
+    }
+
+    #[test]
+    fn test_reversal_inout_deal_updates_volume_and_price() {
+        let mut book = PositionBook::new(None);
+
+        // Open 1.0 lot Buy @ 1.0850
+        let open_event = test_deal_event(524, 1015, OrderType::Buy, 0, 3, 1.0, 1.0850);
+        book.apply_trade_event(&open_event);
+        let pos = book.get(1015).unwrap();
+        assert_eq!(pos.direction, OrderType::Buy);
+        assert_eq!(pos.volume, 1.0);
+        assert!((pos.entry_price - 1.0850).abs() < 1e-6);
+
+        // Reverse: 1.0 lot Sell @ 1.0900 (InOut deal entry = 2)
+        let reverse_event = test_deal_event(525, 1015, OrderType::Sell, 2, 4, 1.0, 1.0900);
+        let trans = book.apply_trade_event(&reverse_event);
+        assert!(matches!(
+            trans,
+            Some(PositionTransition::Closed {
+                position_ticket: 1015,
+                volume,
+                ..
+            }) if (volume - 1.0).abs() < 1e-6
+        ));
+
+        // Original position is closed
+        let closed = book.get_closed(1015).unwrap();
+        assert_eq!(closed.state, PositionState::Closed);
+        assert_eq!(closed.exit_price, Some(1.0900));
+
+        // Reversed position is open with correct volume, direction, and entry price
+        let reversed = book.get(1015).unwrap();
+        assert_eq!(reversed.state, PositionState::Open);
+        assert_eq!(reversed.direction, OrderType::Sell);
+        assert_eq!(reversed.volume, 1.0);
+        assert!((reversed.entry_price - 1.0900).abs() < 1e-6);
+    }
+
+    #[test]
+    fn test_outby_deal_closes_position() {
+        let mut book = PositionBook::new(None);
+
+        // Open 1.0 lot Buy @ 1.0850
+        let open_event = test_deal_event(526, 1016, OrderType::Buy, 0, 3, 1.0, 1.0850);
+        book.apply_trade_event(&open_event);
+
+        // OutBy: position closed by an opposite position (deal entry = 3)
+        let outby_event = test_deal_event(527, 1016, OrderType::Sell, 3, 4, 1.0, 1.0900);
+        let trans = book.apply_trade_event(&outby_event);
+        assert!(matches!(
+            trans,
+            Some(PositionTransition::Closed {
+                position_ticket: 1016,
+                ..
+            })
+        ));
+
+        assert!(book.get(1016).is_none());
+        let closed = book.get_closed(1016).unwrap();
+        assert_eq!(closed.state, PositionState::Closed);
+        assert_eq!(closed.exit_price, Some(1.0900));
+    }
+
+    #[test]
+    fn test_snapshot_closes_missing_positions() {
+        let mut book = PositionBook::new(None);
+
+        // Position 1017 locally open
+        let entry = test_deal_event(528, 1017, OrderType::Buy, 0, 3, 1.0, 1.0800);
+        book.apply_trade_event(&entry);
+        assert_eq!(book.get(1017).unwrap().state, PositionState::Open);
+
+        // Snapshot: 1017 missing, 1018 is new on broker
+        let broker_positions = vec![Position {
+            ticket: 1018,
+            time: 1700000100,
+            position_type: OrderType::Sell,
+            magic: 12345,
+            volume: 0.5,
+            price_open: 1.0900,
+            stop_loss: 1.0950,
+            take_profit: 1.0800,
+            price_current: 1.0890,
+            swap: 0.0,
+            profit: 5.0,
+            symbol: "EURUSD".to_string(),
+            comment: "sync".to_string(),
+            identifier: 0,
+            reason: 0,
+            time_msc: 0,
+            time_update: 0,
+            time_update_msc: 0,
+        }];
+
+        let transitions = book.apply_snapshot(&broker_positions);
+
+        // Missing position 1017 is closed (not left in Unknown)
+        assert!(book.get(1017).is_none());
+        let closed = book.get_closed(1017).unwrap();
+        assert_eq!(closed.state, PositionState::Closed);
+
+        // New position 1018 added as Open
+        assert!(book.get(1018).is_some());
+        assert!(!book.has_unknown());
+
+        // Two transitions: one close, one open
+        assert_eq!(transitions.len(), 2);
+    }
+
+    #[test]
+    fn test_zero_magic_deal_filtered() {
+        let mut book = PositionBook::new(Some(99999));
+
+        // Deal with magic 0 should be filtered when magic_filter is set
+        let mut event = test_deal_event(529, 1019, OrderType::Buy, 0, 3, 1.0, 1.0800);
+        event.deal_magic = 0;
+        assert!(book.apply_trade_event(&event).is_none());
+        assert!(book.get(1019).is_none());
+
+        // Deal with matching magic should pass
+        let mut event2 = test_deal_event(530, 1020, OrderType::Buy, 0, 3, 1.0, 1.0800);
+        event2.deal_magic = 99999;
+        assert!(book.apply_trade_event(&event2).is_some());
+        assert!(book.get(1020).is_some());
+    }
+
+    #[test]
+    fn test_in_add_direction_mismatch_ignored() {
+        let mut book = PositionBook::new(None);
+
+        // Open Buy position
+        let open_event = test_deal_event(531, 1021, OrderType::Buy, 0, 3, 1.0, 1.0850);
+        book.apply_trade_event(&open_event);
+        let pos = book.get(1021).unwrap();
+        assert_eq!(pos.volume, 1.0);
+        assert!((pos.entry_price - 1.0850).abs() < 1e-6);
+
+        // In deal with Sell direction for same position ticket — should be ignored
+        let mismatch_event = test_deal_event(532, 1021, OrderType::Sell, 0, 3, 0.5, 1.0900);
+        let trans = book.apply_trade_event(&mismatch_event);
+        assert!(trans.is_none());
+
+        // Position unchanged
+        let pos = book.get(1021).unwrap();
+        assert_eq!(pos.volume, 1.0);
+        assert!((pos.entry_price - 1.0850).abs() < 1e-6);
     }
 }

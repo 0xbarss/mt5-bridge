@@ -28,6 +28,11 @@
 - **Thread-safe & Resilient I/O**: `Mt5Client` serializes outbound requests through its dedicated Tokio named-pipe transport actor, preventing packet interleaving. When pipe I/O breaks or the terminal closes, the transport tears down and invalidates the pipe handle to fail fast and allow clean reconnection.
 - **Bounded High-Throughput EA Timer Loop**: The MQL5 EA non-blockingly polls client connections on an optimized 1ms timer loop (`InpTimerIntervalMs = 1`), draining queued requests with strict execution bounds (`InpMaxRequestsPerTimer = 64` and `InpMaxTimerBudgetUs = 5000 µs`). This prevents request floods from starving MT5's single-threaded event loop or freezing the terminal UI.
 
+### Split-Pipe Mode (optional command-pipe service)
+
+- When `MT5_SPLIT_PIPE` is enabled and the EA advertises `CAP_SPLIT_PIPE`, the client opens a second named pipe (`<pipe>_cmd`) to the optional MQL5 command-pipe service. Trade and kill-switch commands route through the command pipe; queries and subscriptions use the main pipe.
+- **Fail closed:** If `MT5_SPLIT_PIPE` is enabled, `CAP_SPLIT_PIPE` is advertised, but `<pipe>_cmd` cannot be reached, the client returns an explicit error instead of silently falling back to the main EA pipe. This prevents routing trade/kill-switch commands to a pipe whose EA and service maintain independent kill-switch, order-cache, and risk state. Set `MT5_SPLIT_PIPE=0` to use a single pipe only.
+
 ---
 
 ## Event Processing Model

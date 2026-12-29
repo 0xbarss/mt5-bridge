@@ -103,6 +103,22 @@ bool MapCopyTicksFlags(uint flags, uint &mql_flags) {
     }
     return false;
 }
+// Copies at most max_ticks starting at from_msc, so memory use does not grow with
+// the size of the history. Retries while the terminal is still loading ticks.
+int CopyTicksBounded(const string sym, MqlTick &ticks[], uint mql_flags,
+                     ulong from_msc, uint max_ticks) {
+    // from = 0 would make CopyTicks return the latest ticks instead of the oldest.
+    ulong start_msc = (from_msc > 0) ? from_msc : 1;
+    int filled = -1;
+    for (int attempt = 0; attempt < 3; attempt++) {
+        ResetLastError();
+        filled = CopyTicks(sym, ticks, mql_flags, start_msc, max_ticks);
+        if (filled >= 0) return filled;
+        Sleep(500);
+    }
+    Print("MT5Bridge: CopyTicks failed for ", sym, ", error ", GetLastError());
+    return filled;
+}
 void HandleCopyTicksFrom(long h, const uchar &payload[], uint len) {
     int off = 0;
     string sym = "";
@@ -129,6 +145,7 @@ void HandleCopyTicksFrom(long h, const uchar &payload[], uint len) {
         return;
     }
 
+    // CopyTicksRange takes milliseconds; to_msc = 0 means up to the last tick.
     ulong from_msc = 0;
     if (date_from > 0) {
         from_msc = (ulong)(date_from + GetServerUtcOffset((datetime)date_from)) * 1000;
@@ -137,21 +154,22 @@ void HandleCopyTicksFrom(long h, const uchar &payload[], uint len) {
     MqlTick ticks[];
     ArraySetAsSeries(ticks, false);
 
-    ResetLastError();
-    int filled = CopyTicks(sym, ticks, mql_flags, from_msc, (uint)count);
+    // One more than the frame limit is enough to detect an oversized request.
+    uint max_ticks = (uint)MathMin(count, 1201);
+    int filled = CopyTicksBounded(sym, ticks, mql_flags, from_msc, max_ticks);
+
     if (filled < 0) {
         SendError(h);
         return;
     }
 
-    int send_ticks = filled;
-    if (send_ticks > count) {
-        send_ticks = count;
-    }
 
-    // Cap single-frame response below Wine's ~64KB named pipe write buffer limit
-    // (~1260 ticks @ 52 B/tick). status -2 signals the client to bisect into smaller chunks.
-    if (filled > 1200) {
+
+    // Truncate to requested count (copy_ticks_from semantics)
+    int send_ticks = (filled > count) ? count : filled;
+
+    // The frame limit applies to what is sent, not to what is available.
+    if (send_ticks > 1200) {
         uchar e[1];
         SendResponse(h, -2, e, 0);
         return;
@@ -199,8 +217,12 @@ void HandleCopyTicksRange(long h, const uchar &payload[], uint len) {
     MqlTick ticks[];
     ArraySetAsSeries(ticks, false);
 
-    ResetLastError();
-    int filled = CopyTicksRange(sym, ticks, mql_flags, from_msc, to_msc);
+    int filled = CopyTicksBounded(sym, ticks, mql_flags, from_msc, 1201);
+    // Drop ticks past the end of the range (to_msc = 0 means no upper bound).
+    while (to_msc > 0 && filled > 0 && (ulong)ticks[filled - 1].time_msc > to_msc) {
+        filled--;
+    }
+
     if (filled < 0) {
         SendError(h);
         return;

@@ -63,8 +63,9 @@
 //! store uses CRC-validated frames with snapshot replacement. Lifecycle operations journaled
 //! before a crash are reconciled against restored order state via
 //! [`OrderManager::recover_operations`]: an operation whose target order has reached
-//! `intended_after_state` is marked `Succeeded`; one still unresolved is marked `Unknown`
-//! and left to full reconciliation.
+//! `intended_after_state` is marked `Succeeded`; otherwise the operation and its target order
+//! are marked `Unknown` (and the lifecycle degrades) so the next broker reconciliation checks
+//! live positions, working orders and deals before another close/modify can run.
 
 pub mod classification;
 pub mod events;

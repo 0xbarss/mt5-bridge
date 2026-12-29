@@ -93,6 +93,11 @@ pub struct GatewayConfig {
     /// reconciler is spawned that periodically (and on trigger) reconciles orders
     /// against live broker state without user intervention.
     pub reconciler_config: Option<ReconcilerConfig>,
+    /// For testing: when `true`, `sync_symbols` returns an error so that
+    /// reconciler cleanup on sync failure can be verified. Defaults to `false`
+    /// and has no effect in production.
+    #[cfg(feature = "testing")]
+    pub sync_symbols_fail: bool,
 }
 
 impl Default for GatewayConfig {
@@ -105,6 +110,8 @@ impl Default for GatewayConfig {
             p3_timeout: Duration::from_secs(120),
             risk_engine: None,
             reconciler_config: None,
+            #[cfg(feature = "testing")]
+            sync_symbols_fail: false,
         }
     }
 }

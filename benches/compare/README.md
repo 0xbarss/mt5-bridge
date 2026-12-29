@@ -10,7 +10,7 @@ benches/compare/
 ├── README.md         # this file
 ├── requirements.txt  # numpy, pandas, MetaTrader5, mt5-bridge-py
 ├── adapters.py       # one adapter per library, same interface
-├── scenarios/        # s01–s12
+├── scenarios/        # s01–s11
 │   ├── __init__.py
 │   ├── s01_cold_start.py
 │   ├── s02_account_info_loop.py
@@ -20,10 +20,9 @@ benches/compare/
 │   ├── s06_history_bars.py
 │   ├── s07_history_range.py
 │   ├── s08_tick_history.py
-│   ├── s09_deal_history.py
-│   ├── s10_thread_scaling.py
-│   ├── s11_order_roundtrip.py
-│   └── s12_preflight.py
+│   ├── s09_thread_scaling.py
+│   ├── s10_order_roundtrip.py
+│   └── s11_preflight.py
 ├── worker.py         # runs one scenario for one library, writes JSON
 ├── run.py            # orchestrator: ABBA interleaving, env.json manifest
 ├── analyze.py        # percentiles, ratio, markdown report
@@ -44,14 +43,14 @@ benches/compare/
 ```bash
 cd benches/compare
 
-# All scenarios (s01–s12), 3 ABBA rounds — one connection per lib per round
+# All scenarios (s01–s11), 3 ABBA rounds — one connection per lib per round
 python run.py --scenario all --rounds 3 --n 2000 --warmup 200 --symbol EURUSD --out results/session2
 
-# Phase 1 scenarios only (s02, s03, s06, s10)
-python run.py --scenario s02,s03,s06,s10 --rounds 3 --n 2000 --warmup 200 --symbol EURUSD
+# Phase 1 scenarios only (s02, s03, s06, s09)
+python run.py --scenario s02,s03,s06,s09 --rounds 3 --n 2000 --warmup 200 --symbol EURUSD
 
-# Phase 2 scenarios only (s01, s04, s05, s07, s08, s09, s11, s12)
-python run.py --scenario s01,s04,s05,s07,s08,s09,s11,s12 --rounds 3 --n 200 --warmup 20 --symbol EURUSD
+# Phase 2 scenarios only (s01, s04, s05, s07, s08, s10, s11)
+python run.py --scenario s01,s04,s05,s07,s08,s10,s11 --rounds 3 --n 200 --warmup 20 --symbol EURUSD
 
 # Single library, all scenarios (quick smoke — one connection)
 python worker.py --lib bridge --scenario s02 --n 1000 --warmup 100

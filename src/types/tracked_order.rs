@@ -1,4 +1,4 @@
-use crate::types::deal::Deal;
+use crate::types::deal::{Deal, DealEntry};
 use crate::types::mismatch::{approx_price_eq, approx_volume_eq, AttributeMismatch, MismatchKind};
 use crate::types::order_enums::{OrderState, OrderType, TradeStatus};
 use crate::types::order_request::OrderRequest;
@@ -168,12 +168,32 @@ impl TrackedOrder {
             self.position_ticket = ev.position;
         }
 
+        if ev.trans_type == crate::ffi::WTX_REQUEST && ev.retcode > 0 {
+            match crate::error::classify_retcode(ev.retcode as u32) {
+                crate::error::RetcodeClass::DefinitivelyNotExecuted => {
+                    self.state = OrderState::Rejected;
+                    self.rejection = Some(RejectionEvidence::BrokerRetcode(ev.retcode));
+                    self.error_message =
+                        Some(crate::error::mt5_retcode_description(ev.retcode as u32).to_string());
+                    self.reset_absence();
+                    return EventEffect::Applied;
+                }
+                crate::error::RetcodeClass::Ambiguous => {
+                    return EventEffect::Ignored;
+                }
+                crate::error::RetcodeClass::Accepted
+                | crate::error::RetcodeClass::Filled
+                | crate::error::RetcodeClass::PartiallyFilled => {}
+            }
+        }
+
         if ev.deal > 0 {
             if self.fills.contains_key(&ev.deal) {
                 return EventEffect::Duplicate;
             }
-            if ev.deal_entry == 1 {
-                // Exit deal (OUT)
+            let entry = DealEntry::from_raw(ev.deal_entry);
+            if matches!(entry, DealEntry::Out | DealEntry::InOut | DealEntry::OutBy) {
+                // Exit or reversal deal — not an entry fill for this order.
                 return EventEffect::ExitDealIgnored;
             }
             let fill = Fill::from(ev);
@@ -455,5 +475,203 @@ impl TrackedOrder {
     /// Returns `true` if this order is still open or working (anything that is not terminal).
     pub fn is_active(&self) -> bool {
         !self.is_terminal()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ffi::{WTX_DEAL_ADD, WTX_REQUEST};
+
+    fn sample_request() -> OrderRequest {
+        OrderRequest {
+            symbol: "EURUSD".to_string(),
+            order_type: OrderType::Buy,
+            volume: 0.1,
+            price: 0.0,
+            stop_loss: 1.0800,
+            take_profit: 1.0900,
+            deviation: Some(10),
+            comment: String::new(),
+            magic: None,
+            client_order_id: Some("async-rej-1".to_string()),
+            expiration: None,
+            type_filling: None,
+            stop_limit: 0.0,
+            type_time: None,
+            position: None,
+            position_by: None,
+            trade_action: None,
+        }
+    }
+
+    #[test]
+    fn wtx_request_rejection_transitions_to_rejected_with_retcode() {
+        let mut ord = TrackedOrder::new(&sample_request(), "async-rej-1");
+        ord.state = OrderState::Submitting;
+
+        let ev = TradeEvent {
+            deal: 0,
+            order: 0,
+            position: 0,
+            time: 1_700_000_000,
+            trans_type: WTX_REQUEST,
+            order_type: OrderType::Buy,
+            price: 0.0,
+            volume: 0.1,
+            sl: 1.0800,
+            tp: 1.0900,
+            symbol: "EURUSD".to_string(),
+            comment: ord.wire_id.clone(),
+            deal_entry: 0,
+            deal_type: 0,
+            deal_magic: 0,
+            deal_position_id: 0,
+            deal_reason: 0,
+            request_id: 42,
+            retcode: 10016,
+            event_seq: 1,
+        };
+
+        assert!(ev.is_rejection());
+        assert_eq!(ord.update_from_trade_event(&ev), EventEffect::Applied);
+        assert_eq!(ord.state, OrderState::Rejected);
+        assert_eq!(ord.rejection, Some(RejectionEvidence::BrokerRetcode(10016)));
+        assert!(ord
+            .error_message
+            .as_deref()
+            .unwrap_or_default()
+            .contains("TRADE_RETCODE_INVALID_STOPS"));
+    }
+
+    #[test]
+    fn wtx_request_ambiguous_retcode_does_not_mark_accepted() {
+        let mut ord = TrackedOrder::new(&sample_request(), "async-amb-1");
+        ord.state = OrderState::Submitting;
+
+        let ev = TradeEvent {
+            deal: 0,
+            order: 0,
+            position: 0,
+            time: 1_700_000_000,
+            trans_type: WTX_REQUEST,
+            order_type: OrderType::Buy,
+            price: 0.0,
+            volume: 0.1,
+            sl: 1.0800,
+            tp: 1.0900,
+            symbol: "EURUSD".to_string(),
+            comment: ord.wire_id.clone(),
+            deal_entry: 0,
+            deal_type: 0,
+            deal_magic: 0,
+            deal_position_id: 0,
+            deal_reason: 0,
+            request_id: 43,
+            retcode: 10012, // TRADE_RETCODE_TIMEOUT
+            event_seq: 2,
+        };
+
+        assert!(!ev.is_rejection());
+        assert_eq!(ord.update_from_trade_event(&ev), EventEffect::Ignored);
+        assert_eq!(ord.state, OrderState::Submitting);
+    }
+
+    #[test]
+    fn test_inout_and_outby_not_treated_as_entry_fills() {
+        let mut ord = TrackedOrder::new(&sample_request(), "fill-test-1");
+        ord.state = OrderState::Submitting;
+
+        // InOut deal (reversal, deal_entry = 2) — not an entry fill for this order
+        let inout_ev = TradeEvent {
+            deal: 10,
+            order: 100,
+            position: 200,
+            time: 1_700_000_000,
+            trans_type: WTX_DEAL_ADD,
+            order_type: OrderType::Sell,
+            price: 1.0900,
+            volume: 1.0,
+            sl: 1.0800,
+            tp: 1.0950,
+            symbol: "EURUSD".to_string(),
+            comment: ord.wire_id.clone(),
+            deal_entry: 2,
+            deal_type: 1,
+            deal_magic: 0,
+            deal_position_id: 200,
+            deal_reason: 0,
+            request_id: 0,
+            retcode: 0,
+            event_seq: 1,
+        };
+
+        assert_eq!(
+            ord.update_from_trade_event(&inout_ev),
+            EventEffect::ExitDealIgnored
+        );
+        assert_eq!(ord.filled_volume, 0.0);
+        assert!(ord.fills.is_empty());
+        assert!(!ord.deal_tickets.contains(&10));
+
+        // OutBy deal (deal_entry = 3) — not an entry fill for this order
+        let outby_ev = TradeEvent {
+            deal: 11,
+            order: 100,
+            position: 200,
+            time: 1_700_000_001,
+            trans_type: WTX_DEAL_ADD,
+            order_type: OrderType::Sell,
+            price: 1.0900,
+            volume: 1.0,
+            sl: 1.0800,
+            tp: 1.0950,
+            symbol: "EURUSD".to_string(),
+            comment: ord.wire_id.clone(),
+            deal_entry: 3,
+            deal_type: 1,
+            deal_magic: 0,
+            deal_position_id: 200,
+            deal_reason: 0,
+            request_id: 0,
+            retcode: 0,
+            event_seq: 2,
+        };
+
+        assert_eq!(
+            ord.update_from_trade_event(&outby_ev),
+            EventEffect::ExitDealIgnored
+        );
+        assert_eq!(ord.filled_volume, 0.0);
+        assert!(ord.fills.is_empty());
+
+        // In deal (deal_entry = 0) — treated as entry fill
+        let in_ev = TradeEvent {
+            deal: 12,
+            order: 100,
+            position: 200,
+            time: 1_700_000_002,
+            trans_type: WTX_DEAL_ADD,
+            order_type: OrderType::Buy,
+            price: 1.0850,
+            volume: 1.0,
+            sl: 1.0800,
+            tp: 1.0950,
+            symbol: "EURUSD".to_string(),
+            comment: ord.wire_id.clone(),
+            deal_entry: 0,
+            deal_type: 0,
+            deal_magic: 0,
+            deal_position_id: 200,
+            deal_reason: 0,
+            request_id: 0,
+            retcode: 0,
+            event_seq: 3,
+        };
+
+        assert_eq!(ord.update_from_trade_event(&in_ev), EventEffect::Applied);
+        assert_eq!(ord.filled_volume, 0.1);
+        assert_eq!(ord.fills.len(), 1);
+        assert_eq!(ord.average_price, 1.0850);
     }
 }

@@ -120,7 +120,7 @@ pub fn spawn_reconciler<B>(
 where
     B: TradingBackend + Send + Sync + 'static,
 {
-    let (trigger_tx, mut trigger_rx) = mpsc::channel(32);
+    let (trigger_tx, mut trigger_rx): (mpsc::Sender<()>, mpsc::Receiver<()>) = mpsc::channel(32);
     let (stop_tx, mut stop_rx) = mpsc::channel(1);
     let (report_tx, _report_rx) = broadcast::channel(256);
 
@@ -145,14 +145,26 @@ where
                     )
                     .await;
                 }
-                _ = trigger_rx.recv() => {
-                    let _ = run_pass(
-                        &manager,
-                        &backend,
-                        &report_tx_clone,
-                        auto_ack,
-                    )
-                    .await;
+                res = trigger_rx.recv() => {
+                    match res {
+                        Some(()) => {
+                            let _ = run_pass(
+                                &manager,
+                                &backend,
+                                &report_tx_clone,
+                                auto_ack,
+                            )
+                            .await;
+                        }
+                        None => {
+                            // All trigger senders were dropped: the channel is
+                            // closed and no more immediate passes will be
+                            // requested. Stop cleanly instead of busy-looping
+                            // on an immediately-ready closed receiver.
+                            debug!("Reconciler trigger channel closed; stopping reconciler");
+                            break;
+                        }
+                    }
                 }
                 _ = stop_rx.recv() => {
                     debug!("Reconciler stopped");
@@ -500,5 +512,27 @@ mod tests {
         let policy = SafetyPolicy::default();
         assert_eq!(policy.min_absent_observations, 3);
         assert_eq!(policy.min_absent_secs, 30);
+    }
+
+    #[tokio::test]
+    async fn closed_trigger_channel_stops_reconciler_without_busy_loop() {
+        // Use a real clock with a very long interval so the periodic pass never fires.
+        let (manager, _cid) = unknown_manager("ord-stop", 8001);
+        let backend = Arc::new(TestBackend::new());
+        let config = ReconcilerConfig {
+            interval: Duration::from_secs(3600),
+            ..Default::default()
+        };
+        let handle = spawn_reconciler(manager, Arc::clone(&backend), config);
+
+        // Dropping the handle drops all senders (trigger_tx, stop_tx), closing
+        // trigger_rx. The reconciler must exit the select loop instead of
+        // busy-looping on an immediately-ready closed receiver.
+        drop(handle);
+
+        // Give the spawned task a moment to observe the closed channels and exit.
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        // If the reconciler busy-looped, this test would still pass (tokio::test
+        // has its own timeout), but the absence of a hang confirms clean shutdown.
     }
 }

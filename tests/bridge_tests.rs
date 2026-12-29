@@ -557,7 +557,7 @@ fn test_account_info_helpers() {
 
 #[test]
 fn test_protocol_version() {
-    assert_eq!(PROTOCOL_VERSION, 10);
+    assert_eq!(PROTOCOL_VERSION, 11);
 }
 
 #[test]
@@ -1459,6 +1459,8 @@ fn test_order_manager_apply_trade_event() {
         deal_magic: 0,
         deal_position_id: 112233,
         deal_reason: 0,
+        request_id: 0,
+        retcode: 0,
         event_seq: 1,
     };
 
@@ -1493,6 +1495,8 @@ fn test_order_manager_apply_trade_event() {
         deal_magic: 0,
         deal_position_id: 112233,
         deal_reason: 0,
+        request_id: 0,
+        retcode: 0,
         event_seq: 2,
     };
 
@@ -1623,6 +1627,8 @@ async fn test_event_bus_trade_and_book_dispatch() {
         deal_magic: 0,
         deal_position_id: 7701,
         deal_reason: 0,
+        request_id: 0,
+        retcode: 0,
         event_seq: 1,
     };
     bus.dispatch_trade(trade.clone());
@@ -1877,6 +1883,8 @@ async fn test_trade_subscription_dropped_events_tracking() {
             deal_magic: 0,
             deal_position_id: seq,
             deal_reason: 0,
+            request_id: 0,
+            retcode: 0,
             event_seq: seq,
         };
         bus.dispatch_trade(ev);
@@ -2601,6 +2609,8 @@ fn test_order_lifecycle_trade_events_emit_partial_and_full_fill() {
             deal_magic: 20240101,
             deal_position_id: 0,
             deal_reason: 0,
+            request_id: 0,
+            retcode: 0,
             event_seq: 1,
         })
         .expect("partial fill event must apply");
@@ -2640,6 +2650,8 @@ fn test_order_lifecycle_trade_events_emit_partial_and_full_fill() {
             deal_magic: 20240101,
             deal_position_id: 0,
             deal_reason: 0,
+            request_id: 0,
+            retcode: 0,
             event_seq: 2,
         })
         .expect("fill event must apply");
@@ -2657,5 +2669,69 @@ fn test_order_lifecycle_trade_events_emit_partial_and_full_fill() {
             assert!((*price - 1.0850).abs() < 1e-9);
         }
         other => panic!("expected Filled, got {other:?}"),
+    }
+}
+
+#[test]
+fn order_manager_apply_trade_event_handles_async_rejection() {
+    let events = Arc::default();
+    let observer = EventCollector(Arc::clone(&events));
+    let backend = PendingFillBackend::default();
+    let mut manager = OrderManager::try_new(20240101)
+        .expect("valid magic")
+        .with_observer(Box::new(observer));
+
+    let tracked = manager
+        .submit_order(
+            &backend,
+            OrderRequest::pending("EURUSD", OrderType::BuyLimit, 0.25, 1.0850).stop_loss(1.0800),
+        )
+        .expect("submit must succeed");
+    assert_eq!(tracked.state, OrderState::Accepted);
+
+    let rej_event = TradeEvent {
+        deal: 0,
+        order: 0,
+        position: 0,
+        time: 1_700_000_100,
+        trans_type: mt5_bridge::ffi::WTX_REQUEST,
+        order_type: OrderType::BuyLimit,
+        price: 1.0850,
+        volume: 0.25,
+        sl: 1.0800,
+        tp: 0.0,
+        symbol: "EURUSD".to_string(),
+        comment: tracked.wire_id.clone(),
+        deal_entry: 0,
+        deal_type: 0,
+        deal_magic: 0,
+        deal_position_id: 0,
+        deal_reason: 0,
+        request_id: 99,
+        retcode: 10017,
+        event_seq: 1,
+    };
+
+    let updated = manager
+        .apply_trade_event(&rej_event)
+        .expect("rejection event must apply")
+        .expect("tracked order must match wire_id");
+    assert_eq!(updated.state, OrderState::Rejected);
+    assert_eq!(
+        updated.rejection,
+        Some(mt5_bridge::RejectionEvidence::BrokerRetcode(10017))
+    );
+
+    let captured = events.lock().unwrap().clone();
+    assert_eq!(captured.len(), 3);
+    match &captured[2] {
+        OrderEvent::Rejected {
+            client_order_id,
+            reason,
+        } => {
+            assert_eq!(client_order_id, &tracked.client_order_id);
+            assert!(reason.contains("TRADE_RETCODE_TRADE_DISABLED"));
+        }
+        other => panic!("expected OrderEvent::Rejected, got {other:?}"),
     }
 }

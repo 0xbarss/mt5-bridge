@@ -297,7 +297,7 @@ TICK_FLAG_SELL: TickFlag
 
 class TradeAction(IntEnum):
     DEAL = 1
-    CLOSE_BY = 7
+    CLOSE_BY = 6
 
 TRADE_ACTION_DEAL: TradeAction
 TRADE_ACTION_CLOSE_BY: TradeAction

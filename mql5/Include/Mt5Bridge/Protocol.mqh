@@ -27,6 +27,13 @@ uint  timeEndPeriod(uint uPeriod);
 #import
 
 #import "kernel32.dll"
+long  CreateFileW(string lpFileName,
+                  uint   dwDesiredAccess,
+                  uint   dwShareMode,
+                  long   lpSecurityAttributes,
+                  uint   dwCreationDisposition,
+                  uint   dwFlagsAndAttributes,
+                  long   hTemplateFile);
 long  CreateNamedPipeW(string name,
                        uint   dwOpenMode,
                        uint   dwPipeMode,
@@ -80,7 +87,7 @@ int   QueryPerformanceFrequency(long &lpFrequency);
 #define TIMER_INTERVAL_MS       50
 #define MAX_PAYLOAD_SIZE        16777216 // 16 MB payload upper bound
 // Wire protocol handshake version.
-#define PROTOCOL_VERSION        10
+#define PROTOCOL_VERSION        11
 #define WIRE_ID_LEN             13       // length of the hashed client-order-id token in comments
 
 //---- Packet kinds (protocol v5+)
@@ -661,14 +668,14 @@ bool TxEnqueueResponse(uchar kind, ushort id, int status, uint req_id, const uch
     return true;
 }
 
-bool TxEnqueueTrade(const uchar &data[], uint data_len) {
+bool TxEnqueueTrade(const uchar &data[], uint data_len, uint req_id = 0) {
     if (g_tx_trade_count >= TX_TRADE_CAP) {
         g_tx_failed = true;
         return false;
     }
-    TxPackFrame(g_tx_trade_q[g_tx_trade_head].data, (uchar)PKT_EVENT, (ushort)EVENT_TRADE, 0, 0, data, data_len);
+    TxPackFrame(g_tx_trade_q[g_tx_trade_head].data, (uchar)PKT_EVENT, (ushort)EVENT_TRADE, 0, req_id, data, data_len);
     g_tx_trade_q[g_tx_trade_head].len         = (int)(16 + data_len);
-    g_tx_trade_q[g_tx_trade_head].req_id      = 0;
+    g_tx_trade_q[g_tx_trade_head].req_id      = req_id;
     g_tx_trade_q[g_tx_trade_head].is_response = false;
     g_tx_trade_head = (g_tx_trade_head + 1) % TX_TRADE_CAP;
     g_tx_trade_count++;
@@ -900,10 +907,39 @@ bool SendResponse(long h, int status, const uchar &data[], uint data_len) {
     return TxPump(h, g_tx_pump_budget_us);
 }
 
-bool SendEvent(long h, uint event_type, const uchar &data[], uint data_len) {
+void PackTradeEventPayload(uchar &payload[],
+                            ulong deal, ulong order, ulong pos, long time,
+                            int trans_type, int order_type, double price, double volume,
+                            double sl, double tp, const string sym, const string cmt,
+                            int deal_entry, int deal_type, ulong deal_magic,
+                            ulong deal_position_id, int deal_reason,
+                            int retcode, ulong event_seq) {
+    ArrayResize(payload, 0);
+    PackU64(payload, deal);
+    PackU64(payload, order);
+    PackU64(payload, pos);
+    PackI64(payload, time);
+    PackI32(payload, trans_type);
+    PackI32(payload, order_type);
+    PackF64(payload, price);
+    PackF64(payload, volume);
+    PackF64(payload, sl);
+    PackF64(payload, tp);
+    PackFixedString32(payload, sym);
+    PackFixedString32(payload, cmt);
+    PackI32(payload, deal_entry);
+    PackI32(payload, deal_type);
+    PackU64(payload, deal_magic);
+    PackU64(payload, deal_position_id);
+    PackI32(payload, deal_reason);
+    PackI32(payload, retcode);
+    PackU64(payload, event_seq);
+}
+
+bool SendEvent(long h, uint event_type, const uchar &data[], uint data_len, uint req_id = 0) {
     bool queued = false;
     if (event_type == EVENT_TRADE) {
-        queued = TxEnqueueTrade(data, data_len);
+        queued = TxEnqueueTrade(data, data_len, req_id);
     } else if (event_type == EVENT_BAR) {
         queued = TxEnqueueBar(data, data_len);
     } else if (event_type == EVENT_TICK) {
@@ -1056,9 +1092,27 @@ long GetServerUtcOffset(datetime t) {
     return ExpectedServerUtcOffset(t);
 }
 
+// Applies a server-to-UTC offset only when UTC conversion is enabled.
+datetime ConvertServerTimeToUTCWithConfig(datetime t, bool convert_to_utc, long offset_seconds) {
+    if (!convert_to_utc) return t;
+    return (datetime)((long)t - offset_seconds);
+}
+
 datetime ConvertServerTimeToUTC(datetime t) {
-    long sec_diff = GetServerUtcOffset(t);
-    return (datetime)((long)t - sec_diff);
+    return ConvertServerTimeToUTCWithConfig(t, InpConvertToUTC, GetServerUtcOffset(t));
+}
+
+// Normalizes a broker-server tick timestamp to UTC milliseconds when conversion is enabled.
+long ConvertTickTimeMscToUTCWithConfig(datetime tick_time, long tick_time_msc,
+                                       bool convert_to_utc, long offset_seconds) {
+    long tick_ms = tick_time_msc > 0 ? tick_time_msc : (long)tick_time * 1000;
+    if (!convert_to_utc) return tick_ms;
+    return tick_ms - offset_seconds * 1000;
+}
+
+long ConvertTickTimeMscToUTC(datetime tick_time, long tick_time_msc) {
+    return ConvertTickTimeMscToUTCWithConfig(tick_time, tick_time_msc,
+                                             InpConvertToUTC, GetServerUtcOffset(tick_time));
 }
 
 // Current server time in epoch milliseconds, normalized to UTC when InpConvertToUTC is enabled.

@@ -382,7 +382,7 @@ impl Mt5GatewayHandle {
 
     /// Subscribe to conflated tick updates for a symbol.
     pub fn subscribe_ticks(&self, symbol: &str) -> watch::Receiver<Option<crate::types::Tick>> {
-        self.register_tick_subscription(symbol);
+        let _ = self.register_tick_subscription(symbol);
         let mut watchers = self
             .tick_watchers
             .lock()
@@ -456,57 +456,73 @@ impl Mt5GatewayHandle {
     }
 
     /// Register a symbol tick subscription to be preserved across reconnects.
-    pub fn register_tick_subscription(&self, symbol: &str) {
-        let _ = self.p2_tx.try_send(P2Command::RegisterTickSubscription {
-            symbol: symbol.to_string(),
-        });
+    pub fn register_tick_subscription(&self, symbol: &str) -> Result<()> {
+        self.p2_tx
+            .try_send(P2Command::RegisterTickSubscription {
+                symbol: symbol.to_string(),
+            })
+            .map_err(|_| Mt5Error::ChannelDisconnected)
     }
 
     /// Unregister a symbol tick subscription.
-    pub fn unregister_tick_subscription(&self, symbol: &str) {
-        let _ = self.p2_tx.try_send(P2Command::UnregisterTickSubscription {
-            symbol: symbol.to_string(),
-        });
+    pub fn unregister_tick_subscription(&self, symbol: &str) -> Result<()> {
+        self.p2_tx
+            .try_send(P2Command::UnregisterTickSubscription {
+                symbol: symbol.to_string(),
+            })
+            .map_err(|_| Mt5Error::ChannelDisconnected)
     }
 
     /// Register trade event subscription to be preserved across reconnects.
-    pub fn register_trade_subscription(&self) {
-        let _ = self.p2_tx.try_send(P2Command::RegisterTradeSubscription);
+    pub fn register_trade_subscription(&self) -> Result<()> {
+        self.p2_tx
+            .try_send(P2Command::RegisterTradeSubscription)
+            .map_err(|_| Mt5Error::ChannelDisconnected)
     }
 
     /// Unregister trade event subscription.
-    pub fn unregister_trade_subscription(&self) {
-        let _ = self.p2_tx.try_send(P2Command::UnregisterTradeSubscription);
+    pub fn unregister_trade_subscription(&self) -> Result<()> {
+        self.p2_tx
+            .try_send(P2Command::UnregisterTradeSubscription)
+            .map_err(|_| Mt5Error::ChannelDisconnected)
     }
 
     /// Register depth-of-market book subscription.
-    pub fn register_book_subscription(&self, symbol: &str) {
-        let _ = self.p2_tx.try_send(P2Command::RegisterBookSubscription {
-            symbol: symbol.to_string(),
-        });
+    pub fn register_book_subscription(&self, symbol: &str) -> Result<()> {
+        self.p2_tx
+            .try_send(P2Command::RegisterBookSubscription {
+                symbol: symbol.to_string(),
+            })
+            .map_err(|_| Mt5Error::ChannelDisconnected)
     }
 
     /// Unregister depth-of-market book subscription.
-    pub fn unregister_book_subscription(&self, symbol: &str) {
-        let _ = self.p2_tx.try_send(P2Command::UnregisterBookSubscription {
-            symbol: symbol.to_string(),
-        });
+    pub fn unregister_book_subscription(&self, symbol: &str) -> Result<()> {
+        self.p2_tx
+            .try_send(P2Command::UnregisterBookSubscription {
+                symbol: symbol.to_string(),
+            })
+            .map_err(|_| Mt5Error::ChannelDisconnected)
     }
 
     /// Register closed-bar subscription.
-    pub fn register_bars_subscription(&self, symbol: &str, timeframe: Timeframe) {
-        let _ = self.p2_tx.try_send(P2Command::RegisterBarsSubscription {
-            symbol: symbol.to_string(),
-            timeframe,
-        });
+    pub fn register_bars_subscription(&self, symbol: &str, timeframe: Timeframe) -> Result<()> {
+        self.p2_tx
+            .try_send(P2Command::RegisterBarsSubscription {
+                symbol: symbol.to_string(),
+                timeframe,
+            })
+            .map_err(|_| Mt5Error::ChannelDisconnected)
     }
 
     /// Unregister closed-bar subscription.
-    pub fn unregister_bars_subscription(&self, symbol: &str, timeframe: Timeframe) {
-        let _ = self.p2_tx.try_send(P2Command::UnregisterBarsSubscription {
-            symbol: symbol.to_string(),
-            timeframe,
-        });
+    pub fn unregister_bars_subscription(&self, symbol: &str, timeframe: Timeframe) -> Result<()> {
+        self.p2_tx
+            .try_send(P2Command::UnregisterBarsSubscription {
+                symbol: symbol.to_string(),
+                timeframe,
+            })
+            .map_err(|_| Mt5Error::ChannelDisconnected)
     }
 
     /// Request graceful shutdown of the gateway actor.
@@ -548,6 +564,9 @@ pub struct Mt5Gateway<B: TradingBackend + Send + Sync + 'static> {
     risk_engine: Option<Arc<RiskEngine>>,
     reconciler_config: Option<ReconcilerConfig>,
     reconciler: Option<ReconcilerHandle>,
+    risk_submission_lock: Arc<std::sync::Mutex<()>>,
+    #[cfg(feature = "testing")]
+    sync_symbols_fail: bool,
 }
 
 impl<B: TradingBackend + Send + Sync + 'static> Mt5Gateway<B> {
@@ -655,6 +674,9 @@ impl<B: TradingBackend + Send + Sync + 'static> Mt5Gateway<B> {
             risk_engine: config.risk_engine,
             reconciler_config: config.reconciler_config,
             reconciler: None,
+            risk_submission_lock: Arc::new(std::sync::Mutex::new(())),
+            #[cfg(feature = "testing")]
+            sync_symbols_fail: config.sync_symbols_fail,
         };
 
         let join_handle = tokio::spawn(async move {
@@ -677,14 +699,6 @@ impl<B: TradingBackend + Send + Sync + 'static> Mt5Gateway<B> {
                     self.session.on_connected();
                     self.publish_state().await;
 
-                    if let Some(cfg) = self.reconciler_config.clone() {
-                        let manager = self.order_manager.clone();
-                        let Some(backend) = self.backend.clone() else {
-                            continue;
-                        };
-                        self.reconciler = Some(spawn_reconciler(manager, backend, cfg));
-                    }
-
                     if let Err(e) = self.sync_symbols().await {
                         self.session.on_disconnect(&e.to_string());
                         self.backend = None;
@@ -700,6 +714,18 @@ impl<B: TradingBackend + Send + Sync + 'static> Mt5Gateway<B> {
                         } else {
                             self.session.on_reconciled();
                             self.publish_state().await;
+
+                            // Spawn the reconciler only after successful sync and
+                            // initial reconciliation, so a failed sync or initial
+                            // reconciliation never leaks a reconciler task.
+                            if let Some(cfg) = self.reconciler_config.clone() {
+                                let manager = self.order_manager.clone();
+                                let Some(backend) = self.backend.clone() else {
+                                    continue;
+                                };
+                                self.reconciler = Some(spawn_reconciler(manager, backend, cfg));
+                            }
+
                             self.replay_subscriptions().await;
 
                             self.serve_until_disconnect(&connector).await;
@@ -741,6 +767,12 @@ impl<B: TradingBackend + Send + Sync + 'static> Mt5Gateway<B> {
     }
 
     async fn sync_symbols(&self) -> Result<()> {
+        #[cfg(feature = "testing")]
+        if self.sync_symbols_fail {
+            return Err(Mt5Error::TransmissionFailed(
+                "sync symbols failed".to_string(),
+            ));
+        }
         Ok(())
     }
 
@@ -967,9 +999,21 @@ impl<B: TradingBackend + Send + Sync + 'static> Mt5Gateway<B> {
                 let dis_tx = self.disconnect_trigger_tx.clone();
                 let risk_engine = self.risk_engine.clone();
                 let strategy_magic = manager.strategy_magic();
+                let risk_submission_lock = self.risk_submission_lock.clone();
                 tokio::spawn(async move {
                     let res = executor
                         .run(timeout, "p1_submit_order", move || {
+                            // Serialize pre-trade risk evaluation with order
+                            // submission so concurrent requests see consistent
+                            // limits. Holding the lock across both the risk
+                            // check and the submission prevents races on
+                            // max_open_positions, max_total_volume, and rate
+                            // limits where two concurrent checks could both
+                            // pass before either submission reaches the backend.
+                            let _lock = risk_submission_lock
+                                .lock()
+                                .unwrap_or_else(|p| p.into_inner());
+
                             // Pre-trade risk check: reject before any backend submission so a
                             // risk rejection never reaches the MT5 backend. Run the three
                             // queries concurrently off the async worker so the EA can drain

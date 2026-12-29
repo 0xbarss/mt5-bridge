@@ -34,6 +34,8 @@ impl Mt5Client {
     /// provide your configured `InpPipeSecret` token instead (or use [`connect_with_secret`](Self::connect_with_secret)).
     /// A non-zero `login` or non-empty `server` is only cross-checked against the account and
     /// broker server already attached to the running terminal; it does not log the terminal in.
+    /// When `password` is empty, the secret is resolved from `MT5_PIPE_SECRET`, then
+    /// `MT5_PIPE_SECRET_FILE`; weak or empty secrets warn without echoing the value.
     pub fn connect(login: i64, password: &str, server: &str) -> Result<Self> {
         #[cfg(windows)]
         {
@@ -171,6 +173,10 @@ impl Mt5Client {
     ///
     /// This avoids passing broker account credentials (login/password/server) over the local IPC pipe,
     /// relying entirely on the application-level secret token configured on the Expert Advisor.
+    ///
+    /// Secret resolution precedence: non-empty `secret`, then `MT5_PIPE_SECRET`, then
+    /// `MT5_PIPE_SECRET_FILE` (path to a single-token file). Empty or shorter-than-32-character
+    /// secrets emit a warning without revealing the value.
     pub fn connect_with_secret(secret: &str) -> Result<Self> {
         Self::connect(0, secret, "")
     }

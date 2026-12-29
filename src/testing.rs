@@ -31,6 +31,14 @@ pub struct FakeEaConfig {
     pub capabilities: u32,
     /// Artificial delay applied before handling `OrderSend` requests.
     pub order_delay_ms: u64,
+    /// When set, the `Rates` handler replies with status -2 (range too large) whenever
+    /// the uncapped number of bars in the requested window exceeds this threshold.
+    /// Exercises the client's `-2` bisect path without a live terminal.
+    pub rates_minus2_threshold: Option<usize>,
+    /// When set, the `RatesFrom` and `RatesFromPos` handlers reply with status -2 whenever
+    /// the requested bar count exceeds this threshold. Exercises the client's `-2`
+    /// page-retry path without a live terminal.
+    pub rates_from_minus2_threshold: Option<usize>,
 }
 
 impl Default for FakeEaConfig {
@@ -44,6 +52,8 @@ impl Default for FakeEaConfig {
             execute_before_disconnect: false,
             capabilities: crate::ffi::SUPPORTED_CAPABILITIES,
             order_delay_ms: 0,
+            rates_minus2_threshold: None,
+            rates_from_minus2_threshold: None,
         }
     }
 }
@@ -59,6 +69,12 @@ struct ServerState {
     kill_switch_state: u8, // 0=Disabled, 1=Enabled, 2=Tripped
     kill_switch_orders_blocked: u64,
     kill_switch_reason: String,
+    /// When `Some`, the `Rates` handler replies with status -2 when the uncapped bar
+    /// count in the requested window exceeds this value.
+    rates_minus2_threshold: Option<usize>,
+    /// When `Some`, the `RatesFrom`/`RatesFromPos` handlers reply with status -2 when
+    /// the requested bar count exceeds this value.
+    rates_from_minus2_threshold: Option<usize>,
 }
 
 impl ServerState {
@@ -74,6 +90,8 @@ impl ServerState {
             kill_switch_state: 0,
             kill_switch_orders_blocked: 0,
             kill_switch_reason: String::new(),
+            rates_minus2_threshold: None,
+            rates_from_minus2_threshold: None,
         }
     }
 }
@@ -292,6 +310,8 @@ impl FakeEaServer {
 
             rt.block_on(async move {
                 let mut state = ServerState::new();
+                state.rates_minus2_threshold = config.rates_minus2_threshold;
+                state.rates_from_minus2_threshold = config.rates_from_minus2_threshold;
                 seed(&mut state);
                 while let Ok(frame) = read_frame(&mut server_stream).await {
                     let cmd_id = frame.header.id;
@@ -300,13 +320,16 @@ impl FakeEaServer {
 
                     let should_close = match cmd_id {
                         x if x == ProtocolCmd::Init as u16 => {
+                            let mut init_payload = [0u8; 8];
+                            init_payload[0..4].copy_from_slice(&config.capabilities.to_le_bytes());
+                            init_payload[4..8].copy_from_slice(&PROTOCOL_VERSION.to_le_bytes());
                             let _ = write_frame(
                                 &mut server_stream,
                                 PacketKind::Response,
                                 cmd_id,
                                 1,
                                 req_id,
-                                &config.capabilities.to_le_bytes(),
+                                &init_payload,
                             )
                             .await;
                             false
@@ -494,29 +517,58 @@ impl FakeEaServer {
                             let to = reader.read_i64().unwrap_or(0);
                             let cap = reader.read_i32().unwrap_or(1000).max(0) as usize;
                             let step_secs = fake_tf_step_secs(tf_const);
-                            let mut rates = Vec::new();
-                            let mut t = if from % step_secs == 0 {
+
+                            // Align the window start to the timeframe step, the same way
+                            // the rates below are generated, so `total_bars` matches what
+                            // the real EA's CopyRates would observe in the window.
+                            let aligned_from = if from % step_secs == 0 {
                                 from
                             } else {
                                 from + (step_secs - from.rem_euclid(step_secs))
                             };
-                            let mut idx = 0i64;
-                            while t <= to && rates.len() < cap {
-                                rates.push(make_fake_rate(t, idx));
-                                t += step_secs;
-                                idx += 1;
+                            let total_bars = if to >= aligned_from && step_secs > 0 {
+                                ((to - aligned_from) / step_secs + 1).max(0) as usize
+                            } else {
+                                0
+                            };
+
+                            // Mirror the EA: status -2 (range too large) when the uncapped
+                            // bar count in the window exceeds the frame capacity.
+                            let respond_minus2 = state
+                                .rates_minus2_threshold
+                                .is_some_and(|threshold| total_bars > threshold);
+                            if respond_minus2 {
+                                let _ = write_frame(
+                                    &mut server_stream,
+                                    PacketKind::Response,
+                                    cmd_id,
+                                    -2,
+                                    req_id,
+                                    &[],
+                                )
+                                .await;
+                                false
+                            } else {
+                                let mut rates = Vec::new();
+                                let mut t = aligned_from;
+                                let mut idx = 0i64;
+                                while t <= to && rates.len() < cap {
+                                    rates.push(make_fake_rate(t, idx));
+                                    t += step_secs;
+                                    idx += 1;
+                                }
+                                let p = push_list_bytes(&rates);
+                                let _ = write_frame(
+                                    &mut server_stream,
+                                    PacketKind::Response,
+                                    cmd_id,
+                                    rates.len() as i32,
+                                    req_id,
+                                    &p,
+                                )
+                                .await;
+                                false
                             }
-                            let p = push_list_bytes(&rates);
-                            let _ = write_frame(
-                                &mut server_stream,
-                                PacketKind::Response,
-                                cmd_id,
-                                rates.len() as i32,
-                                req_id,
-                                &p,
-                            )
-                            .await;
-                            false
                         }
                         x if x == ProtocolCmd::TicksFrom as u16 => {
                             let _symbol = read_wire_str(&mut reader).unwrap_or_default();
@@ -614,25 +666,42 @@ impl FakeEaServer {
                             let tf_const = reader.read_i32().unwrap_or(1);
                             let date_from = reader.read_i64().unwrap_or(0);
                             let count = reader.read_i32().unwrap_or(0).max(0) as usize;
-                            let step_secs = fake_tf_step_secs(tf_const);
-                            let end_t = date_from - date_from.rem_euclid(step_secs);
-                            let mut rates = Vec::with_capacity(count);
-                            for idx in 0..count {
-                                let offset = (count - 1 - idx) as i64;
-                                let t = end_t - offset * step_secs;
-                                rates.push(make_fake_rate(t, idx as i64));
+                            // Mirror the EA: status -2 when requested count exceeds threshold.
+                            if state
+                                .rates_from_minus2_threshold
+                                .is_some_and(|threshold| count > threshold)
+                            {
+                                let _ = write_frame(
+                                    &mut server_stream,
+                                    PacketKind::Response,
+                                    cmd_id,
+                                    -2,
+                                    req_id,
+                                    &[],
+                                )
+                                .await;
+                                false
+                            } else {
+                                let step_secs = fake_tf_step_secs(tf_const);
+                                let end_t = date_from - date_from.rem_euclid(step_secs);
+                                let mut rates = Vec::with_capacity(count);
+                                for idx in 0..count {
+                                    let offset = (count - 1 - idx) as i64;
+                                    let t = end_t - offset * step_secs;
+                                    rates.push(make_fake_rate(t, idx as i64));
+                                }
+                                let p = push_list_bytes(&rates);
+                                let _ = write_frame(
+                                    &mut server_stream,
+                                    PacketKind::Response,
+                                    cmd_id,
+                                    rates.len() as i32,
+                                    req_id,
+                                    &p,
+                                )
+                                .await;
+                                false
                             }
-                            let p = push_list_bytes(&rates);
-                            let _ = write_frame(
-                                &mut server_stream,
-                                PacketKind::Response,
-                                cmd_id,
-                                rates.len() as i32,
-                                req_id,
-                                &p,
-                            )
-                            .await;
-                            false
                         }
                         x if x == ProtocolCmd::TicksFrom as u16 => {
                             let _symbol = read_wire_str(&mut reader).unwrap_or_default();
@@ -675,25 +744,42 @@ impl FakeEaServer {
                             let tf_const = reader.read_i32().unwrap_or(1);
                             let start_pos = reader.read_i32().unwrap_or(0).max(0) as i64;
                             let count = reader.read_i32().unwrap_or(0).max(0) as usize;
-                            let step_secs = fake_tf_step_secs(tf_const);
-                            let end_t = 1_700_000_000 - start_pos * step_secs;
-                            let mut rates = Vec::with_capacity(count);
-                            for idx in 0..count {
-                                let offset = (count - 1 - idx) as i64;
-                                let t = end_t - offset * step_secs;
-                                rates.push(make_fake_rate(t, idx as i64));
+                            // Mirror the EA: status -2 when requested count exceeds threshold.
+                            if state
+                                .rates_from_minus2_threshold
+                                .is_some_and(|threshold| count > threshold)
+                            {
+                                let _ = write_frame(
+                                    &mut server_stream,
+                                    PacketKind::Response,
+                                    cmd_id,
+                                    -2,
+                                    req_id,
+                                    &[],
+                                )
+                                .await;
+                                false
+                            } else {
+                                let step_secs = fake_tf_step_secs(tf_const);
+                                let end_t = 1_700_000_000 - start_pos * step_secs;
+                                let mut rates = Vec::with_capacity(count);
+                                for idx in 0..count {
+                                    let offset = (count - 1 - idx) as i64;
+                                    let t = end_t - offset * step_secs;
+                                    rates.push(make_fake_rate(t, idx as i64));
+                                }
+                                let p = push_list_bytes(&rates);
+                                let _ = write_frame(
+                                    &mut server_stream,
+                                    PacketKind::Response,
+                                    cmd_id,
+                                    rates.len() as i32,
+                                    req_id,
+                                    &p,
+                                )
+                                .await;
+                                false
                             }
-                            let p = push_list_bytes(&rates);
-                            let _ = write_frame(
-                                &mut server_stream,
-                                PacketKind::Response,
-                                cmd_id,
-                                rates.len() as i32,
-                                req_id,
-                                &p,
-                            )
-                            .await;
-                            false
                         }
                         x if x == ProtocolCmd::TicksFrom as u16 => {
                             let _symbol = read_wire_str(&mut reader).unwrap_or_default();
@@ -1315,6 +1401,7 @@ impl FakeEaServer {
                             let to = reader.read_i64().unwrap_or(i64::MAX);
                             let ticket = reader.read_u64().unwrap_or(0);
                             let position = reader.read_u64().unwrap_or(0);
+                            let item_offset = reader.read_i32().unwrap_or(0);
                             let max_items = reader.read_i32().unwrap_or(0);
                             if from > to {
                                 let _ = write_frame(
@@ -1347,8 +1434,9 @@ impl FakeEaServer {
                                 } else {
                                     max_items as usize
                                 };
-                                let payload =
-                                    push_list_bytes(&filtered[..filtered.len().min(limit)]);
+                                let start = (item_offset as usize).min(filtered.len());
+                                let end = start.saturating_add(limit).min(filtered.len());
+                                let payload = push_list_bytes(&filtered[start..end]);
                                 let _ = write_frame(
                                     &mut server_stream,
                                     PacketKind::Response,
@@ -2036,6 +2124,104 @@ mod tests {
     }
 
     #[test]
+    fn fake_ea_server_copy_rates_chunked_over_capacity_is_complete() {
+        // A range larger than BAR_LIST_CAPACITY must download completely with no false
+        // missing ranges even when the caller asks for an oversized chunk (2000 > 1000).
+        let client = FakeEaServer::connect(FakeEaConfig::default()).unwrap();
+        let symbol = "EURUSD";
+        let tf = crate::Timeframe::M1;
+        let from = 1_699_999_980; // M1-aligned
+        let num_bars = 1500;
+        let end = from + (num_bars as i64 - 1) * tf.seconds();
+
+        let res = client
+            .copy_rates_chunked_detailed(symbol, tf, from, end, 2000)
+            .unwrap();
+        assert_eq!(res.state, crate::HistoryState::Complete);
+        assert!(res.missing_ranges.is_empty());
+        assert!(res.rates.len() >= num_bars);
+        let times: std::collections::HashSet<i64> = res.rates.iter().map(|r| r.time).collect();
+        assert_eq!(times.len(), res.rates.len(), "no duplicate bars");
+        assert!(res.rates.iter().all(|r| r.time >= from && r.time <= end));
+        assert_eq!(res.rates.first().unwrap().time, from);
+        assert_eq!(res.rates.last().unwrap().time, end);
+    }
+
+    #[test]
+    fn fake_ea_server_copy_rates_chunked_at_capacity_is_complete() {
+        // Exactly BAR_LIST_CAPACITY bars must not trigger status -2.
+        let client = FakeEaServer::connect(FakeEaConfig::default()).unwrap();
+        let symbol = "EURUSD";
+        let tf = crate::Timeframe::M1;
+        let from = 1_699_999_980;
+        let num_bars = 1000; // == BAR_LIST_CAPACITY
+        let end = from + (num_bars as i64 - 1) * tf.seconds();
+
+        let res = client
+            .copy_rates_chunked_detailed(symbol, tf, from, end, 1000)
+            .unwrap();
+        assert_eq!(res.state, crate::HistoryState::Complete);
+        assert!(res.missing_ranges.is_empty());
+        assert_eq!(res.rates.len(), num_bars);
+    }
+
+    #[test]
+    fn fake_ea_server_copy_rates_chunked_small_range_is_complete() {
+        let client = FakeEaServer::connect(FakeEaConfig::default()).unwrap();
+        let symbol = "EURUSD";
+        let tf = crate::Timeframe::M1;
+        let from = 1_699_999_980; // M1-aligned
+        let end = from + 4 * tf.seconds();
+
+        let res = client
+            .copy_rates_chunked_detailed(symbol, tf, from, end, 100)
+            .unwrap();
+        assert_eq!(res.state, crate::HistoryState::Complete);
+        assert!(res.missing_ranges.is_empty());
+        assert_eq!(res.rates.len(), 5);
+    }
+
+    #[test]
+    fn fake_ea_server_copy_rates_chunked_cancelled() {
+        let client = FakeEaServer::connect(FakeEaConfig::default()).unwrap();
+        let symbol = "EURUSD";
+        let tf = crate::Timeframe::M1;
+        let from = 1_699_999_980;
+        let end = from + 1000 * tf.seconds();
+        let cancel = std::sync::atomic::AtomicBool::new(true);
+
+        let res = client
+            .copy_rates_chunked_cancellable(symbol, tf, from, end, 1000, Some(&cancel))
+            .unwrap();
+        assert_eq!(res.state, crate::HistoryState::Cancelled);
+    }
+
+    #[test]
+    fn fake_ea_server_copy_rates_chunked_handles_minus2_by_bisection() {
+        // Windows larger than the threshold provoke status -2; the client must bisect
+        // them until each page fits, then reassemble the full range with no gaps.
+        let client = FakeEaServer::connect(FakeEaConfig {
+            rates_minus2_threshold: Some(100),
+            ..Default::default()
+        })
+        .unwrap();
+        let symbol = "EURUSD";
+        let tf = crate::Timeframe::M1;
+        let from = 1_699_999_980;
+        let num_bars = 300;
+        let end = from + (num_bars as i64 - 1) * tf.seconds();
+
+        let res = client
+            .copy_rates_chunked_detailed(symbol, tf, from, end, 1000)
+            .unwrap();
+        assert_eq!(res.state, crate::HistoryState::Complete);
+        assert!(res.missing_ranges.is_empty());
+        assert_eq!(res.rates.len(), num_bars);
+        let times: std::collections::HashSet<i64> = res.rates.iter().map(|r| r.time).collect();
+        assert_eq!(times.len(), res.rates.len(), "no duplicate bars");
+    }
+
+    #[test]
     fn fake_ea_server_history_orders_total_filters_range() {
         let client = FakeEaServer::connect(FakeEaConfig::default()).unwrap();
         assert_eq!(client.history_orders_total(0, 2_000_000_000).unwrap(), 0);
@@ -2273,6 +2459,68 @@ mod tests {
             .unwrap();
         assert_eq!(by_position.len(), 1);
         assert_eq!(by_position[0].ticket, 1);
+    }
+
+    #[test]
+    fn fake_ea_server_deals_same_second_not_deduped_by_time() {
+        // Multiple deals in the same second must all be returned; deduplication is by
+        // deal ticket, not by whole-second timestamp (A-17).
+        let client = FakeEaServer::connect_seeded(FakeEaConfig::default(), |state| {
+            for i in 1..=5u64 {
+                let mut deal = Mt5Deal {
+                    ticket: 1000 + i,
+                    order: i,
+                    position_id: i,
+                    time: 1_700_000_000, // same second for all five deals
+                    time_msc: 1_700_000_000_000 + i as i64,
+                    deal_type: if i % 2 == 0 { 1 } else { 0 },
+                    entry: 0,
+                    magic: 777,
+                    volume: 0.1,
+                    price: 1.0850,
+                    fee: 0.0,
+                    reason: 0,
+                    ..Default::default()
+                };
+                write_fixed_cstr(&mut deal.symbol, "EURUSD");
+                state.deals.push(deal);
+            }
+        })
+        .unwrap();
+
+        let all = client.deals(1_700_000_000, 1_700_000_000).unwrap();
+        assert_eq!(all.len(), 5, "all 5 same-second deals must be returned");
+        let tickets: Vec<u64> = all.iter().map(|d| d.ticket).collect();
+        for i in 1..=5u64 {
+            assert!(tickets.contains(&(1000 + i)), "deal ticket {i} missing");
+        }
+    }
+
+    #[test]
+    fn fake_ea_server_copy_rates_from_pos_minus2_retry_pagination() {
+        // Same -2 page-retry behavior for copy_rates_from_pos (A-17).
+        let client = FakeEaServer::connect_seeded(
+            FakeEaConfig {
+                rates_from_minus2_threshold: Some(100),
+                ..Default::default()
+            },
+            |_| {},
+        )
+        .unwrap();
+
+        let rates = client
+            .copy_rates_from_pos("EURUSD", crate::Timeframe::M1, 0, 101)
+            .unwrap();
+        assert_eq!(
+            rates.len(),
+            101,
+            "all 101 bars must be returned after -2 retries"
+        );
+
+        // Rates are returned in chronological order.
+        let times: Vec<i64> = rates.iter().map(|r| r.time).collect();
+        assert!(times.windows(2).all(|w| w[1] > w[0]));
+        assert_eq!(times.len(), 101);
     }
 
     #[test]

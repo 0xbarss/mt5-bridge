@@ -1,4 +1,4 @@
-"""S11 — Order round trip: place pending order far from market, cancel it.
+"""S10 — Order round trip: place pending order far from market, cancel it.
 
 Place a Buy Limit far below the current bid, then cancel it via
 order_cancel(ticket). Measures round-trip latency for the place +
@@ -13,8 +13,8 @@ from __future__ import annotations
 from typing import Any
 
 
-class S11OrderRoundtrip:
-    name = "s11"
+class S10OrderRoundtrip:
+    name = "s10"
     description = "Order round trip: pending order place + cancel far from market"
 
     def __init__(self, symbol: str = "EURUSD") -> None:
@@ -72,7 +72,7 @@ class S11OrderRoundtrip:
                     "price": limit_price,
                     "sl": 0.0,
                     "tp": 0.0,
-                    "comment": "bench-s11",
+                    "comment": "bench-s10",
                     "deviation": 10,
                     "magic": 123456,
                     "type_filling": 0,  # FILLING_MODE_FOK

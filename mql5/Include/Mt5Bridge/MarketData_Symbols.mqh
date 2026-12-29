@@ -137,16 +137,12 @@ void HandleSymbolInfoTick(long h, const uchar &payload[], uint len) {
     MqlTick tick;
     if (!SymbolInfoTick(sym, tick)) { SendError(h); return; }
 
-    long offset_ms = GetServerUtcOffset((datetime)tick.time) * 1000;
-    long tick_ms = (long)tick.time_msc;
-    if (tick_ms <= 0) {
-        tick_ms = (long)tick.time * 1000;
-    }
+    long tick_ms = ConvertTickTimeMscToUTC((datetime)tick.time, (long)tick.time_msc);
 
-    // Serialise as packed wire format: i64 (time_msc UTC) + 3×f64 + u64 + u32 + f64 = 52 bytes
-    // (matches Mt5Tick in src/ffi.rs).
+    // Serialise as packed wire format: i64 (time_msc, UTC when InpConvertToUTC is enabled)
+    // + 3×f64 + u64 + u32 + f64 = 52 bytes (matches Mt5Tick in src/ffi.rs).
     uchar data[];
-    PackI64(data, tick_ms - offset_ms);
+    PackI64(data, tick_ms);
     PackF64(data, tick.bid);
     PackF64(data, tick.ask);
     PackF64(data, tick.last);

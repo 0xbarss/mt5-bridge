@@ -1,6 +1,6 @@
 # Rust API Reference
 
-Comprehensive reference for public structs, enums, methods, and functions in `mt5-bridge` (version 0.9.0).
+Comprehensive reference for public structs, enums, methods, and functions in `mt5-bridge` (version 0.10.0).
 
 ## Getting Started
 
@@ -22,9 +22,9 @@ For step-by-step installation and connection, see:
 
 | Method | Signature | Description |
 | :--- | :--- | :--- |
-| `connect` | `pub fn connect(login: i64, password: &str, server: &str) -> Result<Self>` | Connects directly over the configured named pipe (`MT5_PIPE_NAME` or `"mt5bridge"`). `password` is matched against `InpPipeSecret`, not the broker account password; a non-zero `login` or non-empty `server` is only cross-checked against the attached terminal account. |
+| `connect` | `pub fn connect(login: i64, password: &str, server: &str) -> Result<Self>` | Connects directly over the configured named pipe (`MT5_PIPE_NAME` or `"mt5bridge"`). `password` is matched against `InpPipeSecret`, not the broker account password; when empty it resolves `MT5_PIPE_SECRET`, then `MT5_PIPE_SECRET_FILE`. A non-zero `login` or non-empty `server` is only cross-checked against the attached terminal account. |
 | `connect_with_pipe` | `pub fn connect_with_pipe(pipe_name: &str, login: i64, password: &str, server: &str) -> Result<Self>` | Connects directly to an explicit named pipe (supports multiple concurrent clients per process). Uses the same pipe-secret and terminal cross-check semantics as `connect`. |
-| `connect_with_secret` | `pub fn connect_with_secret(secret: &str) -> Result<Self>` | Connects using only the pipe secret token (`InpPipeSecret`); recommended because it avoids exposing login/server fields over IPC. |
+| `connect_with_secret` | `pub fn connect_with_secret(secret: &str) -> Result<Self>` | Connects using only the pipe secret token (`InpPipeSecret`); recommended because it avoids exposing login/server fields over IPC. An empty token resolves `MT5_PIPE_SECRET`, then `MT5_PIPE_SECRET_FILE`. |
 | `set_symbol_cache_ttl` | `pub fn set_symbol_cache_ttl(&mut self, ttl: Duration)` | Overrides in-memory cache TTL for `symbol_info` lookups (default: 60 seconds). |
 | `shutdown` | `pub fn shutdown(&self) -> Result<()>` | Gracefully disconnects from the MT5 pipe server. Automatically called on `Drop`. |
 
@@ -34,8 +34,17 @@ For step-by-step installation and connection, see:
 | :--- | :--- | :--- |
 | `ping` | `pub fn ping(&self) -> Result<PingResult>` | Heartbeat returning raw broker server time, protocol version, and RTT. |
 | `version` | `pub fn version(&self) -> Result<VersionInfo>` | Terminal build number, MQL5 / EA build number, and EA compilation date (`CMD_VERSION`). Useful for compatibility checks and bug reports. |
-| `stats` | `pub fn stats(&self) -> Result<BridgeStats>` | Bridge uptime, request/drop counters, queue depths, last error, protocol version. |
+| `stats` | `pub fn stats(&self) -> Result<BridgeStats>` | Bridge uptime, request/drop counters, queue depths, request latency percentiles (`latency_p50_us`, `latency_p95_us`, `latency_p99_us`, populated with the `metrics` feature), last error, protocol version. |
 | `process_connection_count` | `pub fn process_connection_count() -> usize` | Legacy compatibility shim; always returns `0` because direct-pipe clients are not tracked in a process-wide slot. |
+
+With the `metrics` feature enabled, production paths update the process-wide Prometheus registry (`mt5_bridge::telemetry`) in addition to the per-connection `stats()` snapshot:
+
+- `mt5_bridge_requests_total` increments for every request frame written successfully (including fire-and-forget async order writes and the `CMD_INIT` handshake).
+- `mt5_bridge_drops_total` increments whenever a pushed event is dropped by a full transport lane or client raw/callback queue.
+- `mt5_bridge_queue_depth` is updated by `stats()` to the combined bulk and priority event queue depth of that connection.
+- `mt5_bridge_request_latency_us` observes every completed request/response round trip (not only `ping()`); fire-and-forget writes are excluded. Latency fields in `BridgeStats` report the process-wide percentiles from this histogram.
+
+Counters aggregate across clients in the same process because the registry is process-global; per-connection request/drop counters and queue depths remain available from `stats()`.
 
 ### Account & Symbol Data
 
@@ -44,7 +53,7 @@ For step-by-step installation and connection, see:
 | `account_info` | `pub fn account_info(&self) -> Result<AccountInfo>` | Full real-time account info: login, trade/margin modes, leverage, limits, balances, credit, profit, equity, margin fields, assets/liabilities, blocked commission, plus name, server, currency, and company. |
 | `terminal_info` | `pub fn terminal_info(&self) -> Result<TerminalInfo>` | Terminal status, capabilities, connectivity flags, build/codepage/maxbars, ping, community balance, retransmission, and terminal paths (`CMD_TERMINAL_INFO`). |
 | `symbol_info` | `pub fn symbol_info(&self, symbol: &str) -> Result<SymbolInfo>` | Full 96-field official symbol specification (pricing, trading modes, limits, swaps, margins, sessions, quote fields, and descriptive strings) with thread-safe caching. |
-| `symbol_tick` | `pub fn symbol_tick(&self, symbol: &str) -> Result<Tick>` | Latest quote tick (bid, ask, last, volume, volume_real, flags). |
+| `symbol_tick` | `pub fn symbol_tick(&self, symbol: &str) -> Result<Tick>` | Latest quote tick (bid, ask, last, volume, volume_real, flags); timestamp follows `InpConvertToUTC`. |
 | `symbols_total` | `pub fn symbols_total(&self) -> Result<u32>` | Total number of symbols available in the terminal (`CMD_SYMBOLS_TOTAL`). |
 | `symbols_page` | `pub fn symbols_page(&self, page: u32, page_size: u32) -> Result<Vec<SymbolInfo>>` | Paged wide symbol list (`CMD_SYMBOLS_GET`). |
 | `symbols` | `pub fn symbols(&self) -> Result<Vec<SymbolInfo>>` | Full symbol list, paging internally. |
@@ -675,7 +684,9 @@ pub struct Deal {
 `OrderManager` wraps `Mt5Client` with production-grade execution and recovery guarantees:
 
 - **Order Idempotency**: Maps `client_order_id` to deterministic wire tokens; short-circuits duplicates. A canonical request fingerprint covering every execution-relevant field is compared on replay — reusing an ID with changed risk parameters (stop loss, take profit, deviation, etc.) is rejected with `ClientOrderIdConflict`.
-- **Durable Write-Ahead Journaling**: `OrderStore` trait (`JsonFileStore` for JSON, `WalOrderStore` for the binary WAL) persists intents to disk before wire transmission. `WalOrderStore` validates per-frame CRC32 checksums, repairs torn tails, and compacts via atomic snapshots that record a WAL sequence watermark and persisted trade-management rules; replay skips WAL frames already captured in the snapshot, retaining orders, position states, lifecycle operations, and trade rules across crashes without duplicate replay. Close and modify operations (`close_position`, `close_position_volume`, `modify_order`) journal an `OperationRecord` before transmission; `recover_operations()` reconciles journaled operations against broker state on restart.
+- **Durable Write-Ahead Journaling**: `OrderStore` trait (`JsonFileStore` for JSON, `WalOrderStore` for the binary WAL) persists intents to disk before wire transmission. `JsonFileStore` supports `record_intent`, `record_update`, and `prune` through atomic snapshot rewrites and propagates backup-copy failures; `OrderStore` default write methods return `UnsupportedFeature` instead of silently discarding records. `WalOrderStore` validates per-frame CRC32 checksums, repairs torn tails, and compacts via atomic snapshots that record a WAL sequence watermark and persisted trade-management rules; replay skips WAL frames already captured in the snapshot, retaining orders, position states, lifecycle operations, and trade rules across crashes without duplicate replay. Close and modify operations (`close_position`, `close_position_volume`, `modify_order`) journal an `OperationRecord` before transmission; `recover_operations()` reconciles journaled operations against broker state on restart.
+- **Health Diagnostics**: `health::doctor` reports the supplied client's actual transport state, warns when bridge stats report drops or a non-zero `last_error`, and verifies WAL files read-only through `WalOrderStore::verify_file` so torn tails are reported without being truncated. `health::check_wal` never creates, migrates, or modifies the WAL.
+- **Retry Policy**: `RetryPolicy::run` returns `Mt5Error::ConfigError` without invoking the operation when `max_attempts` is 0; backoff jitter mixes the clock with a per-call sequence counter.
 - **Close Lifecycle**: Close results are classified via `CloseOutcome` — full close → `Closed`, partial close → `PartiallyClosed` with tracked `remaining_volume`, pending-order cancellation → `Cancelled`. `Cancelled` is never used for position closes.
 - **Uncertain Execution Handling**: Disconnects after submission map to `OrderState::Unknown`, not blind retries.
 - **Broker Reconciliation**: Syncs in-memory orders with live MT5 positions, working orders, deal history.

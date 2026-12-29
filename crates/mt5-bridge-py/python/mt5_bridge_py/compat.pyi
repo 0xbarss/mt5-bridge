@@ -8,6 +8,7 @@ from . import AsyncClient, Client, constants
 
 __all__ = [
     "initialize",
+    "initialize_async",
     "shutdown",
     "symbol_info",
     "symbols_get",

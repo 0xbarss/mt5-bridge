@@ -3,15 +3,14 @@
 //| MT5 Bridge — runtime kill switch handler.                        |
 //+------------------------------------------------------------------+
 
-// Kill switch state (mirrors Rust KillSwitchState).
-enum KillSwitchStateEnum { KS_Disabled = 0, KS_Enabled = 1, KS_Tripped = 2 };
-
 // Global kill switch state, initialized from InpEnableKillSwitch on EA start.
+// KS_Disabled allows orders and runs auto-trip monitoring when enabled;
+// KS_Enabled is a manual block; KS_Tripped is an automatic threshold block.
 KillSwitchStateEnum g_kill_switch_state = KillSwitchStateEnum::KS_Disabled;
 ulong   g_kill_switch_orders_blocked = 0;   // Number of orders rejected since EA start.
 string  g_kill_switch_reason = "";           // Latest reason for state change/trip.
+int     g_kill_switch_baseline_date = 0;     // Server trading date (YYYYMMDD) for the baseline.
 double  g_kill_switch_day_start_equity = 0.0; // Day-start equity baseline for drawdown/daily-loss checks.
-bool    g_kill_switch_day_start_initialized = false; // Whether the day-start baseline has been set.
 
 // Initialize kill switch state from EA input.
 void KillSwitchInit() {
@@ -25,53 +24,110 @@ void KillSwitchInit() {
 }
 
 // Returns true when the kill switch is actively blocking outgoing orders.
-// Both KS_Enabled (manually activated) and KS_Tripped (auto-tripped) block.
+// Both KS_Enabled (manual block) and KS_Tripped (auto-trip block) reject orders.
 bool KillSwitchIsBlocking() {
-    return (g_kill_switch_state == KillSwitchStateEnum::KS_Enabled ||
-            g_kill_switch_state == KillSwitchStateEnum::KS_Tripped);
+    return KillSwitchStateBlocksOrders(g_kill_switch_state);
 }
 
-// Auto-trip the kill switch when risk thresholds are breached.
-// Checks max daily loss and max drawdown % from day-start equity.
+// Terminal-global keys for the persisted baseline, scoped by pipe and account
+// so multiple bridge instances or accounts in one terminal do not interfere.
+string KillSwitchBaselineScopeName() {
+    string pipe = KillSwitchSanitizeKeyPart(InpPipeName, 28);
+    long login = AccountInfoInteger(ACCOUNT_LOGIN);
+    string account = KillSwitchSanitizeKeyPart(IntegerToString(login), 12);
+    return "mt5bridge_ks_" + pipe + "_" + account;
+}
+
+string KillSwitchBaselineDateVarName() {
+    return KillSwitchBaselineScopeName() + "_date";
+}
+
+string KillSwitchBaselineEquityVarName() {
+    return KillSwitchBaselineScopeName() + "_equity";
+}
+
+// Ensure the in-memory baseline matches the current server trading date.
+// Same-day persisted values survive restarts; a date change resets to current
+// equity. The date is written after the equity as the commit marker.
+void KillSwitchEnsureDayBaseline(const int current_date, const double equity) {
+    if (g_kill_switch_baseline_date == current_date &&
+        MathIsValidNumber(g_kill_switch_day_start_equity) &&
+        g_kill_switch_day_start_equity > 0.0) {
+        return;
+    }
+
+    string date_var = KillSwitchBaselineDateVarName();
+    string equity_var = KillSwitchBaselineEquityVarName();
+    int persisted_date = 0;
+    double persisted_equity = 0.0;
+    if (GlobalVariableCheck(date_var) && GlobalVariableCheck(equity_var)) {
+        persisted_date = (int)GlobalVariableGet(date_var);
+        persisted_equity = GlobalVariableGet(equity_var);
+    }
+
+    int resolved_date = 0;
+    double resolved_equity = 0.0;
+    KillSwitchDayBaselineAction action = KillSwitchResolveDayBaseline(
+        current_date, persisted_date, persisted_equity, equity,
+        resolved_date, resolved_equity);
+    if (action == KS_BASELINE_NONE) return;
+
+    g_kill_switch_baseline_date = resolved_date;
+    g_kill_switch_day_start_equity = resolved_equity;
+    if (action == KS_BASELINE_REUSED) return;
+
+    if (persisted_date > 0 && persisted_date != current_date) {
+        Print("MT5Bridge: kill switch day baseline reset for server date ", current_date,
+              " (previous date ", persisted_date, ")");
+    } else if (persisted_date == 0) {
+        Print("MT5Bridge: kill switch day baseline initialized for server date ", current_date);
+    }
+
+    if (GlobalVariableSet(equity_var, resolved_equity) == 0 ||
+        GlobalVariableSet(date_var, (double)resolved_date) == 0) {
+        Print("MT5Bridge: WARNING — failed to persist kill switch day baseline");
+    }
+}
+
+// Auto-trip the kill switch when risk thresholds are breached while orders are
+// allowed. Checks max daily loss and max drawdown from day-start equity.
 // Returns true if the state transitioned to Tripped on this call.
 bool KillSwitchAutoTripCheck() {
     if (!InpKillSwitchAutoTrip) return false;
-    if (g_kill_switch_state != KillSwitchStateEnum::KS_Enabled) return false;
 
     double equity = AccountInfoDouble(ACCOUNT_EQUITY);
     if (!MathIsValidNumber(equity) || equity <= 0.0) return false;
 
-    // Initialize day-start baseline on first call.
-    if (!g_kill_switch_day_start_initialized) {
-        g_kill_switch_day_start_equity = equity;
-        g_kill_switch_day_start_initialized = true;
-        return false;
+    int current_date = KillSwitchServerDate(TimeTradeServer());
+    if (current_date <= 0) current_date = KillSwitchServerDate(TimeCurrent());
+    if (current_date <= 0) return false;
+
+    KillSwitchEnsureDayBaseline(current_date, equity);
+
+    if (KillSwitchIsBlocking()) return false;
+
+    KillSwitchAutoTripReason reason = KillSwitchEvaluateAutoTrip(
+        g_kill_switch_state, InpKillSwitchAutoTrip,
+        InpKillSwitchMaxDailyLoss, InpKillSwitchMaxDrawdownFraction,
+        g_kill_switch_day_start_equity, equity);
+
+    if (reason == KS_AUTO_DAILY_LOSS) {
+        double daily_loss = g_kill_switch_day_start_equity - equity; // positive = loss
+        g_kill_switch_state = KillSwitchStateEnum::KS_Tripped;
+        g_kill_switch_reason = "Auto-tripped: max daily loss exceeded";
+        Print("MT5Bridge: kill switch auto-tripped — daily loss ", DoubleToString(daily_loss, 2),
+              " exceeds limit ", DoubleToString(InpKillSwitchMaxDailyLoss, 2));
+        return true;
     }
 
-    double day_start = g_kill_switch_day_start_equity;
-
-    // Check max daily loss: realized loss since day start exceeds threshold.
-    if (InpKillSwitchMaxDailyLoss > 0.0) {
-        double daily_loss = day_start - equity; // positive = loss
-        if (daily_loss > InpKillSwitchMaxDailyLoss) {
-            g_kill_switch_state = KillSwitchStateEnum::KS_Tripped;
-            g_kill_switch_reason = "Auto-tripped: max daily loss exceeded";
-            Print("MT5Bridge: kill switch auto-tripped — daily loss ", DoubleToString(daily_loss, 2),
-                  " exceeds limit ", DoubleToString(InpKillSwitchMaxDailyLoss, 2));
-            return true;
-        }
-    }
-
-    // Check max drawdown %: drawdown from day-start equity exceeds threshold.
-    if (InpKillSwitchMaxDrawdownPct > 0.0 && day_start > 0.0) {
-        double drawdown = (day_start - equity) / day_start;
-        if (drawdown > InpKillSwitchMaxDrawdownPct) {
-            g_kill_switch_state = KillSwitchStateEnum::KS_Tripped;
-            g_kill_switch_reason = "Auto-tripped: max drawdown exceeded";
-            Print("MT5Bridge: kill switch auto-tripped — drawdown ", DoubleToString(drawdown * 100.0, 2),
-                  "% exceeds limit ", DoubleToString(InpKillSwitchMaxDrawdownPct * 100.0, 2), "%");
-            return true;
-        }
+    if (reason == KS_AUTO_DRAWDOWN) {
+        double drawdown = (g_kill_switch_day_start_equity - equity) /
+                          g_kill_switch_day_start_equity;
+        g_kill_switch_state = KillSwitchStateEnum::KS_Tripped;
+        g_kill_switch_reason = "Auto-tripped: max drawdown exceeded";
+        Print("MT5Bridge: kill switch auto-tripped — drawdown ", DoubleToString(drawdown * 100.0, 2),
+              "% exceeds limit ", DoubleToString(InpKillSwitchMaxDrawdownFraction * 100.0, 2), "%");
+        return true;
     }
 
     return false;
@@ -79,7 +135,8 @@ bool KillSwitchAutoTripCheck() {
 
 // Handle CMD_KILL_SWITCH (41):
 //   Request : [uchar action][optional str reason]
-//     action: 0=Query, 1=Disable, 2=Enable, 3=Trip
+//     action: 0=Query, 1=Disable (clear manual or auto-trip block),
+//             2=Enable (manual block), 3=Trip (auto-trip block)
 //   Response: [uchar state][ulong orders_blocked][str reason] (status 1)
 void HandleKillSwitch(long h, const uchar &payload[], uint len) {
     int off = 0;
@@ -105,15 +162,15 @@ void HandleKillSwitch(long h, const uchar &payload[], uint len) {
     switch (action) {
         case 0: // Query — no state change.
             break;
-        case 1: // Disable.
+        case 1: // Disable — clear manual or auto-trip block.
             g_kill_switch_state = KillSwitchStateEnum::KS_Disabled;
             g_kill_switch_reason = (StringLen(reason) > 0) ? reason : "Manually disabled";
             break;
-        case 2: // Enable.
+        case 2: // Enable — manual block.
             g_kill_switch_state = KillSwitchStateEnum::KS_Enabled;
             g_kill_switch_reason = (StringLen(reason) > 0) ? reason : "Manually enabled";
             break;
-        case 3: // Trip.
+        case 3: // Trip — auto-trip block state.
             g_kill_switch_state = KillSwitchStateEnum::KS_Tripped;
             g_kill_switch_reason = (StringLen(reason) > 0) ? reason : "Manually tripped";
             break;

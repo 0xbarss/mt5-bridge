@@ -1,10 +1,10 @@
 {
-  "protocol_version": 10,
+  "protocol_version": 11,
   "header_size": 16,
   "endianness": "little",
   "fixtures": [
     {
-      "file": "v10_handshake_init_request.bin",
+      "file": "v11_handshake_init_request.bin",
       "description": "CMD_INIT handshake request frame",
       "kind": "request",
       "cmd": 1,
@@ -29,14 +29,14 @@
         {
           "name": "proto_ver",
           "type": "u32",
-          "value": 10
+          "value": 11
         }
       ],
       "total_size": 56
     },
     {
-      "file": "v10_handshake_init_response.bin",
-      "description": "CMD_INIT handshake response frame with capability bitmask",
+      "file": "v11_handshake_init_response.bin",
+      "description": "CMD_INIT handshake response frame with capability bitmask and protocol version",
       "kind": "response",
       "cmd": 1,
       "cmd_name": "CMD_INIT",
@@ -47,12 +47,17 @@
           "name": "capabilities",
           "type": "u32",
           "value": 255
+        },
+        {
+          "name": "proto_ver",
+          "type": "u32",
+          "value": 11
         }
       ],
-      "total_size": 20
+      "total_size": 24
     },
     {
-      "file": "v10_ping_request.bin",
+      "file": "v11_ping_request.bin",
       "description": "CMD_PING request frame (empty payload)",
       "kind": "request",
       "cmd": 21,
@@ -62,7 +67,7 @@
       "total_size": 16
     },
     {
-      "file": "v10_ping_response.bin",
+      "file": "v11_ping_response.bin",
       "description": "CMD_PING response frame",
       "kind": "response",
       "cmd": 21,
@@ -83,13 +88,13 @@
         {
           "name": "proto",
           "type": "u32",
-          "value": 10
+          "value": 11
         }
       ],
       "total_size": 36
     },
     {
-      "file": "v10_order_send_full_request.bin",
+      "file": "v11_order_send_full_request.bin",
       "description": "CMD_ORDER_SEND request with all optional trailing fields",
       "kind": "request",
       "cmd": 5,

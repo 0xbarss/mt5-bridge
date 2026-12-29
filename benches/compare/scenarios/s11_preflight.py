@@ -1,4 +1,4 @@
-"""S12 — Preflight rejection: invalid volume, invalid stops.
+"""S11 — Preflight rejection: invalid volume, invalid stops.
 
 Send order_send requests with invalid parameters and measure the time
 to rejection plus error quality (retcode). Tests that both libraries
@@ -12,8 +12,8 @@ from __future__ import annotations
 from typing import Any
 
 
-class S12Preflight:
-    name = "s12"
+class S11Preflight:
+    name = "s11"
     description = "Preflight rejection: invalid volume, invalid stops"
 
     def __init__(self, symbol: str = "EURUSD") -> None:

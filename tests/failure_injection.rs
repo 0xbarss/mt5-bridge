@@ -1185,6 +1185,40 @@ fn retry_order_is_refused_until_the_original_is_definitively_not_placed() {
 }
 
 #[test]
+fn retry_order_refuses_to_duplicate_a_retry_that_was_already_placed() {
+    let broker = MockBroker::new();
+    broker.push_fault(Fault::LoseBeforeExecution);
+    let mut mgr = manager();
+    let _ = mgr.submit_order(&broker, buy("EURUSD", 0.5, "R2"));
+    mgr.reconcile(&broker).unwrap();
+    assert_eq!(mgr.get_order("R2").unwrap().state, OrderState::Rejected);
+
+    let first = mgr
+        .retry_order(
+            &broker,
+            "R2",
+            OrderRequest::buy("EURUSD", 0.5).stop_loss(1.0800),
+        )
+        .unwrap();
+    assert_eq!(first.client_order_id, "R2-r1");
+    assert_eq!(first.state, OrderState::Filled);
+    assert_eq!(broker.executions(), 1);
+
+    // Retrying the original rejected order again must see the non-terminal/non-rejected
+    // prior retry R2-r1 and refuse, otherwise a second order (-r2) would be placed.
+    let err = mgr
+        .retry_order(
+            &broker,
+            "R2",
+            OrderRequest::buy("EURUSD", 0.5).stop_loss(1.0800),
+        )
+        .unwrap_err();
+    assert!(matches!(err, Mt5Error::RetryNotAllowed { .. }), "{err:?}");
+    assert_eq!(broker.executions(), 1, "no duplicate exposure from retry");
+    assert_eq!(mgr.tracked_orders().len(), 2);
+}
+
+#[test]
 fn retry_order_must_preserve_symbol_and_direction_and_numbers_attempts() {
     let broker = MockBroker::new();
     broker.push_fault(Fault::Reject(10019));

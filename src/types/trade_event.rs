@@ -28,6 +28,10 @@ pub struct TradeEvent {
     #[serde(default)]
     pub deal_reason: i32,
     #[serde(default)]
+    pub request_id: u64,
+    #[serde(default)]
+    pub retcode: i32,
+    #[serde(default)]
     pub event_seq: u64,
 }
 
@@ -76,8 +80,20 @@ impl TradeEvent {
             deal_magic: raw.deal_magic,
             deal_position_id: raw.deal_position_id,
             deal_reason: raw.deal_reason,
+            request_id: 0,
+            retcode: raw._pad,
             event_seq: raw.event_seq,
         }
+    }
+
+    /// Returns `true` when this event represents a definitive asynchronous order rejection.
+    pub fn is_rejection(&self) -> bool {
+        self.trans_type == crate::ffi::WTX_REQUEST
+            && self.retcode > 0
+            && matches!(
+                crate::error::classify_retcode(self.retcode as u32),
+                crate::error::RetcodeClass::DefinitivelyNotExecuted
+            )
     }
 }
 

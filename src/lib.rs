@@ -55,6 +55,7 @@
 //! }
 //! ```
 
+pub mod analytics;
 pub mod backend;
 pub mod client;
 pub mod constants;
@@ -94,6 +95,9 @@ pub mod stream;
 #[cfg(feature = "testing")]
 pub mod testing;
 
+pub use analytics::{
+    DailyPnL, Drawdown, PortfolioAnalytics, PortfolioAnalyticsReport, SymbolExposure, WinRate,
+};
 #[cfg(feature = "json-audit")]
 pub use audit::{AuditEvent, AuditLog, VerifyError};
 pub use backend::{

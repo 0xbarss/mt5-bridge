@@ -30,7 +30,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "round trip should be well under 5s on localhost"
     );
 
-    // ---- Stats: bridge-wide counters ----
+    // ---- Stats: client-side bridge-wide counters ----
+    // These are local client-side metrics (not queried from the EA via CMD_STATS).
     let stats = client.stats()?;
     println!("\n=== Stats ===");
     println!("  uptime_secs      : {}", stats.uptime_secs);

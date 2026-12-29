@@ -101,7 +101,7 @@ Close and modify operations use the same write-ahead intent journal as submissio
 - **`request_fingerprint`**: Canonical fingerprint of the request to detect intent drift
 - **`reconciled`**: Whether broker-side state has been verified after the operation
 
-On restart, `recover_operations()` reconciles each journaled operation against live broker orders, deals, and positions. An operation whose target has reached `intended_after_state` is marked `Succeeded`; one still unresolved is marked `Unknown` and left to full reconciliation — so a crash mid-close never results in a blind duplicate close.
+On restart, `recover_operations()` checks each journaled operation against the restored order state. An operation whose target has reached a changing `intended_after_state` is marked `Succeeded`. Otherwise the operation and its target order are marked `Unknown`, the updated state is persisted, and the lifecycle degrades so reconciliation against live broker orders, deals, and positions must resolve the outcome before another close or modify can run — so a crash mid-close never results in a blind duplicate close.
 
 ## See Also
 

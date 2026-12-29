@@ -12,7 +12,7 @@ utc_timestamp = TimeTradeServer() - TimeGMT()
 
 - `time` fields are UTC seconds.
 - `time_msc` fields are UTC milliseconds.
-- Applies to bars, ticks, deals, and calendar events.
+- Applies to bars, ticks (batch queries, streams, and one-shot `symbol_tick()` snapshots), deals, and calendar events.
 
 ### `InpConvertToUTC` On vs Off
 

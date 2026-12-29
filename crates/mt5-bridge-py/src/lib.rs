@@ -18,6 +18,7 @@ mod constants;
 mod errors;
 mod numpy_out;
 mod order_manager;
+mod runtime;
 mod session_gateway;
 mod streaming;
 #[cfg(feature = "wal")]
@@ -27,10 +28,10 @@ use constants::{
     parse_trade_action, parse_type_time, PyFillingModeArg, PyOrderTypeArg, PyOrderTypeTimeArg,
     PyTimeframeArg, PyTradeActionArg,
 };
-use errors::to_py_err;
+use errors::{stream_err_to_py, to_py_err};
 use numpy_out::{
     bar_to_namedtuple, bars_to_numpy_or_columns, rate_to_namedtuple, rates_to_columns,
-    rates_to_numpy_or_columns, tick_to_namedtuple,
+    rates_to_numpy_or_columns, tick_to_namedtuple, ticks_to_numpy_or_columns,
 };
 
 use std::time::Duration;
@@ -41,6 +42,8 @@ use pyo3::types::PyBytes;
 use pyo3::types::{PyList, PyType};
 use pyo3::Py;
 
+use crate::runtime::SafeRuntime;
+use mt5_bridge::analytics::{DailyPnL, Drawdown, PortfolioAnalytics, SymbolExposure, WinRate};
 use mt5_bridge::client::{Mt5Client, Mt5Manager, TerminalConfig, TerminalHandle, TerminalStatus};
 use mt5_bridge::error::Mt5Error;
 use mt5_bridge::types::{
@@ -48,7 +51,7 @@ use mt5_bridge::types::{
     KillSwitchStatus, Level, OrderBookLevel, OrderBookSnapshot, OrderCheckResult, OrderRequest,
     PingResult, Rate, SymbolInfo, TerminalInfo, Tick, TradeResult, TradeSide, VersionInfo,
 };
-use mt5_bridge::{CalendarEvent, Deal, HistoryOrder, Position, WorkingOrder};
+use mt5_bridge::{CalendarEvent, Deal, HistoryOrder, Position, StreamError, WorkingOrder};
 use std::os::raw::c_int;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -2460,6 +2463,214 @@ fn parse_order_requests_list(requests: &[Bound<'_, PyAny>]) -> PyResult<Vec<Orde
     requests.iter().map(parse_order_request_dict).collect()
 }
 
+/// Net exposure for a single symbol.
+#[pyclass(name = "SymbolExposure")]
+#[derive(Clone, Default)]
+pub struct PySymbolExposure {
+    #[pyo3(get, set)]
+    pub symbol: String,
+    #[pyo3(get, set)]
+    pub buy_volume: f64,
+    #[pyo3(get, set)]
+    pub sell_volume: f64,
+    #[pyo3(get, set)]
+    pub net_volume: f64,
+}
+
+#[pymethods]
+impl PySymbolExposure {
+    #[new]
+    fn new() -> Self {
+        Self::default()
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "SymbolExposure(symbol={}, buy_volume={}, sell_volume={}, net_volume={})",
+            self.symbol, self.buy_volume, self.sell_volume, self.net_volume
+        )
+    }
+}
+
+impl From<SymbolExposure> for PySymbolExposure {
+    fn from(s: SymbolExposure) -> Self {
+        Self {
+            symbol: s.symbol,
+            buy_volume: s.buy_volume,
+            sell_volume: s.sell_volume,
+            net_volume: s.net_volume,
+        }
+    }
+}
+
+/// Daily P&L breakdown for a single calendar day.
+#[pyclass(name = "DailyPnL")]
+#[derive(Clone, Default)]
+pub struct PyDailyPnL {
+    #[pyo3(get, set)]
+    pub day: i64,
+    #[pyo3(get, set)]
+    pub realized: f64,
+    #[pyo3(get, set)]
+    pub unrealized: f64,
+    #[pyo3(get, set)]
+    pub total: f64,
+}
+
+#[pymethods]
+impl PyDailyPnL {
+    #[new]
+    fn new() -> Self {
+        Self::default()
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "DailyPnL(day={}, realized={}, unrealized={}, total={})",
+            self.day, self.realized, self.unrealized, self.total
+        )
+    }
+}
+
+impl From<DailyPnL> for PyDailyPnL {
+    fn from(d: DailyPnL) -> Self {
+        Self {
+            day: d.day,
+            realized: d.realized,
+            unrealized: d.unrealized,
+            total: d.total,
+        }
+    }
+}
+
+/// Drawdown statistics from an equity curve.
+#[pyclass(name = "Drawdown")]
+#[derive(Clone, Default)]
+pub struct PyDrawdown {
+    #[pyo3(get, set)]
+    pub peak_equity: f64,
+    #[pyo3(get, set)]
+    pub trough_equity: f64,
+    #[pyo3(get, set)]
+    pub max_drawdown: f64,
+    #[pyo3(get, set)]
+    pub max_drawdown_pct: f64,
+}
+
+#[pymethods]
+impl PyDrawdown {
+    #[new]
+    fn new() -> Self {
+        Self::default()
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "Drawdown(peak_equity={}, trough_equity={}, max_drawdown={}, max_drawdown_pct={})",
+            self.peak_equity, self.trough_equity, self.max_drawdown, self.max_drawdown_pct
+        )
+    }
+}
+
+impl From<Drawdown> for PyDrawdown {
+    fn from(d: Drawdown) -> Self {
+        Self {
+            peak_equity: d.peak_equity,
+            trough_equity: d.trough_equity,
+            max_drawdown: d.max_drawdown,
+            max_drawdown_pct: d.max_drawdown_pct,
+        }
+    }
+}
+
+/// Win rate statistics from deals with determinate P&L.
+#[pyclass(name = "WinRate")]
+#[derive(Clone, Default)]
+pub struct PyWinRate {
+    #[pyo3(get, set)]
+    pub total_trades: u64,
+    #[pyo3(get, set)]
+    pub winning_trades: u64,
+    #[pyo3(get, set)]
+    pub losing_trades: u64,
+    #[pyo3(get, set)]
+    pub win_rate: f64,
+}
+
+#[pymethods]
+impl PyWinRate {
+    #[new]
+    fn new() -> Self {
+        Self::default()
+    }
+
+    fn __repr__(&self) -> String {
+        format!(
+            "WinRate(total_trades={}, winning_trades={}, losing_trades={}, win_rate={})",
+            self.total_trades, self.winning_trades, self.losing_trades, self.win_rate
+        )
+    }
+}
+
+impl From<WinRate> for PyWinRate {
+    fn from(w: WinRate) -> Self {
+        Self {
+            total_trades: w.total_trades,
+            winning_trades: w.winning_trades,
+            losing_trades: w.losing_trades,
+            win_rate: w.win_rate,
+        }
+    }
+}
+
+/// Combined portfolio analytics report.
+#[pyclass(name = "PortfolioAnalyticsReport")]
+pub struct PyPortfolioAnalyticsReport {
+    #[pyo3(get, set)]
+    pub exposure_by_symbol: Vec<Py<PySymbolExposure>>,
+    #[pyo3(get, set)]
+    pub daily_pnl: Vec<Py<PyDailyPnL>>,
+    #[pyo3(get, set)]
+    pub drawdown: Py<PyDrawdown>,
+    #[pyo3(get, set)]
+    pub realized_pnl: f64,
+    #[pyo3(get, set)]
+    pub unrealized_pnl: f64,
+    #[pyo3(get, set)]
+    pub total_pnl: f64,
+    #[pyo3(get, set)]
+    pub win_rate: Py<PyWinRate>,
+}
+
+#[pymethods]
+impl PyPortfolioAnalyticsReport {
+    #[new]
+    fn new(py: Python<'_>) -> PyResult<Self> {
+        Ok(Self {
+            exposure_by_symbol: Vec::new(),
+            daily_pnl: Vec::new(),
+            drawdown: Py::new(py, PyDrawdown::new())?,
+            realized_pnl: 0.0,
+            unrealized_pnl: 0.0,
+            total_pnl: 0.0,
+            win_rate: Py::new(py, PyWinRate::new())?,
+        })
+    }
+
+    fn __repr__(&self, py: Python<'_>) -> String {
+        let wr = self.win_rate.borrow(py);
+        format!(
+            "PortfolioAnalyticsReport(exposure_by_symbol={}, daily_pnl={}, realized_pnl={}, unrealized_pnl={}, total_pnl={}, win_rate={})",
+            self.exposure_by_symbol.len(),
+            self.daily_pnl.len(),
+            self.realized_pnl,
+            self.unrealized_pnl,
+            self.total_pnl,
+            wr.win_rate
+        )
+    }
+}
+
 #[pyclass]
 #[derive(Clone)]
 pub(crate) struct Client {
@@ -2665,12 +2876,12 @@ impl Client {
         timeframe: PyTimeframeArg,
         start_pos: usize,
         count: usize,
-    ) -> PyResult<Vec<PyRate>> {
+    ) -> PyResult<Py<PyAny>> {
         let tf = parse_timeframe(timeframe)?;
         let rates = py
             .detach(|| self.inner.copy_rates_from_pos(symbol, tf, start_pos, count))
             .map_err(to_py_err)?;
-        Ok(rates.into_iter().map(PyRate::from).collect())
+        rates_to_numpy_or_columns(py, &rates)
     }
 
     /// Fetch up to `count` historical ticks starting from `date_from` (UTC seconds).
@@ -2682,7 +2893,7 @@ impl Client {
         date_from: i64,
         count: usize,
         flags: u32,
-    ) -> PyResult<Vec<PyTick>> {
+    ) -> PyResult<Py<PyAny>> {
         let parsed_flags = parse_copy_ticks_flags(flags)?;
         let ticks = py
             .detach(|| {
@@ -2690,7 +2901,7 @@ impl Client {
                     .copy_ticks_from(symbol, date_from, count, parsed_flags)
             })
             .map_err(to_py_err)?;
-        Ok(ticks.into_iter().map(PyTick::from).collect())
+        ticks_to_numpy_or_columns(py, &ticks)
     }
 
     /// Fetch historical ticks within `[date_from, date_to]` (UTC seconds).
@@ -2702,7 +2913,7 @@ impl Client {
         date_from: i64,
         date_to: i64,
         flags: u32,
-    ) -> PyResult<Vec<PyTick>> {
+    ) -> PyResult<Py<PyAny>> {
         let parsed_flags = parse_copy_ticks_flags(flags)?;
         let ticks = py
             .detach(|| {
@@ -2710,7 +2921,7 @@ impl Client {
                     .copy_ticks_range(symbol, date_from, date_to, parsed_flags)
             })
             .map_err(to_py_err)?;
-        Ok(ticks.into_iter().map(PyTick::from).collect())
+        ticks_to_numpy_or_columns(py, &ticks)
     }
 
     /// Fetch historical rates in chunks, bypassing the 1M-bar single-call limit.
@@ -3180,6 +3391,7 @@ impl Client {
     ///
     /// `state` accepts a `KillSwitchState` value (`Disabled`, `Enabled`,
     /// `Tripped`). An optional `reason` string is recorded by the EA for auditing.
+    #[pyo3(signature = (state, reason=""))]
     fn kill_switch_set(
         &self,
         py: Python<'_>,
@@ -3307,6 +3519,71 @@ impl Client {
             py_list.append(PyHistoryOrder::from(h))?;
         }
         Ok(py_list.into_any().unbind())
+    }
+
+    /// Compute portfolio analytics (exposure, P&L, drawdown, win rate) from
+    /// open positions and deal history in `[from, to]` (UTC seconds).
+    ///
+    /// Analytics use open positions plus completed deals including balance
+    /// operations (deposits, withdrawals, commissions, swaps, fees).
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (from, to, magic=None, symbol=None, group=None, ticket=None, position=None))]
+    fn portfolio_analytics<'py>(
+        &self,
+        py: Python<'py>,
+        from: i64,
+        to: i64,
+        magic: Option<u64>,
+        symbol: Option<&str>,
+        group: Option<&str>,
+        ticket: Option<u64>,
+        position: Option<u64>,
+    ) -> PyResult<Py<PyPortfolioAnalyticsReport>> {
+        let positions = py
+            .detach(|| query_positions_filtered(&self.inner, magic, symbol, group, ticket))
+            .map_err(to_py_err)?;
+        let deals = py
+            .detach(|| {
+                query_deals_filtered(
+                    &self.inner,
+                    from,
+                    to,
+                    magic,
+                    symbol,
+                    group,
+                    ticket,
+                    position,
+                )
+            })
+            .map_err(to_py_err)?;
+        let account = py.detach(|| self.inner.account_info()).map_err(to_py_err)?;
+
+        let analytics = PortfolioAnalytics::new(positions, deals, account);
+        let report = analytics.report();
+
+        let exposure_by_symbol: PyResult<Vec<Py<PySymbolExposure>>> = report
+            .exposure_by_symbol
+            .into_iter()
+            .map(|s| Py::new(py, PySymbolExposure::from(s)))
+            .collect();
+        let daily_pnl: PyResult<Vec<Py<PyDailyPnL>>> = report
+            .daily_pnl
+            .into_iter()
+            .map(|d| Py::new(py, PyDailyPnL::from(d)))
+            .collect();
+        let drawdown = Py::new(py, PyDrawdown::from(report.drawdown))?;
+        let win_rate = Py::new(py, PyWinRate::from(report.win_rate))?;
+
+        let py_report = PyPortfolioAnalyticsReport {
+            exposure_by_symbol: exposure_by_symbol?,
+            daily_pnl: daily_pnl?,
+            drawdown,
+            realized_pnl: report.realized_pnl,
+            unrealized_pnl: report.unrealized_pnl,
+            total_pnl: report.total_pnl,
+            win_rate,
+        };
+        Py::new(py, py_report)
     }
 
     /// Return the number of active pending orders.
@@ -3546,7 +3823,7 @@ impl Client {
 #[derive(Clone)]
 pub struct AsyncClient {
     inner: Arc<Mt5Client>,
-    runtime: Arc<Runtime>,
+    runtime: Arc<SafeRuntime>,
     events_tx: broadcast::Sender<PyEvent>,
     /// Per-client Python callback slot. Keeping this on the client (instead of a
     /// process-global static) preserves callback isolation across terminals.
@@ -3554,14 +3831,15 @@ pub struct AsyncClient {
 }
 #[pymethods]
 impl AsyncClient {
-    /// Connect to MetaTrader 5 using only a pipe authentication secret token,
-    /// running the blocking connect on a Tokio worker thread.
+    /// Connect to MetaTrader 5 using the pipe authentication secret from
+    /// `MT5_PIPE_SECRET`, then `MT5_PIPE_SECRET_FILE`, on a Tokio worker thread.
     #[new]
     fn new() -> PyResult<Self> {
         Self::connect_blocking(|| Mt5Client::connect_with_secret("").map_err(to_py_err))
     }
 
     /// Connect to MetaTrader 5 using a pipe authentication secret token.
+    /// An empty token falls back to `MT5_PIPE_SECRET`, then `MT5_PIPE_SECRET_FILE`.
     #[classmethod]
     fn connect_with_secret(_cls: &Bound<'_, PyType>, secret: &str) -> PyResult<Self> {
         let secret = secret.to_string();
@@ -3750,14 +4028,14 @@ impl AsyncClient {
         timeframe: PyTimeframeArg,
         start_pos: usize,
         count: usize,
-    ) -> PyResult<Vec<PyRate>> {
+    ) -> PyResult<Py<PyAny>> {
         let inner = Arc::clone(&self.inner);
         let symbol = symbol.to_string();
         let tf = parse_timeframe(timeframe)?;
         let rates = self
             .run_blocking(move || inner.copy_rates_from_pos(&symbol, tf, start_pos, count))
             .await?;
-        Ok(rates.into_iter().map(PyRate::from).collect())
+        Python::attach(|py| rates_to_numpy_or_columns(py, &rates))
     }
 
     /// Fetch up to `count` historical ticks starting from `date_from` (UTC seconds).
@@ -3768,14 +4046,14 @@ impl AsyncClient {
         date_from: i64,
         count: usize,
         flags: u32,
-    ) -> PyResult<Vec<PyTick>> {
+    ) -> PyResult<Py<PyAny>> {
         let inner = Arc::clone(&self.inner);
         let symbol = symbol.to_string();
         let parsed_flags = parse_copy_ticks_flags(flags)?;
         let ticks = self
             .run_blocking(move || inner.copy_ticks_from(&symbol, date_from, count, parsed_flags))
             .await?;
-        Ok(ticks.into_iter().map(PyTick::from).collect())
+        Python::attach(|py| ticks_to_numpy_or_columns(py, &ticks))
     }
 
     /// Fetch historical ticks within `[date_from, date_to]` (UTC seconds).
@@ -3786,14 +4064,14 @@ impl AsyncClient {
         date_from: i64,
         date_to: i64,
         flags: u32,
-    ) -> PyResult<Vec<PyTick>> {
+    ) -> PyResult<Py<PyAny>> {
         let inner = Arc::clone(&self.inner);
         let symbol = symbol.to_string();
         let parsed_flags = parse_copy_ticks_flags(flags)?;
         let ticks = self
             .run_blocking(move || inner.copy_ticks_range(&symbol, date_from, date_to, parsed_flags))
             .await?;
-        Ok(ticks.into_iter().map(PyTick::from).collect())
+        Python::attach(|py| ticks_to_numpy_or_columns(py, &ticks))
     }
 
     /// Fetch historical rates in chunks, bypassing the 1M-bar single-call limit.
@@ -4677,7 +4955,7 @@ impl AsyncClient {
     fn connect_blocking(
         f: impl FnOnce() -> Result<Mt5Client, PyErr> + Send + 'static,
     ) -> PyResult<Self> {
-        let runtime = Arc::new(Runtime::new().map_err(|e| {
+        let runtime = SafeRuntime::new(Runtime::new().map_err(|e| {
             PyRuntimeError::new_err(format!("failed to create Tokio runtime: {e}"))
         })?);
         let client = runtime
@@ -4686,7 +4964,7 @@ impl AsyncClient {
         Ok(Self::from_arc(Arc::new(client), runtime))
     }
 
-    fn from_arc(inner: Arc<Mt5Client>, runtime: Arc<Runtime>) -> Self {
+    fn from_arc(inner: Arc<Mt5Client>, runtime: Arc<SafeRuntime>) -> Self {
         let (events_tx, _) = broadcast::channel(1024);
         let event_callback: Arc<std::sync::Mutex<Option<Py<PyAny>>>> =
             Arc::new(std::sync::Mutex::new(None));
@@ -4776,8 +5054,8 @@ impl PyEventStream {
                     let mut guard = rx.lock().await;
                     match guard.recv().await {
                         Ok(event) => Some(event),
-                        Err(broadcast::error::RecvError::Lagged(_)) => {
-                            Some(PyEvent::new(0, vec![]))
+                        Err(broadcast::error::RecvError::Lagged(skipped)) => {
+                            return Err(stream_err_to_py(StreamError::Lagged { skipped }));
                         }
                         Err(broadcast::error::RecvError::Closed) => None,
                     }
@@ -4809,6 +5087,21 @@ fn close_order_sync(
     deviation: Option<u32>,
     magic: Option<u64>,
 ) -> mt5_bridge::error::Result<TradeResult> {
+    // Resolve magic: when not specified for a partial close (volume/deviation),
+    // look up the position's magic instead of defaulting to 0, which could
+    // mismatch the position's strategy magic and cause ownership rejection.
+    let resolved_magic = if let Some(m) = magic {
+        m
+    } else if volume.is_some() || deviation.is_some() {
+        let positions = inner.positions()?;
+        positions
+            .iter()
+            .find(|p| p.ticket == ticket)
+            .map(|p| p.magic)
+            .unwrap_or(0)
+    } else {
+        0 // unused when neither volume nor deviation (order_close below ignores magic)
+    };
     if let Some(vol) = volume {
         if !vol.is_finite() || vol <= 0.0 {
             return Err(Mt5Error::Other(format!(
@@ -4817,13 +5110,13 @@ fn close_order_sync(
         }
         return inner.order_close_with_deviation(
             ticket,
-            magic.unwrap_or(0),
+            resolved_magic,
             deviation.unwrap_or(20),
             vol,
         );
     }
     if let Some(dev) = deviation {
-        return inner.order_close_with_deviation(ticket, magic.unwrap_or(0), dev, 0.0);
+        return inner.order_close_with_deviation(ticket, resolved_magic, dev, 0.0);
     }
     match magic {
         Some(m) => inner.order_close_with_magic(ticket, m),
@@ -5242,7 +5535,7 @@ impl PyAsyncTerminalHandle {
 #[derive(Clone)]
 pub struct PyMt5Manager {
     inner: Arc<Mt5Manager>,
-    runtime: Arc<Runtime>,
+    runtime: Arc<SafeRuntime>,
 }
 
 fn build_terminal_config(
@@ -5278,7 +5571,7 @@ fn connect_manager_sync(manager: &Mt5Manager, config: TerminalConfig) -> PyResul
 impl PyMt5Manager {
     #[new]
     fn new() -> PyResult<Self> {
-        let runtime = Arc::new(Runtime::new().map_err(|e| {
+        let runtime = SafeRuntime::new(Runtime::new().map_err(|e| {
             PyRuntimeError::new_err(format!("failed to create Tokio runtime: {e}"))
         })?);
         Ok(Self {
@@ -5595,6 +5888,18 @@ fn rates_to_arrow(py: Python<'_>, rates: Bound<'_, PyList>) -> PyResult<Py<PyAny
     arrow_out::rates_to_arrow_table(py, &items?)
 }
 
+/// Register the `testing` submodule (`connect_fake`, `connect_fake_async`,
+/// `connect_fake_reconnecting`). Only compiled with the `testing` feature.
+#[cfg(feature = "testing")]
+fn register_testing_mod(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    let testing_mod = PyModule::new(m.py(), "testing")?;
+    testing_mod.add_function(wrap_pyfunction!(connect_fake, &testing_mod)?)?;
+    testing_mod.add_function(wrap_pyfunction!(connect_fake_async, &testing_mod)?)?;
+    testing_mod.add_function(wrap_pyfunction!(connect_fake_reconnecting, &testing_mod)?)?;
+    m.add_submodule(&testing_mod)?;
+    Ok(())
+}
+
 /// Convert a list of [`PyTick`] objects into a PyArrow `Table`.
 #[pyfunction]
 fn ticks_to_arrow(py: Python<'_>, ticks: Bound<'_, PyList>) -> PyResult<Py<PyAny>> {
@@ -5618,12 +5923,9 @@ fn _mt5_bridge_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
     #[cfg(feature = "wal")]
     wal::register(m)?;
     session_gateway::register(m)?;
+    #[cfg(feature = "testing")]
     {
-        let testing_mod = PyModule::new(m.py(), "testing")?;
-        testing_mod.add_function(wrap_pyfunction!(connect_fake, &testing_mod)?)?;
-        testing_mod.add_function(wrap_pyfunction!(connect_fake_async, &testing_mod)?)?;
-        testing_mod.add_function(wrap_pyfunction!(connect_fake_reconnecting, &testing_mod)?)?;
-        m.add_submodule(&testing_mod)?;
+        register_testing_mod(m)?;
     }
     m.add_class::<Client>()?;
     m.add_class::<AsyncClient>()?;
@@ -5655,6 +5957,11 @@ fn _mt5_bridge_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyHistoryOrder>()?;
     m.add_class::<PyDeal>()?;
     m.add_class::<PyCalendarEvent>()?;
+    m.add_class::<PySymbolExposure>()?;
+    m.add_class::<PyDailyPnL>()?;
+    m.add_class::<PyDrawdown>()?;
+    m.add_class::<PyWinRate>()?;
+    m.add_class::<PyPortfolioAnalyticsReport>()?;
     streaming::register(m)?;
     m.add_function(wrap_pyfunction!(rates_to_arrow, m)?)?;
     m.add_function(wrap_pyfunction!(ticks_to_arrow, m)?)?;

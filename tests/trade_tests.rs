@@ -425,6 +425,11 @@ impl mt5_bridge::journal::OrderStore for WalRuleStore {
         Ok(())
     }
 
+    fn delete_trade_rule(&self, _symbol: &str, client_order_id: &str) -> Result<()> {
+        self.rules.lock().unwrap().remove(client_order_id);
+        Ok(())
+    }
+
     fn load_trade_rules(&self, symbol: &str) -> Result<Vec<TradeRule>> {
         Ok(self
             .rules
@@ -466,4 +471,98 @@ fn test_rule_survives_restart_via_store() {
     // After restart, break-even still works at price 1.09000 (1.0 R).
     let modified = tm2.check_rules("EURUSD", 1.09000).unwrap();
     assert_eq!(modified, vec!["ord-restart-1".to_string()]);
+}
+
+#[test]
+fn test_removed_rule_stays_removed_after_restart() {
+    let (shared, _backend, tm) = new_manager_and_tm();
+    let store = WalRuleStore::new();
+
+    emit_filled(&shared, &tm, "ord-del-1", "EURUSD");
+
+    let mut rule = tm.get_rule("ord-del-1").unwrap();
+    rule.break_even_at_r = Some(1.0);
+    rule.risk = 0.00500;
+    tm.import_rules(vec![rule.clone()]);
+    store.record_trade_rule("EURUSD", &rule).unwrap();
+    assert_eq!(store.load_trade_rules("EURUSD").unwrap().len(), 1);
+
+    // Simulate close: delete the persisted rule (as TradeManager::remove_rule does via
+    // store.delete_trade_rule). The rule must not reappear on restart.
+    store.delete_trade_rule("EURUSD", "ord-del-1").unwrap();
+    assert_eq!(store.load_trade_rules("EURUSD").unwrap().len(), 0);
+
+    // Simulate restart: new TradeManager, load rules from store.
+    let tm2 = TradeManager::new(
+        shared,
+        Arc::new(MockBackend::default()) as Arc<dyn TradingBackend + Send + Sync>,
+    );
+    let loaded = store.load_trade_rules("EURUSD").unwrap();
+    assert_eq!(
+        loaded.len(),
+        0,
+        "deleted rule must not reload after restart"
+    );
+    tm2.import_rules(loaded);
+    assert!(tm2.get_rule("ord-del-1").is_none());
+}
+
+#[test]
+fn test_break_even_does_not_move_sl_backwards() {
+    let (shared, backend, tm) = new_manager_and_tm();
+    emit_filled(&shared, &tm, "ord-be-back-1", "EURUSD");
+
+    // Entry 1.08500 (fill price from emit_filled). Existing SL already at 1.08600 —
+    // tighter (better) than break-even would set. Break-even at 1.0 R would move SL
+    // down to ~1.08500, which is backwards for a buy.
+    let mut rule = tm.get_rule("ord-be-back-1").unwrap();
+    rule.break_even_at_r = Some(1.0);
+    rule.risk = 0.00500;
+    rule.stop_loss = 1.08600;
+    tm.import_rules(vec![rule]);
+
+    // Price 1.09000 → profit = 0.00500 = 1.0 R → break-even activates, but candidate
+    // SL (~1.08500) is worse than current SL (1.08600). Must not modify.
+    let modified = tm.check_rules("EURUSD", 1.09000).unwrap();
+    assert!(modified.is_empty());
+    assert_eq!(backend.modify_count(), 0);
+}
+
+#[test]
+fn test_trailing_requires_positive_distance() {
+    let (shared, backend, tm) = new_manager_and_tm();
+    emit_filled(&shared, &tm, "ord-trail-dist-1", "EURUSD");
+
+    // Trailing activated but no distance configured (defaults to 0.0 → trail at current
+    // price, unsafe). Must be skipped entirely.
+    let mut rule = tm.get_rule("ord-trail-dist-1").unwrap();
+    rule.trailing_activation = Some(0.5);
+    rule.trailing_activated = true;
+    rule.stop_loss = 1.08000;
+    tm.import_rules(vec![rule]);
+
+    // Price 1.09000 → profit = 0.00500 = 1.0 R >= activation 0.5 R, but distance is 0,
+    // so trailing must not modify SL.
+    let modified = tm.check_rules("EURUSD", 1.09000).unwrap();
+    assert!(modified.is_empty());
+    assert_eq!(backend.modify_count(), 0);
+}
+
+#[test]
+fn test_trailing_skips_zero_distance() {
+    let (shared, backend, tm) = new_manager_and_tm();
+    emit_filled(&shared, &tm, "ord-trail-zero-1", "EURUSD");
+
+    let mut rule = tm.get_rule("ord-trail-zero-1").unwrap();
+    rule.trailing_distance = Some(0.0);
+    rule.trailing_step = Some(0.00010);
+    rule.trailing_activation = Some(0.5);
+    rule.trailing_activated = true;
+    rule.stop_loss = 1.08000;
+    tm.import_rules(vec![rule]);
+
+    // Zero trailing distance: must not modify.
+    let modified = tm.check_rules("EURUSD", 1.09000).unwrap();
+    assert!(modified.is_empty());
+    assert_eq!(backend.modify_count(), 0);
 }

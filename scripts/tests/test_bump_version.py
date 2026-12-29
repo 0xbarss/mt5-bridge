@@ -35,7 +35,7 @@ class BumpVersionTests(unittest.TestCase):
             self._lockfile(("mt5-bridge", "mt5-bridge-fuzz")),
         )
         self._write(
-            "docs/api-reference.md",
+            "docs/reference/rust-api.md",
             "API reference for mt5-bridge (version 0.6.0).\n",
         )
 
@@ -86,7 +86,7 @@ class BumpVersionTests(unittest.TestCase):
 
         self.assertEqual(root_versions["clap_lex"], "0.6.0")
         self.assertIn(
-            "(version 0.7.0)", (self.root / "docs/api-reference.md").read_text()
+            "(version 0.7.0)", (self.root / "docs/reference/rust-api.md").read_text()
         )
 
     def test_rejects_version_drift_before_writing_any_file(self):

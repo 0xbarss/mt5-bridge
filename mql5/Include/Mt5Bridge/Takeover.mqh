@@ -78,6 +78,7 @@ string GenerationVarName() {
 // Close the pipe server/client handles exactly once. g_client aliases g_server
 // while a client is connected, so only the alias is cleared before g_server.
 void ReleasePipeServer() {
+    SecretHandoffStopServer();
     g_auth_state = Stopped;
     g_closing = false;
     g_closing_deadline_us = 0;

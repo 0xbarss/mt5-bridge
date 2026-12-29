@@ -166,13 +166,13 @@ impl RiskEngine {
                 .unwrap_or_else(|p| p.into_inner())
                 .day_start_equity;
             if let Some(start) = day_start {
-                let realized_pnl = account.equity - start;
-                if realized_pnl < -self.limits.max_daily_loss {
+                let equity_change = account.equity - start;
+                if equity_change < -self.limits.max_daily_loss {
                     return Ok(PreTradeDecision::Rejected {
                         rule: "max_daily_loss",
                         detail: format!(
-                            "max daily loss {} exceeded (realized {})",
-                            self.limits.max_daily_loss, realized_pnl
+                            "max daily loss {} exceeded (total equity change {})",
+                            self.limits.max_daily_loss, equity_change
                         ),
                     });
                 }
@@ -228,11 +228,20 @@ impl RiskEngine {
     }
 
     /// Update portfolio state from an account info snapshot.
+    ///
+    /// Resets `day_start_equity` at UTC day rollover so early-day losses are
+    /// captured even when `pre_trade` has not yet been called today.
     pub fn on_account_info(&self, account: &AccountInfo) {
         let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
         state.equity = account.equity;
         state.balance = account.balance;
-        if state.day_start_equity.is_none() {
+        let today = utc_date();
+        if state.last_reset_date != today {
+            // UTC day rolled over: rebase the daily-loss / drawdown baseline to
+            // current equity so losses before the previous reset are not carried over.
+            state.last_reset_date = today;
+            state.day_start_equity = Some(account.equity);
+        } else if state.day_start_equity.is_none() {
             state.day_start_equity = Some(account.equity);
         }
     }
@@ -276,16 +285,19 @@ impl RiskEngine {
     }
 }
 
-/// UTC date as YYYYMMDD for daily reset boundaries.
+/// UTC date as a monotonic day counter (days since Unix epoch * 10000) for
+/// daily reset boundaries. Not a real YYYYMMDD calendar date, but unique per
+/// UTC day and sufficient for equality comparison across calls without a hard
+/// time dependency in the risk crate core.
 fn utc_date() -> i64 {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default();
     let secs = now.as_secs() as i64;
-    // Days since epoch; crude but sufficient for daily reset boundaries without a
-    // hard time dependency in the risk crate core.
+    // Days since epoch; unique per UTC day, sufficient for daily reset boundaries
+    // without a hard time dependency in the risk crate core.
     let days = secs / 86400;
-    // Approximate YYYYMMDD: only used for equality comparison across calls.
+    // Monotonic day counter: same value for the whole UTC day, different on rollover.
     days * 10000
 }
 
@@ -517,5 +529,97 @@ mod tests {
             .pre_trade(&req("EURUSD", 1.0, OrderType::Buy), &account(), &[], &[])
             .unwrap();
         assert_eq!(dec, PreTradeDecision::Allowed);
+    }
+
+    #[test]
+    fn on_account_info_initializes_day_start_equity() {
+        let engine = RiskEngine::new(limits());
+        assert_eq!(engine.state().day_start_equity, None);
+        let acct = AccountInfo {
+            equity: 10_000.0,
+            ..account()
+        };
+        engine.on_account_info(&acct);
+        assert_eq!(engine.state().day_start_equity, Some(10_000.0));
+    }
+
+    #[test]
+    fn on_account_info_preserves_day_start_equity_same_day() {
+        let engine = RiskEngine::new(limits());
+        engine.reset_daily(10_000.0);
+        let acct = AccountInfo {
+            equity: 9_500.0,
+            ..account()
+        };
+        engine.on_account_info(&acct);
+        // Same day: baseline unchanged, equity updated.
+        assert_eq!(engine.state().day_start_equity, Some(10_000.0));
+        assert_eq!(engine.state().equity, 9_500.0);
+    }
+
+    #[test]
+    fn early_day_loss_before_first_pre_trade_is_captured() {
+        // A loss that occurs via account-info updates before any pre_trade call
+        // must still count toward max_daily_loss (A-16: total equity loss, not realized only).
+        let mut limits = limits();
+        limits.max_daily_loss = 100.0;
+        let engine = RiskEngine::new(limits);
+        engine.reset_daily(10_000.0);
+        let mut acct = account();
+        acct.equity = 9_850.0; // 150 loss > 100 limit
+        engine.on_account_info(&acct);
+        let dec = engine
+            .pre_trade(&req("EURUSD", 1.0, OrderType::Buy), &acct, &[], &[])
+            .unwrap();
+        assert!(matches!(dec, PreTradeDecision::Rejected { rule, .. } if rule == "max_daily_loss"));
+    }
+
+    #[test]
+    fn reset_daily_sets_new_baseline() {
+        let mut limits = limits();
+        limits.max_daily_loss = 100.0;
+        let engine = RiskEngine::new(limits);
+        engine.reset_daily(10_000.0);
+        let acct = AccountInfo {
+            equity: 9_950.0,
+            ..account()
+        };
+        // 50 loss from 10000 start: within 100 limit.
+        assert!(matches!(
+            engine
+                .pre_trade(&req("EURUSD", 1.0, OrderType::Buy), &acct, &[], &[])
+                .unwrap(),
+            PreTradeDecision::Allowed
+        ));
+        // New day baseline at 9500: same absolute equity is now a gain, still allowed.
+        engine.reset_daily(9_500.0);
+        assert_eq!(engine.state().day_start_equity, Some(9_500.0));
+    }
+
+    #[test]
+    fn daily_loss_message_mentions_total_equity_change() {
+        let mut limits = limits();
+        limits.max_daily_loss = 100.0;
+        let engine = RiskEngine::new(limits);
+        engine.reset_daily(10_000.0);
+        let mut acct = account();
+        acct.equity = 9_850.0;
+        engine.on_account_info(&acct);
+        let dec = engine
+            .pre_trade(&req("EURUSD", 1.0, OrderType::Buy), &acct, &[], &[])
+            .unwrap();
+        match dec {
+            PreTradeDecision::Rejected { detail, .. } => {
+                assert!(
+                    detail.contains("total equity change"),
+                    "detail should say total equity change, got: {detail}"
+                );
+                assert!(
+                    !detail.contains("realized"),
+                    "detail should not say realized"
+                );
+            }
+            PreTradeDecision::Allowed => panic!("expected rejection"),
+        }
     }
 }

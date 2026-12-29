@@ -147,6 +147,10 @@ pub struct OrderManager {
     wire_index: HashMap<String, String>,
     /// `client_order_id`s currently executing `order_send` without the manager lock.
     in_flight_submits: HashSet<String>,
+    /// Orders whose restored journal contained an interrupted close operation. If broker
+    /// reconciliation finds entry deals but no live position, their state is `Closed`
+    /// rather than `Reconciled` so the completed close is reflected in tracked state.
+    recovered_close_orders: HashSet<String>,
     policy: SafetyPolicy,
     store: Option<Box<dyn OrderStore>>,
     /// Optional observer notified of every lifecycle event this manager emits.
@@ -164,6 +168,7 @@ impl OrderManager {
             orders: BTreeMap::new(),
             wire_index: HashMap::new(),
             in_flight_submits: HashSet::new(),
+            recovered_close_orders: HashSet::new(),
             policy: SafetyPolicy::default(),
             store: None,
             observer: None,
@@ -240,13 +245,15 @@ impl OrderManager {
         store: Box<dyn OrderStore>,
     ) -> Result<Self> {
         let restored = store.load()?;
+        let pending_ops = store.load_operations()?;
         let mut m = Self::new(strategy_magic);
+        // Attach the store before recovery so any operation status or order state
+        // updated during recovery is itself journaled to durable storage.
+        m.store = Some(store);
         m.restore_orders(restored);
         // Recover any pending lifecycle operations journaled before a crash,
         // reconciling them against restored order state before allowing retries.
-        let pending_ops = store.load_operations()?;
         m.recover_operations(pending_ops);
-        m.store = Some(store);
         Ok(m)
     }
 
@@ -338,6 +345,7 @@ impl OrderManager {
                     .insert(order.wire_id.clone(), order.client_order_id.clone());
             }
         }
+        self.recovered_close_orders.remove(&order.client_order_id);
         self.orders.insert(order.client_order_id.clone(), order);
     }
 
@@ -360,39 +368,81 @@ impl OrderManager {
     /// Reconcile journaled lifecycle operations against restored order state after a restart.
     ///
     /// For each operation left in `Pending` or `Unknown` status:
-    /// - If the targeted order has reached `intended_after_state`, the operation is `Succeeded`.
-    /// - If the targeted order is still unresolved or in `before_state`, the outcome is
-    ///   ambiguous: mark `Unknown` and leave reconciliation to [`reconcile`](Self::reconcile).
-    /// - Otherwise the operation is `Failed`.
+    /// - If the targeted order has reached a state-changing `intended_after_state`, the
+    ///   operation is `Succeeded`.
+    /// - Otherwise the outcome is ambiguous: the operation is marked `Unknown` and the
+    ///   targeted order is marked `Unknown` (if it is not already unresolved) so that
+    ///   reconciliation resolves both from a live broker snapshot before any retry.
     ///
     /// This ensures a crash mid-close/modify does not leave the journal without a durable
     /// record of what was attempted, and recovery does not blindly retry an operation that
     /// may already have reached the broker.
     pub fn recover_operations(&mut self, operations: Vec<OperationRecord>) {
+        let now = time::OffsetDateTime::now_utc().unix_timestamp();
+        let mut updated_orders: BTreeMap<String, TrackedOrder> = BTreeMap::new();
+        let mut has_unresolved_target = false;
+
         for mut op in operations {
             if op.is_terminal() {
                 continue;
             }
 
-            let order_state = self
+            let matching_ids: Vec<String> = self
                 .orders
-                .values()
-                .find(|o| o.position_ticket == op.ticket || o.order_ticket == op.ticket)
-                .map(|o| o.state);
+                .iter()
+                .filter(|(_, o)| o.position_ticket == op.ticket || o.order_ticket == op.ticket)
+                .map(|(id, _)| id.clone())
+                .collect();
 
-            op.status = match order_state {
-                Some(state) if state == op.intended_after_state => OperationStatus::Succeeded,
-                Some(state) if state == OrderState::Unknown || state == OrderState::Submitting => {
-                    OperationStatus::Unknown
+            // An in-flight operation can only be proven successful from restored order
+            // state when it was expected to change that state (e.g. Close: Filled ->
+            // Closed) and the persisted order already records the intended state. A
+            // modify keeps the same state, so its outcome cannot be inferred here.
+            let reached_intended = op.intended_after_state != op.before_state
+                && matching_ids.iter().any(|id| {
+                    self.orders
+                        .get(id)
+                        .is_some_and(|o| o.state == op.intended_after_state)
+                });
+
+            if reached_intended {
+                op.status = OperationStatus::Succeeded;
+                op.reconciled = true;
+            } else {
+                // The process stopped while this operation was in flight. The restored
+                // order state is stale (it may still show the pre-operation state even
+                // though the broker applied the change). Mark it Unknown so the next
+                // broker snapshot reconciliation checks live positions/deals/orders
+                // instead of treating the operation as definitely failed.
+                op.status = OperationStatus::Unknown;
+                op.reconciled = false;
+                has_unresolved_target = true;
+
+                for id in &matching_ids {
+                    if matches!(op.kind, OperationKind::Close | OperationKind::PartialClose) {
+                        self.recovered_close_orders.insert(id.clone());
+                    }
+                    if let Some(order) = self.orders.get_mut(id) {
+                        if !order.is_unresolved() {
+                            order.mark_unknown(format!(
+                                "process stopped during {:?} operation {}; outcome requires broker reconciliation",
+                                op.kind, op.id
+                            ));
+                            updated_orders.insert(id.clone(), order.clone());
+                        }
+                    }
                 }
-                Some(_) => OperationStatus::Failed,
-                None => OperationStatus::Unknown,
-            };
-            op.reconciled = true;
-            op.updated_at = time::OffsetDateTime::now_utc().unix_timestamp();
+            }
+            op.updated_at = now;
 
             if let Some(store) = &self.store {
-                let _ = store.update_operation(&op);
+                if let Err(e) = store.update_operation(&op) {
+                    warn!(
+                        operation = %op.id,
+                        error = %e,
+                        "Failed to persist recovered lifecycle operation status"
+                    );
+                }
             }
 
             warn!(
@@ -402,6 +452,20 @@ impl OrderManager {
                 status = ?op.status,
                 "Recovered lifecycle operation from pre-crash journal"
             );
+        }
+
+        for order in updated_orders.values() {
+            if let Err(e) = self.persist_update(order) {
+                warn!(
+                    client_order_id = %order.client_order_id,
+                    error = %e,
+                    "Failed to persist order state marked Unknown during operation recovery"
+                );
+            }
+        }
+
+        if has_unresolved_target || self.orders.values().any(|o| o.is_unresolved()) {
+            self.lifecycle = LifecycleState::Degraded;
         }
     }
 
@@ -1173,6 +1237,7 @@ impl OrderManager {
 
         let policy = self.policy.clone();
         let in_flight = &self.in_flight_submits;
+        let recovered_close_orders = self.recovered_close_orders.clone();
 
         for tracked in self.orders.values_mut() {
             if !tracked.is_unresolved() {
@@ -1251,6 +1316,15 @@ impl OrderManager {
                     matched_position_tickets.insert(p.ticket);
                 }
                 tracked.reconcile_with_deals(&entry_deals, pos, ord_cands.first().copied());
+                if recovered_close_orders.contains(&cid)
+                    && tracked.state == OrderState::Reconciled
+                    && pos.is_none()
+                {
+                    // An interrupted close succeeded before the crash: entry deals prove the
+                    // fill and the absence of a live position proves the exposure is gone.
+                    tracked.closed_volume = tracked.filled_volume;
+                    tracked.state = OrderState::Closed;
+                }
                 info!(
                     client_order_id = %cid,
                     deals = entry_deals.len(),
@@ -1363,6 +1437,13 @@ impl OrderManager {
                 }
                 _ => reconciled_orders.push(tracked.clone()),
             }
+        }
+
+        // Drop close-recovery markers once their target order is resolved (or gone).
+        {
+            let orders = &self.orders;
+            self.recovered_close_orders
+                .retain(|cid| orders.get(cid).is_some_and(|o| o.is_unresolved()));
         }
 
         // Identify live positions not matched to any locally tracked order
@@ -1479,6 +1560,13 @@ impl OrderManager {
                         deal_ticket: cloned.deal_ticket,
                         price: cloned.average_price,
                     }),
+                    OrderState::Rejected => self.emit(OrderEvent::Rejected {
+                        client_order_id: id.clone(),
+                        reason: cloned
+                            .error_message
+                            .clone()
+                            .unwrap_or_else(|| "async order rejected".to_string()),
+                    }),
                     _ => {}
                 }
                 self.persist_update(&cloned)?;
@@ -1534,13 +1622,27 @@ impl OrderManager {
         }
 
         let prefix = format!("{previous_client_order_id}-r");
-        let attempt = self
-            .orders
-            .keys()
-            .filter(|k| k.starts_with(&prefix))
-            .count()
-            + 1;
-        let new_id = format!("{prefix}{attempt}");
+        let mut max_attempt: usize = 0;
+        for (id, order) in &self.orders {
+            let Some(suffix) = id.strip_prefix(&prefix) else {
+                continue;
+            };
+            if suffix.is_empty() || !suffix.chars().all(|ch| ch.is_ascii_digit()) {
+                continue;
+            }
+            if let Ok(attempt) = suffix.parse::<usize>() {
+                max_attempt = max_attempt.max(attempt);
+            }
+            match order.state {
+                OrderState::Rejected | OrderState::Cancelled => {}
+                other => {
+                    return Err(not_allowed(format!(
+                        "retry attempt '{id}' is {other:?}; resolve it before issuing another retry (a prior retry may already be on the broker)"
+                    )));
+                }
+            }
+        }
+        let new_id = format!("{prefix}{}", max_attempt + 1);
         if new_id.len() > MAX_CLIENT_ORDER_ID_BYTES {
             return Err(not_allowed(format!(
                 "derived retry ID would exceed {MAX_CLIENT_ORDER_ID_BYTES} bytes; supply a shorter original ID"
@@ -2401,6 +2503,127 @@ mod tests {
         assert_eq!(tracked.requested_take_profit, 1.1100);
     }
 
+    #[derive(Clone, Default)]
+    struct StoreLog {
+        inner: std::sync::Arc<std::sync::Mutex<StoreState>>,
+    }
+
+    #[derive(Default)]
+    struct StoreState {
+        orders: Vec<TrackedOrder>,
+        operations: Vec<OperationRecord>,
+    }
+
+    struct TestStore {
+        log: StoreLog,
+    }
+
+    impl TestStore {
+        fn new(orders: Vec<TrackedOrder>, operations: Vec<OperationRecord>) -> (Self, StoreLog) {
+            let log = StoreLog::default();
+            {
+                let mut state = log.inner.lock().unwrap();
+                state.orders = orders;
+                state.operations = operations;
+            }
+            (Self { log: log.clone() }, log)
+        }
+    }
+
+    impl OrderStore for TestStore {
+        fn save(&self, orders: &[TrackedOrder]) -> Result<()> {
+            self.log.inner.lock().unwrap().orders = orders.to_vec();
+            Ok(())
+        }
+
+        fn load(&self) -> Result<Vec<TrackedOrder>> {
+            Ok(self.log.inner.lock().unwrap().orders.clone())
+        }
+
+        fn record_operation(&self, op: &OperationRecord) -> Result<()> {
+            self.log.inner.lock().unwrap().operations.push(op.clone());
+            Ok(())
+        }
+
+        fn update_operation(&self, op: &OperationRecord) -> Result<()> {
+            let mut state = self.log.inner.lock().unwrap();
+            if let Some(existing) = state.operations.iter_mut().find(|o| o.id == op.id) {
+                *existing = op.clone();
+            } else {
+                state.operations.push(op.clone());
+            }
+            Ok(())
+        }
+
+        fn load_operations(&self) -> Result<Vec<OperationRecord>> {
+            Ok(self.log.inner.lock().unwrap().operations.clone())
+        }
+    }
+
+    fn tracked_order_for_ticket(
+        client_order_id: &str,
+        ticket: u64,
+        order_ticket: u64,
+        state: OrderState,
+    ) -> TrackedOrder {
+        let req = OrderRequest::buy("EURUSD", 1.0)
+            .stop_loss(1.0800)
+            .client_order_id(client_order_id);
+        let mut tracked = TrackedOrder::new(&req, client_order_id);
+        tracked.position_ticket = ticket;
+        tracked.order_ticket = order_ticket;
+        tracked.state = state;
+        tracked.filled_volume = 1.0;
+        tracked.closed_volume = 0.0;
+        tracked
+    }
+
+    fn entry_deal_for_order(order_ticket: u64, position_ticket: u64) -> Deal {
+        Deal {
+            ticket: 9001,
+            order: order_ticket,
+            position_id: position_ticket,
+            time: 1_700_000_000,
+            time_msc: 1_700_000_000_000,
+            direction: OrderType::Buy,
+            entry: crate::types::DealEntry::In,
+            magic: 0,
+            volume: 1.0,
+            price: 1.0850,
+            commission: 0.0,
+            swap: 0.0,
+            profit: 0.0,
+            fee: 0.0,
+            reason: 0,
+            symbol: "EURUSD".to_string(),
+            comment: String::new(),
+            external_id: String::new(),
+        }
+    }
+
+    fn live_position_for_ticket(ticket: u64, volume: f64) -> Position {
+        Position {
+            ticket,
+            time: 1_700_000_000,
+            position_type: OrderType::Buy,
+            magic: 0,
+            volume,
+            price_open: 1.0850,
+            stop_loss: 1.0800,
+            take_profit: 0.0,
+            price_current: 1.0850,
+            profit: 0.0,
+            swap: 0.0,
+            symbol: "EURUSD".to_string(),
+            comment: String::new(),
+            identifier: 0,
+            reason: 0,
+            time_msc: 1_700_000_000_000,
+            time_update: 1_700_000_000,
+            time_update_msc: 1_700_000_000_000,
+        }
+    }
+
     #[test]
     fn recover_operations_marks_succeeded_when_order_in_intended_state() {
         let magic = StrategyMagic::new(EA_DEFAULT_MAGIC).expect("valid magic");
@@ -2418,10 +2641,9 @@ mod tests {
         );
         manager.recover_operations(vec![op]);
 
-        // The operation would have been updated via store.update_operation,
-        // but with no store we just verify no panic and correct logic path.
-        // The test validates that recover_operations handles a matching state.
-        let _ = manager; // suppress unused warning
+        let tracked = manager.get_order("cid-rec-1").expect("tracked order");
+        assert_eq!(tracked.state, OrderState::Closed);
+        assert_ne!(manager.lifecycle(), LifecycleState::Degraded);
     }
 
     #[test]
@@ -2441,7 +2663,106 @@ mod tests {
         );
         manager.recover_operations(vec![op]);
 
-        let _ = manager;
+        let tracked = manager.get_order("cid-rec-2").expect("tracked order");
+        assert_eq!(tracked.state, OrderState::Unknown);
+        assert_eq!(manager.lifecycle(), LifecycleState::Degraded);
+    }
+
+    #[test]
+    fn interrupted_close_recovery_marks_order_unknown_persists_and_reconciles_from_deals() {
+        let order = tracked_order_for_ticket("cid-rec-close", 1006, 77, OrderState::Filled);
+        let op = OperationRecord::new(
+            "op-rec-close",
+            1006,
+            OperationKind::Close,
+            OrderState::Filled,
+            OrderState::Closed,
+            1_700_000_000,
+        );
+        let (store, log) = TestStore::new(vec![order], vec![op]);
+        let magic = StrategyMagic::new(EA_DEFAULT_MAGIC).expect("valid magic");
+        let mut manager = OrderManager::with_store_magic(magic, Box::new(store)).expect("manager");
+
+        assert_eq!(
+            manager.get_order("cid-rec-close").unwrap().state,
+            OrderState::Unknown
+        );
+        assert_eq!(manager.lifecycle(), LifecycleState::Degraded);
+        {
+            let state = log.inner.lock().unwrap();
+            assert_eq!(state.orders[0].state, OrderState::Unknown);
+            assert_eq!(state.operations[0].status, OperationStatus::Unknown);
+            assert!(!state.operations[0].reconciled);
+        }
+
+        // The close did reach the broker before the crash: the position is gone and the
+        // entry deal is still in history. Reconciliation must mark the order Closed rather
+        // than leaving it Filled/Reconciled and allowing another close.
+        let report =
+            manager.reconcile_with_deals(vec![], vec![], vec![entry_deal_for_order(77, 1006)]);
+        let tracked = manager.get_order("cid-rec-close").unwrap();
+        assert_eq!(tracked.state, OrderState::Closed);
+        assert_eq!(tracked.closed_volume, 1.0);
+        assert_eq!(tracked.position_remaining_volume(), 0.0);
+        assert_eq!(report.reconciled_orders.len(), 1);
+        assert_eq!(manager.lifecycle(), LifecycleState::Ready);
+    }
+
+    #[test]
+    fn interrupted_partial_close_recovery_reconciles_from_live_position() {
+        let order = tracked_order_for_ticket("cid-rec-partial", 1007, 78, OrderState::Filled);
+        let op = OperationRecord::new(
+            "op-rec-partial",
+            1007,
+            OperationKind::PartialClose,
+            OrderState::Filled,
+            OrderState::PartiallyClosed,
+            1_700_000_000,
+        );
+        let (store, _log) = TestStore::new(vec![order], vec![op]);
+        let magic = StrategyMagic::new(EA_DEFAULT_MAGIC).expect("valid magic");
+        let mut manager = OrderManager::with_store_magic(magic, Box::new(store)).expect("manager");
+
+        assert_eq!(
+            manager.get_order("cid-rec-partial").unwrap().state,
+            OrderState::Unknown
+        );
+
+        manager.reconcile_with_deals(
+            vec![live_position_for_ticket(1007, 0.6)],
+            vec![],
+            vec![entry_deal_for_order(78, 1007)],
+        );
+        let tracked = manager.get_order("cid-rec-partial").unwrap();
+        assert_eq!(tracked.state, OrderState::PartiallyClosed);
+        assert!((tracked.closed_volume - 0.4).abs() < 1e-9);
+        assert!((tracked.position_remaining_volume() - 0.6).abs() < 1e-9);
+        assert_eq!(manager.lifecycle(), LifecycleState::Ready);
+    }
+
+    #[test]
+    fn interrupted_modify_recovery_marks_order_unknown_even_though_state_is_unchanged() {
+        let order = tracked_order_for_ticket("cid-rec-modify", 1008, 79, OrderState::Filled);
+        let op = OperationRecord::new(
+            "op-rec-modify",
+            1008,
+            OperationKind::ModifySl,
+            OrderState::Filled,
+            OrderState::Filled,
+            1_700_000_000,
+        );
+        let (store, log) = TestStore::new(vec![order], vec![op]);
+        let magic = StrategyMagic::new(EA_DEFAULT_MAGIC).expect("valid magic");
+        let manager = OrderManager::with_store_magic(magic, Box::new(store)).expect("manager");
+
+        assert_eq!(
+            manager.get_order("cid-rec-modify").unwrap().state,
+            OrderState::Unknown
+        );
+        assert_eq!(manager.lifecycle(), LifecycleState::Degraded);
+        let state = log.inner.lock().unwrap();
+        assert_eq!(state.orders[0].state, OrderState::Unknown);
+        assert_eq!(state.operations[0].status, OperationStatus::Unknown);
     }
 
     #[test]

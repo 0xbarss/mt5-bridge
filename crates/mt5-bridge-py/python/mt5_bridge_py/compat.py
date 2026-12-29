@@ -34,6 +34,7 @@ from . import AsyncClient, Client, constants
 
 __all__ = [
     "initialize",
+    "initialize_async",
     "shutdown",
     "symbol_info",
     "symbols_get",
@@ -79,7 +80,7 @@ TRADE_ACTION_PENDING = 2
 TRADE_ACTION_SLTP = 3
 TRADE_ACTION_MODIFY = 4
 TRADE_ACTION_REMOVE = 5
-TRADE_ACTION_CLOSE_BY = 7
+TRADE_ACTION_CLOSE_BY = 6
 
 # ---------------------------------------------------------------------------
 # Module-level connection state (mirrors official mt5 module behaviour)
@@ -328,6 +329,90 @@ _Tick = namedtuple(  # type: ignore[name-match]
     ["symbol", "time_msc", "time", "bid", "ask", "last", "volume", "flags", "volume_real"],
 )
 
+_Order = namedtuple(  # type: ignore[name-match]
+    "Order",
+    [
+        "ticket",
+        "time_setup",
+        "time_setup_msc",
+        "time_done",
+        "time_done_msc",
+        "time_expiration",
+        "type",
+        "type_time",
+        "type_filling",
+        "state",
+        "magic",
+        "position_id",
+        "position_by_id",
+        "reason",
+        "volume_initial",
+        "volume_current",
+        "price_open",
+        "sl",
+        "tp",
+        "price_current",
+        "price_stoplimit",
+        "symbol",
+        "comment",
+        "external_id",
+    ],
+)
+
+_Deal = namedtuple(  # type: ignore[name-match]
+    "Deal",
+    [
+        "ticket",
+        "order",
+        "position_id",
+        "time",
+        "time_msc",
+        "type",
+        "entry",
+        "magic",
+        "volume",
+        "price",
+        "commission",
+        "swap",
+        "profit",
+        "fee",
+        "reason",
+        "symbol",
+        "comment",
+        "external_id",
+    ],
+)
+
+_HistoryOrder = namedtuple(  # type: ignore[name-match]
+    "HistoryOrder",
+    [
+        "ticket",
+        "time_setup",
+        "time_setup_msc",
+        "time_done",
+        "time_done_msc",
+        "time_expiration",
+        "type",
+        "type_time",
+        "type_filling",
+        "state",
+        "magic",
+        "position_id",
+        "position_by_id",
+        "reason",
+        "volume_initial",
+        "volume_current",
+        "price_open",
+        "sl",
+        "tp",
+        "price_current",
+        "price_stoplimit",
+        "symbol",
+        "comment",
+        "external_id",
+    ],
+)
+
 
 # ---------------------------------------------------------------------------
 # Connection management
@@ -408,18 +493,12 @@ def shutdown() -> None:
     """Shutdown the module-level connection."""
     global _client, _async_client, _async_mode
     if _client is not None:
-        try:
-            _client.shutdown()
-        except Exception:
-            pass
+        _client.shutdown()
         _client = None
     if _async_client is not None:
-        try:
-            import asyncio
+        import asyncio
 
-            asyncio.run(_async_client.shutdown())
-        except Exception:
-            pass
+        asyncio.run(_async_client.shutdown())
         _async_client = None
     _async_mode = False
 
@@ -687,16 +766,16 @@ def copy_rates(
 
 def copy_ticks_from(
     symbol: str, date_from: int, count: int, flags: int = 3
-) -> list[Any]:
-    """Return up to ``count`` ticks starting from ``date_from`` (UTC seconds)."""
-    return _get_client().copy_ticks_from(symbol, date_from, count, flags)
+) -> list[_Tick]:
+    """Return up to ``count`` ticks starting from ``date_from`` (UTC seconds) as ``Tick`` namedtuples."""
+    return [_tick_from_py(t) for t in _get_client().copy_ticks_from(symbol, date_from, count, flags)]
 
 
 def copy_ticks_range(
     symbol: str, date_from: int, date_to: int, flags: int = 3
-) -> list[Any]:
-    """Return ticks within ``[date_from, date_to]`` (UTC seconds)."""
-    return _get_client().copy_ticks_range(symbol, date_from, date_to, flags)
+) -> list[_Tick]:
+    """Return ticks within ``[date_from, date_to]`` (UTC seconds) as ``Tick`` namedtuples."""
+    return [_tick_from_py(t) for t in _get_client().copy_ticks_range(symbol, date_from, date_to, flags)]
 
 
 def _rate_from_py(rate: Any) -> _Rate:
@@ -731,9 +810,10 @@ def positions_total() -> int:
 
 def orders_get(
     symbol: Optional[str] = None, group: Optional[str] = None, ticket: Optional[int] = None
-) -> list[Any]:
-    """Return pending orders, optionally filtered."""
-    return _get_client().pending_orders(magic=None, symbol=symbol, group=group, ticket=ticket)
+) -> list[_Order]:
+    """Return pending orders, optionally filtered, as a list of ``Order`` namedtuples."""
+    orders = _get_client().pending_orders(magic=None, symbol=symbol, group=group, ticket=ticket)
+    return [_order_from_py(o) for o in orders]
 
 
 def orders_total() -> int:
@@ -748,11 +828,12 @@ def history_deals_get(
     group: Optional[str] = None,
     ticket: Optional[int] = None,
     position: Optional[int] = None,
-) -> list[Any]:
-    """Return completed deals in ``[date_from, date_to]``."""
-    return _get_client().deals(
+) -> list[_Deal]:
+    """Return completed deals in ``[date_from, date_to]`` as a list of ``Deal`` namedtuples."""
+    deals = _get_client().deals(
         date_from, date_to, magic=None, symbol=symbol, group=group, ticket=ticket, position=position
     )
+    return [_deal_from_py(d) for d in deals]
 
 
 def history_orders_get(
@@ -761,11 +842,12 @@ def history_orders_get(
     group: Optional[str] = None,
     ticket: Optional[int] = None,
     position: Optional[int] = None,
-) -> list[Any]:
-    """Return historical orders in ``[date_from, date_to]``."""
-    return _get_client().history_orders(
+) -> list[_HistoryOrder]:
+    """Return historical orders in ``[date_from, date_to]`` as a list of ``HistoryOrder`` namedtuples."""
+    orders = _get_client().history_orders(
         date_from, date_to, group=group, ticket=ticket, position=position
     )
+    return [_history_order_from_py(o) for o in orders]
 
 
 def _position_from_py(pos: Any) -> _Position:
@@ -804,6 +886,101 @@ def _trade_result_from_py(tr: Any) -> _TradeResult:
         comment=tr.comment,
         request_id=tr.request_id,
         retcode_external=tr.retcode_external,
+    )
+
+
+def _tick_from_py(t: Any) -> _Tick:
+    return _Tick(
+        symbol=t.symbol,
+        time_msc=t.time_msc,
+        time=t.time,
+        bid=t.bid,
+        ask=t.ask,
+        last=t.last,
+        volume=t.volume,
+        flags=t.flags,
+        volume_real=t.volume_real,
+    )
+
+
+def _order_from_py(o: Any) -> _Order:
+    return _Order(
+        ticket=o.ticket,
+        time_setup=o.time_setup,
+        time_setup_msc=o.time_setup_msc,
+        time_done=o.time_done,
+        time_done_msc=o.time_done_msc,
+        time_expiration=o.time_expiration,
+        type=o.order_type,
+        type_time=o.type_time,
+        type_filling=o.type_filling,
+        state=o.state,
+        magic=o.magic,
+        position_id=o.position_id,
+        position_by_id=o.position_by_id,
+        reason=o.reason,
+        volume_initial=o.volume_initial,
+        volume_current=o.volume_current,
+        price_open=o.price_open,
+        sl=o.stop_loss,
+        tp=o.take_profit,
+        price_current=o.price_current,
+        price_stoplimit=o.price_stoplimit,
+        symbol=o.symbol,
+        comment=o.comment,
+        external_id=o.external_id,
+    )
+
+
+def _deal_from_py(d: Any) -> _Deal:
+    return _Deal(
+        ticket=d.ticket,
+        order=d.order,
+        position_id=d.position_id,
+        time=d.time,
+        time_msc=d.time_msc,
+        type=d.direction,
+        entry=d.entry,
+        magic=d.magic,
+        volume=d.volume,
+        price=d.price,
+        commission=d.commission,
+        swap=d.swap,
+        profit=d.profit,
+        fee=d.fee,
+        reason=d.reason,
+        symbol=d.symbol,
+        comment=d.comment,
+        external_id=d.external_id,
+    )
+
+
+def _history_order_from_py(o: Any) -> _HistoryOrder:
+    return _HistoryOrder(
+        ticket=o.ticket,
+        time_setup=o.time_setup,
+        time_setup_msc=o.time_setup_msc,
+        time_done=o.time_done,
+        time_done_msc=o.time_done_msc,
+        time_expiration=o.time_expiration,
+        type=o.order_type,
+        type_time=o.type_time,
+        type_filling=o.type_filling,
+        state=o.state,
+        magic=o.magic,
+        position_id=o.position_id,
+        position_by_id=o.position_by_id,
+        reason=o.reason,
+        volume_initial=o.volume_initial,
+        volume_current=o.volume_current,
+        price_open=o.price_open,
+        sl=o.stop_loss,
+        tp=o.take_profit,
+        price_current=o.price_current,
+        price_stoplimit=o.price_stoplimit,
+        symbol=o.symbol,
+        comment=o.comment,
+        external_id=o.external_id,
     )
 
 
@@ -893,7 +1070,12 @@ def order_check(request: dict[str, Any]) -> Any:
     kwargs = _parse_order_request(request)
     # order_check requires a market order type (buy/sell); translate dict.
     ot = kwargs.pop("order_type")
-    side = "buy" if ot == "buy" else "sell"
+    if ot == "buy":
+        side = "buy"
+    elif ot == "sell":
+        side = "sell"
+    else:
+        raise ValueError(f"order_check requires a market order type (buy/sell), got {ot}")
     return _get_client().order_check(side, kwargs["symbol"], kwargs["volume"], kwargs["price"])
 
 

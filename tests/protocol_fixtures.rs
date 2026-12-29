@@ -7,7 +7,7 @@
 //! cross-language wire compatibility.
 //!
 //! Fixtures cover:
-//! - CMD_INIT handshake request/response (protocol v10)
+//! - CMD_INIT handshake request/response (protocol v11)
 //! - CMD_PING request/response
 //! - CMD_ORDER_SEND request with all optional trailing fields
 //! - Packed structs: PacketHdr, Mt5TradeResult, Mt5Order, Mt5Deal, Mt5Position,
@@ -38,8 +38,8 @@ fn read_fixture(name: &str) -> Vec<u8> {
 }
 
 #[test]
-fn v10_handshake_init_request_matches_golden_fixture() {
-    let expected = read_fixture("v10_handshake_init_request.bin");
+fn v11_handshake_init_request_matches_golden_fixture() {
+    let expected = read_fixture("v11_handshake_init_request.bin");
 
     let mut pw = PayloadWriter::new();
     pw.push_i64(12345);
@@ -87,12 +87,15 @@ fn v10_handshake_init_request_matches_golden_fixture() {
 }
 
 #[test]
-fn v10_handshake_init_response_matches_golden_fixture() {
-    let expected = read_fixture("v10_handshake_init_response.bin");
+fn v11_handshake_init_response_matches_golden_fixture() {
+    let expected = read_fixture("v11_handshake_init_response.bin");
 
-    // Capability bitmask as advertised by the EA.
+    // Capability bitmask and protocol version as advertised by the EA.
     let capabilities: u32 = SUPPORTED_CAPABILITIES;
-    let payload = capabilities.to_le_bytes().to_vec();
+    let mut payload = PayloadWriter::new();
+    payload.push_u32(capabilities);
+    payload.push_u32(PROTOCOL_VERSION);
+    let payload = payload.into_bytes();
 
     let encoded = encode_frame_bytes(
         PacketKind::Response,
@@ -121,12 +124,13 @@ fn v10_handshake_init_response_matches_golden_fixture() {
 
     let mut pr = PayloadReader::new(&encoded[16..]);
     assert_eq!(pr.read_u32().unwrap(), capabilities);
+    assert_eq!(pr.read_u32().unwrap(), PROTOCOL_VERSION);
     assert_eq!(pr.remaining(), 0);
 }
 
 #[test]
-fn v10_ping_request_matches_golden_fixture() {
-    let expected = read_fixture("v10_ping_request.bin");
+fn v11_ping_request_matches_golden_fixture() {
+    let expected = read_fixture("v11_ping_request.bin");
 
     let encoded =
         encode_frame_bytes(PacketKind::Request, ProtocolCmd::Ping as u16, 0, 99, &[]).unwrap();
@@ -151,8 +155,8 @@ fn v10_ping_request_matches_golden_fixture() {
 }
 
 #[test]
-fn v10_ping_response_matches_golden_fixture() {
-    let expected = read_fixture("v10_ping_response.bin");
+fn v11_ping_response_matches_golden_fixture() {
+    let expected = read_fixture("v11_ping_response.bin");
 
     let mut pw = PayloadWriter::new();
     pw.push_i64(1_700_000_000);
@@ -193,8 +197,8 @@ fn v10_ping_response_matches_golden_fixture() {
 }
 
 #[test]
-fn v10_order_send_full_request_matches_golden_fixture() {
-    let expected = read_fixture("v10_order_send_full_request.bin");
+fn v11_order_send_full_request_matches_golden_fixture() {
+    let expected = read_fixture("v11_order_send_full_request.bin");
 
     // Full OrderSend payload with all optional trailing fields.
     let effective_cmt = "cid:ABC123DEF4567:scalp";
@@ -605,8 +609,8 @@ fn manifest_describes_all_fixtures() {
 // ════════════════════════════════════════════════════════════════════════════
 // Handshake compatibility: protocol version negotiation
 // ════════════════════════════════════════════════════════════════════════════
-// The handshake requires exact protocol-version equality. v10 clients talk to
-// v10 EAs; older or mismatched versions must be rejected at handshake.
+// The handshake requires exact protocol-version equality. v11 clients talk to
+// v11 EAs; older or mismatched versions must be rejected at handshake.
 
 fn spawn_handshake_server(
     server_stream: tokio::io::DuplexStream,
@@ -635,7 +639,10 @@ fn spawn_handshake_server(
             let accepted = accept && client_ver == version;
             let status = if accepted { 1 } else { -1 };
             let payload: Vec<u8> = if accepted {
-                SUPPORTED_CAPABILITIES.to_le_bytes().to_vec()
+                let mut pw = PayloadWriter::new();
+                pw.push_u32(SUPPORTED_CAPABILITIES);
+                pw.push_u32(PROTOCOL_VERSION);
+                pw.into_bytes()
             } else {
                 vec![]
             };
@@ -654,7 +661,7 @@ fn spawn_handshake_server(
 }
 
 #[test]
-fn handshake_accepts_current_protocol_version_v10() {
+fn handshake_accepts_current_protocol_version_v11() {
     let (client_stream, server_stream) = tokio::io::duplex(8192);
     let _server_handle = spawn_handshake_server(server_stream, PROTOCOL_VERSION, true);
 
@@ -669,7 +676,7 @@ fn handshake_accepts_current_protocol_version_v10() {
         true,
     );
 
-    assert!(client.is_ok(), "v10 handshake must be accepted");
+    assert!(client.is_ok(), "v11 handshake must be accepted");
 }
 
 #[test]
@@ -679,7 +686,7 @@ fn handshake_rejects_older_protocol_version_v9() {
 
     std::thread::sleep(std::time::Duration::from_millis(50));
 
-    // Client speaks v10 but the server only supports v9 → mismatch → reject.
+    // Client speaks v11 but the server only supports v9 → mismatch → reject.
     let client = Mt5Client::from_stream(
         client_stream,
         ConnectionConfig::default(),
@@ -691,11 +698,55 @@ fn handshake_rejects_older_protocol_version_v9() {
 
     let err = client
         .err()
-        .expect("v10 client vs v9 server must be rejected");
+        .expect("v11 client vs v9 server must be rejected");
     assert!(
         matches!(err, Mt5Error::InitFailed(_)),
         "expected InitFailed, got {err:?}"
     );
+}
+
+#[test]
+fn handshake_rejects_response_missing_protocol_version() {
+    let (client_stream, server_stream) = tokio::io::duplex(8192);
+    let server_handle = std::thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        rt.block_on(async move {
+            let mut server_stream = server_stream;
+            let frame = read_frame(&mut server_stream).await.unwrap();
+            let payload = SUPPORTED_CAPABILITIES.to_le_bytes();
+            let _ = write_frame(
+                &mut server_stream,
+                PacketKind::Response,
+                ProtocolCmd::Init as u16,
+                1,
+                frame.header.request_id,
+                &payload,
+            )
+            .await;
+        });
+    });
+
+    std::thread::sleep(std::time::Duration::from_millis(50));
+
+    let client = Mt5Client::from_stream(
+        client_stream,
+        ConnectionConfig::default(),
+        12345,
+        "secret",
+        "Demo-Server",
+        true,
+    );
+    let err = client
+        .err()
+        .expect("short handshake response must be rejected");
+    assert!(
+        matches!(err, Mt5Error::InitFailed(-1)),
+        "expected InitFailed(-1), got {err:?}"
+    );
+    server_handle.join().unwrap();
 }
 
 #[test]
@@ -705,7 +756,7 @@ fn handshake_rejects_newer_protocol_version_v11() {
 
     std::thread::sleep(std::time::Duration::from_millis(50));
 
-    // Client speaks v10 but server advertises v11 → reject.
+    // Client speaks v11 but server advertises v11 → reject.
     let client = Mt5Client::from_stream(
         client_stream,
         ConnectionConfig::default(),
@@ -717,7 +768,7 @@ fn handshake_rejects_newer_protocol_version_v11() {
 
     let err = client
         .err()
-        .expect("v10 client vs v11 server must be rejected");
+        .expect("v11 client vs v11 server must be rejected");
     assert!(
         matches!(err, Mt5Error::InitFailed(_)),
         "expected InitFailed, got {err:?}"
@@ -725,7 +776,7 @@ fn handshake_rejects_newer_protocol_version_v11() {
 }
 
 #[test]
-fn handshake_permissive_server_accepts_v10_client() {
+fn handshake_permissive_server_accepts_v11_client() {
     let (client_stream, server_stream) = tokio::io::duplex(8192);
 
     // Server that accepts any init regardless of version payload.
@@ -740,14 +791,17 @@ fn handshake_permissive_server_accepts_v10_client() {
             let cmd_id = frame.header.id;
             let req_id = frame.header.request_id;
             assert_eq!(cmd_id, ProtocolCmd::Init as u16);
-            // Always accept regardless of version payload.
+            // Always accept regardless of request version payload.
+            let mut payload = PayloadWriter::new();
+            payload.push_u32(SUPPORTED_CAPABILITIES);
+            payload.push_u32(PROTOCOL_VERSION);
             let _ = write_frame(
                 &mut server_stream,
                 PacketKind::Response,
                 cmd_id,
                 1,
                 req_id,
-                &SUPPORTED_CAPABILITIES.to_le_bytes(),
+                &payload.into_bytes(),
             )
             .await;
         })
@@ -764,5 +818,5 @@ fn handshake_permissive_server_accepts_v10_client() {
         true,
     );
 
-    assert!(client.is_ok(), "permissive server must accept v10 client");
+    assert!(client.is_ok(), "permissive server must accept v11 client");
 }

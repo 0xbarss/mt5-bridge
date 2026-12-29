@@ -9,6 +9,7 @@
 //! [`Mt5Client`] implements the trait by delegating to its inherent methods, so production
 //! code is unaffected: `manager.submit_order(&client, req)` keeps working unchanged.
 
+use crate::client::client_impl::market::BAR_LIST_CAPACITY;
 use crate::client::Mt5Client;
 use crate::error::{Mt5Error, Result};
 use crate::types::{
@@ -590,7 +591,7 @@ impl TradingBackend for Mt5Client {
             timeframe,
             from,
             to,
-            2000,
+            BAR_LIST_CAPACITY,
             Some(cancel),
         )
     }

@@ -542,6 +542,8 @@ async fn test_gateway_trade_event_lossless_queue_and_gap_detection() {
         deal_magic: EA_DEFAULT_MAGIC,
         deal_position_id: 301,
         deal_reason: 0,
+        request_id: 0,
+        retcode: 0,
         event_seq: 1,
     };
     gateway.dispatch_trade_event(ev1.clone());
@@ -569,6 +571,8 @@ async fn test_gateway_trade_event_lossless_queue_and_gap_detection() {
         deal_magic: EA_DEFAULT_MAGIC,
         deal_position_id: 305,
         deal_reason: 0,
+        request_id: 0,
+        retcode: 0,
         event_seq: 5,
     };
     gateway.dispatch_trade_event(ev5.clone());
@@ -673,6 +677,8 @@ async fn test_gateway_position_book_tracking_and_queries() {
         deal_entry: 0, // In
         deal_type: 0,
         deal_reason: 3, // Expert
+        request_id: 0,
+        retcode: 0,
         deal_magic: EA_DEFAULT_MAGIC,
         deal_position_id: ticket,
         time: 1700000100,
@@ -736,6 +742,8 @@ async fn test_gateway_position_book_tracking_and_queries() {
         deal_entry: 1, // Out
         deal_type: 1,
         deal_reason: 3, // Expert
+        request_id: 0,
+        retcode: 0,
         deal_magic: EA_DEFAULT_MAGIC,
         deal_position_id: ticket,
         time: 1700000200,
@@ -1357,8 +1365,8 @@ async fn test_backend_disconnect_triggers_backoff_reconnect_and_subscription_rep
         .expect("Gateway should reach Ready initially");
     assert_eq!(connect_count.load(Ordering::SeqCst), 1);
 
-    gateway.register_tick_subscription("EURUSD");
-    gateway.register_trade_subscription();
+    gateway.register_tick_subscription("EURUSD").unwrap();
+    gateway.register_trade_subscription().unwrap();
     tokio::time::sleep(Duration::from_millis(50)).await;
 
     assert_eq!(subscription_replays.load(Ordering::SeqCst), 2);
@@ -1430,5 +1438,147 @@ fn test_order_manager_ownership_mismatch() {
             assert_eq!(actual_magic, 123456);
         }
         other => panic!("expected OwnershipMismatch, got {other:?}"),
+    }
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// 7. Task A-22: Gateway risk serialization, reconciler lifecycle, backpressure
+// ══════════════════════════════════════════════════════════════════════════════
+
+#[tokio::test]
+async fn test_gateway_concurrent_submissions_respect_risk_limits() {
+    use mt5_bridge::risk::{RiskEngine, RiskLimits};
+
+    let broker = TestBroker::new();
+    let mgr = test_manager();
+    let risk_engine = Arc::new(RiskEngine::new(RiskLimits {
+        max_open_positions: 1,
+        ..Default::default()
+    }));
+    let config = GatewayConfig {
+        risk_engine: Some(Arc::clone(&risk_engine)),
+        ..Default::default()
+    };
+    let (gateway, join_handle) = Mt5Gateway::spawn_with_config(broker.clone(), mgr, config);
+
+    gateway.wait_ready(Duration::from_secs(2)).await.unwrap();
+
+    let num_tasks = 10;
+    let mut tasks = Vec::new();
+
+    for i in 0..num_tasks {
+        let g = gateway.clone();
+        tasks.push(tokio::spawn(async move {
+            let cid = format!("risk-conc-{i}");
+            g.submit_order(buy_order("EURUSD", 0.1, &cid)).await
+        }));
+    }
+
+    let mut results = Vec::new();
+    for task in tasks {
+        results.push(task.await.expect("task should not panic"));
+    }
+
+    let successes = results.iter().filter(|r| r.is_ok()).count();
+    let failures = results.iter().filter(|r| r.is_err()).count();
+
+    // With max_open_positions = 1 and serialized risk checks, at most one
+    // concurrent submission can pass the risk check and reach the backend.
+    assert!(
+        successes <= 1,
+        "Expected at most 1 successful submission, got {successes}"
+    );
+    assert_eq!(successes + failures, num_tasks);
+
+    // Verify the broker state matches: either 0 or 1 position
+    let positions = gateway
+        .positions_filtered(Some(EA_DEFAULT_MAGIC), None)
+        .await
+        .unwrap();
+    assert!(
+        positions.len() <= 1,
+        "Expected at most 1 position, got {}",
+        positions.len()
+    );
+
+    gateway.shutdown();
+    let _ = join_handle.await;
+}
+
+#[tokio::test]
+async fn test_gateway_sync_failure_stops_reconciler() {
+    use mt5_bridge::gateway::{FixedConnector, GatewayConfig};
+    use mt5_bridge::reconciliation::ReconcilerConfig;
+
+    let broker = TestBroker::new();
+    let reconcile_count_before = broker.reconcile_count();
+    let mgr = test_manager();
+    let config = GatewayConfig {
+        session: SessionConfig {
+            max_reconnect_attempts: Some(0),
+            initial_backoff: Duration::from_millis(5),
+            max_backoff: Duration::from_millis(5),
+            backoff_factor: 1.0,
+        },
+        reconciler_config: Some(ReconcilerConfig {
+            interval: Duration::from_millis(10),
+            ..Default::default()
+        }),
+        #[cfg(feature = "testing")]
+        sync_symbols_fail: true,
+        ..Default::default()
+    };
+    let (gateway, join_handle) =
+        Mt5Gateway::spawn_supervised_with_config(FixedConnector::new(broker.clone()), mgr, config);
+
+    // Gateway should never reach Ready because sync_symbols fails.
+    let ready_res = gateway.wait_ready(Duration::from_secs(2)).await;
+    assert!(
+        ready_res.is_err(),
+        "Gateway should not reach Ready when sync_symbols fails"
+    );
+    assert!(!gateway.is_ready());
+
+    // Give the reconciler a chance to run if it were incorrectly spawned.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+
+    // No reconciliation should have been triggered (no reconciler task running,
+    // no reconcile_internal call since sync failed, no orders submitted).
+    assert_eq!(
+        broker.reconcile_count(),
+        reconcile_count_before,
+        "Reconciler must not run when initial sync fails"
+    );
+
+    gateway.shutdown();
+    let _ = join_handle.await;
+}
+
+#[tokio::test]
+async fn test_gateway_subscription_backpressure_surfaced() {
+    let broker = TestBroker::new();
+    let mgr = test_manager();
+    let (gateway, join_handle) = Mt5Gateway::spawn(broker, mgr, SessionConfig::default());
+
+    gateway.wait_ready(Duration::from_secs(2)).await.unwrap();
+
+    // Registration succeeds while the gateway is running.
+    assert!(gateway.register_tick_subscription("EURUSD").is_ok());
+    assert!(gateway.register_trade_subscription().is_ok());
+
+    // Shut down the gateway: the actor stops, dropping the P2 channel receivers.
+    gateway.shutdown();
+    let _ = join_handle.await;
+
+    // After shutdown, try_send on the closed channel returns ChannelDisconnected
+    // instead of silently dropping — backpressure is surfaced as a failure result.
+    let reg_result = gateway.register_tick_subscription("GBPUSD");
+    assert!(
+        reg_result.is_err(),
+        "Subscription registration should fail after gateway shutdown"
+    );
+    match reg_result {
+        Err(Mt5Error::ChannelDisconnected) => {}
+        other => panic!("Expected ChannelDisconnected, got {other:?}"),
     }
 }

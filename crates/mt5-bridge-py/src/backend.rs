@@ -354,6 +354,9 @@ impl PyDryRunBackend {
 // ---------------------------------------------------------------------------
 
 /// A replayable record of an executed order, produced by capturing a live session.
+///
+/// Unknown order type strings are rejected at construction time instead of being
+/// silently coerced to `OrderType::Buy`.
 #[pyclass(name = "ReplayOrder", from_py_object)]
 #[derive(Debug, Clone)]
 pub struct PyReplayOrder {
@@ -391,20 +394,18 @@ pub struct PyReplayOrder {
 
 impl From<PyReplayOrder> for ReplayOrder {
     fn from(p: PyReplayOrder) -> Self {
+        // `PyReplayOrder::new` validates `order_type` at construction time and
+        // rejects unknown strings with `PyValueError`, so for any value created
+        // through Python the parse always succeeds. The catch-all arm is only a
+        // defensive fallback for direct Rust struct construction.
+        let order_type = match parse_replay_order_type(&p.order_type) {
+            Some(ot) => ot,
+            None => OrderType::Buy,
+        };
         Self {
             client_order_id: p.client_order_id,
             symbol: p.symbol,
-            order_type: match p.order_type.to_ascii_lowercase().as_str() {
-                "buy" => OrderType::Buy,
-                "sell" => OrderType::Sell,
-                "buy_limit" => OrderType::BuyLimit,
-                "sell_limit" => OrderType::SellLimit,
-                "buy_stop" => OrderType::BuyStop,
-                "sell_stop" => OrderType::SellStop,
-                "buy_stop_limit" => OrderType::BuyStopLimit,
-                "sell_stop_limit" => OrderType::SellStopLimit,
-                _ => OrderType::Buy,
-            },
+            order_type,
             volume: p.volume,
             price: p.price,
             stop_loss: p.stop_loss,
@@ -413,6 +414,23 @@ impl From<PyReplayOrder> for ReplayOrder {
             fill_price: p.fill_price,
             fill_time: p.fill_time,
         }
+    }
+}
+
+/// Parse a replay order-type string into an [`OrderType`].
+///
+/// Returns `None` for unknown strings; callers must validate before construction.
+fn parse_replay_order_type(s: &str) -> Option<OrderType> {
+    match s.to_ascii_lowercase().as_str() {
+        "buy" => Some(OrderType::Buy),
+        "sell" => Some(OrderType::Sell),
+        "buy_limit" => Some(OrderType::BuyLimit),
+        "sell_limit" => Some(OrderType::SellLimit),
+        "buy_stop" => Some(OrderType::BuyStop),
+        "sell_stop" => Some(OrderType::SellStop),
+        "buy_stop_limit" => Some(OrderType::BuyStopLimit),
+        "sell_stop_limit" => Some(OrderType::SellStopLimit),
+        _ => None,
     }
 }
 
@@ -443,8 +461,13 @@ impl PyReplayOrder {
         filled: bool,
         fill_price: f64,
         fill_time: i64,
-    ) -> Self {
-        Self {
+    ) -> PyResult<Self> {
+        if parse_replay_order_type(order_type).is_none() {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "unknown replay order type: {order_type}"
+            )));
+        }
+        Ok(Self {
             client_order_id: client_order_id.to_string(),
             symbol: symbol.to_string(),
             order_type: order_type.to_string(),
@@ -455,7 +478,19 @@ impl PyReplayOrder {
             filled,
             fill_price,
             fill_time,
+        })
+    }
+
+    /// Set the order type, rejecting unknown values.
+    #[setter]
+    fn set_order_type(&mut self, value: &str) -> PyResult<()> {
+        if parse_replay_order_type(value).is_none() {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "unknown replay order type: {value}"
+            )));
         }
+        self.order_type = value.to_string();
+        Ok(())
     }
 
     fn __repr__(&self) -> String {

@@ -71,6 +71,11 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 | `BookPosition` | Entry in `PositionBook.open_positions` / `closed_positions` | `position_ticket`, `magic`, `symbol`, `direction`, `volume`, `state`, `stop_loss`, `take_profit`, `entry_price`, `average_entry_price`, `realized_profit`, `deals`, `exit_price`, `exit_time`, `exit_reason` |
 | `BookDeal` | Entry in `BookPosition.deals` | `deal_ticket`, `order_ticket`, `position_ticket`, `time`, `entry`, `direction`, `volume`, `price`, `reason`, `comment` |
 | `BookLevel` | `BookLevel(price=0.0, volume=0.0)` | `price`, `volume` |
+| `SymbolExposure` | `SymbolExposure()` | `symbol`, `buy_volume`, `sell_volume`, `net_volume` |
+| `DailyPnL` | `DailyPnL()` | `day`, `realized`, `unrealized`, `total` |
+| `Drawdown` | `Drawdown()` | `peak_equity`, `trough_equity`, `max_drawdown`, `max_drawdown_pct` |
+| `WinRate` | `WinRate()` | `total_trades`, `winning_trades`, `losing_trades`, `win_rate` |
+| `PortfolioAnalyticsReport` | `PortfolioAnalyticsReport()` | `exposure_by_symbol` (`list[SymbolExposure]`), `daily_pnl` (`list[DailyPnL]`), `drawdown` (`Drawdown`), `realized_pnl`, `unrealized_pnl`, `total_pnl`, `win_rate` (`WinRate`) |
 | `BookSnapshot` | `BookSnapshot(symbol="", time_msc=0, bids=None, asks=None)` | `symbol`, `time_msc`, `bids` (`list[BookLevel]`), `asks` (`list[BookLevel]`); `imbalance(levels)`, `weighted_mid()` |
 | `BookStream` | `BookStream(symbol, throttle_ms=100)` | `on_event(event)`, `snapshot(time_msc)`, `maybe_emit(time_msc)`, `reset()`, `bid_levels`, `ask_levels` |
 | `WalConfig` | `WalConfig()` | `max_wal_entries`, `max_wal_bytes`, `sync_intent`, `migrate_legacy_json`; builders `with_max_entries`, `with_max_bytes`, `with_sync_intent`, `with_migrate_legacy_json` |
@@ -117,8 +122,8 @@ All classes support field get/set via `pyo3(get, set)` and can be constructed fr
 
 | Method | Description |
 | :--- | :--- |
-| `Client()` | Connect with empty secret (requires `InpRequireSecret = false` on the EA; default EA has `InpRequireSecret = true`) |
-| `Client.connect_with_secret(secret: str)` | Class method — connect with pipe secret token (recommended) |
+| `Client()` | Connect using `MT5_PIPE_SECRET`, then `MT5_PIPE_SECRET_FILE`; when neither is set the secret is empty (requires `InpRequireSecret = false` on the EA) |
+| `Client.connect_with_secret(secret: str)` | Class method — connect with pipe secret token (recommended); an empty token falls back to `MT5_PIPE_SECRET`, then `MT5_PIPE_SECRET_FILE` |
 | `Client.connect(login, password, server)` | Class method — connect with terminal cross-checks; `password` is the pipe secret (`InpPipeSecret`), and non-zero `login` / non-empty `server` must match the account/server already attached to the terminal |
 | `Client.connect_with_pipe(pipe_name, secret=None, login=0, password="", server="")` | Class method — connect directly to a named pipe (`secret` takes precedence over `password`; both are pipe secrets) |
 | `client.is_alive()` | Returns `True` if the transport pipe is connected |
@@ -169,7 +174,7 @@ For full lifecycle streaming examples (`session_state_stream()`, `subscribe_disc
 | Method | Returns | Description |
 | :--- | :--- | :--- |
 | `client.ping()` | `PyPingResult` | Raw broker server time, protocol, RTT |
-| `client.stats()` | `PyBridgeStats` | Bridge uptime, requests, drops, latency (percentiles populated by the `metrics` feature) |
+| `client.stats()` | `PyBridgeStats` | Bridge uptime, requests, drops, latency percentiles over completed request/response round trips (populated by the `metrics` feature); client-side local metrics, not queried from the EA |
 | `client.account_info()` | `PyAccountInfo` | Full account info (settings, balances, margin, broker details) |
 | `client.terminal_info()` | `PyTerminalInfo` | Terminal status, capabilities, connectivity, build, ping, and paths |
 | `client.version()` | `PyVersionInfo` | Terminal build, MQL5/EA build, and EA compilation date |
@@ -197,6 +202,7 @@ For full lifecycle streaming examples (`session_state_stream()`, `subscribe_disc
 | `client.positions()` | `list[PyPosition]` | Open positions |
 | `client.pending_orders()` | `list[PyWorkingOrder]` | Working pending orders |
 | `client.deals(from_, to, magic=None, symbol=None, group=None, ticket=None, position=None)` | `list[PyDeal]` | Completed trade deals in a time range, optionally filtered by magic, symbol, symbol group mask, deal ticket, or position id; a ticket or position filter searches all available history, and results are paged automatically |
+| `client.portfolio_analytics(from_, to, magic=None, symbol=None, group=None, ticket=None, position=None)` | `PortfolioAnalyticsReport` | Portfolio analytics: exposure by symbol, daily P&L, drawdown, realized/unrealized/total P&L, win rate from open positions and completed deals in `[from_, to]` |
 | `client.history_deals_total(from_, to)` | `int` | Number of completed trade deals in a UTC time range |
 | `client.history_orders(from_, to, group=None, ticket=None, position=None)` | `list[PyHistoryOrder]` | Historical orders (filled, canceled, expired, rejected), optionally filtered by group mask, ticket, or position id |
 | `client.history_orders_total(from_, to)` | `int` | Number of historical orders in a UTC time range |
@@ -263,7 +269,7 @@ client.shutdown()
 
 | Method | Returns | Description |
 | :--- | :--- | :--- |
-| `client.order_send(symbol, order_type, volume, price, sl=0.0, tp=0.0, comment="", deviation=None, expiration=None, magic=None, client_order_id=None, type_filling=None, stop_limit=0.0, type_time=None, position=None, position_by=None, trade_action=None)` | `PyTradeResult` | Market or pending order. `type_filling` in {FOK, IOC, RETURN} / FillingMode / int 0-2; `None` lets the EA auto-select via `GetSymbolFillingMode`. `type_time` in {gtc, day, specified, specified_day} / OrderTypeTime / int 0-3; `None` defaults to GTC, or SPECIFIED when `expiration` is set. `stop_limit` is the trigger price for stop-limit orders; `position` and `position_by` are position tickets forwarded to `MqlTradeRequest`. `trade_action` in {"deal", "close_by"} / TradeAction / int 1 or 7; `None` defaults to DEAL. CLOSE_BY closes a position by an opposite one (hedging) and requires both `position` and `position_by`. order_type in {buy, sell, buy_limit, sell_limit, buy_stop, sell_stop, buy_stop_limit, sell_stop_limit} |
+| `client.order_send(symbol, order_type, volume, price, sl=0.0, tp=0.0, comment="", deviation=None, expiration=None, magic=None, client_order_id=None, type_filling=None, stop_limit=0.0, type_time=None, position=None, position_by=None, trade_action=None)` | `PyTradeResult` | Market or pending order. `type_filling` in {FOK, IOC, RETURN} / FillingMode / int 0-2; `None` lets the EA auto-select via `GetSymbolFillingMode`. `type_time` in {gtc, day, specified, specified_day} / OrderTypeTime / int 0-3; `None` defaults to GTC, or SPECIFIED when `expiration` is set. `stop_limit` is the trigger price for stop-limit orders; `position` and `position_by` are position tickets forwarded to `MqlTradeRequest`. `trade_action` in {"deal", "close_by"} / TradeAction / int 1 or 6; `None` defaults to DEAL. CLOSE_BY closes a position by an opposite one (hedging) and requires both `position` and `position_by`. order_type in {buy, sell, buy_limit, sell_limit, buy_stop, sell_stop, buy_stop_limit, sell_stop_limit} |
 | `client.order_send_batch(requests)` | `list[PyTradeResult]` | Submit up to 64 orders in a single pipe round-trip. `requests` is a list of dicts with keys matching `order_send` (`symbol`, `order_type`, `volume`, and optional `price`, `sl`, `tp`, etc.). |
 | `client.order_close(ticket)` | `PyTradeResult` | Close position / cancel pending order |
 | `client.order_close_with_magic(ticket, magic)` | `PyTradeResult` | Close with magic-number ownership check |
@@ -284,7 +290,7 @@ Order enums and constants are exposed at both the package root and `mt5_bridge_p
 - `OrderType` / `ORDER_TYPE_*` — order type (`buy`, `sell`, `buy_limit`, ... or `OrderType.*` / int `0`-`5`).
 - `FillingMode` / `FILLING_MODE_*` — `FOK` (`0`), `IOC` (`1`), `RETURN` (`2`).
 - `OrderTypeTime` / `ORDER_TIME_*` — `GTC` (`0`), `DAY` (`1`), `SPECIFIED` (`2`), `SPECIFIED_DAY` (`3`). `order_send`/`submit_order` accept the enum, its int code, or a case-insensitive string (`"gtc"`, `"day"`, `"specified"`, `"specified_day"`).
-- `TradeAction` / `TRADE_ACTION_*` — `DEAL` (`1`), `CLOSE_BY` (`7`). `order_send`/`submit_order` accept the enum, its int code, or a case-insensitive string (`"deal"`, `"close_by"`). `None` defaults to `DEAL`.
+- `TradeAction` / `TRADE_ACTION_*` — `DEAL` (`1`), `CLOSE_BY` (`6`). `order_send`/`submit_order` accept the enum, its int code, or a case-insensitive string (`"deal"`, `"close_by"`). `None` defaults to `DEAL`.
 
 ---
 
@@ -395,8 +401,8 @@ compat.shutdown()
 
 | Method | Description |
 | :--- | :--- |
-| `AsyncClient()` | Connect with empty secret (requires `InpRequireSecret = false` on the EA; default EA has `InpRequireSecret = true`) |
-| `AsyncClient.connect_with_secret(secret)` | Class method — connect with pipe secret token (recommended) |
+| `AsyncClient()` | Connect using `MT5_PIPE_SECRET`, then `MT5_PIPE_SECRET_FILE`; when neither is set the secret is empty (requires `InpRequireSecret = false` on the EA) |
+| `AsyncClient.connect_with_secret(secret)` | Class method — connect with pipe secret token (recommended); an empty token falls back to `MT5_PIPE_SECRET`, then `MT5_PIPE_SECRET_FILE` |
 | `AsyncClient.connect(login, password, server)` | Class method — connect using the pipe secret in `password` and optional terminal cross-checks in `login`/`server` |
 | `await client.shutdown()` | Disconnect |
 
@@ -669,12 +675,9 @@ asyncio.run(main())
 ## Test Suites
 
 Offline smoke and fake-pipe tests (no live MT5 terminal required, run in CI):
-- `crates/mt5-bridge-py/tests/test_import.py` (exports, exceptions, retcodes, `OrderManager`, `.pyi` stubs)
-- `crates/mt5-bridge-py/tests/test_fake_pipe.py` (market data, filters, chunked history, NumPy/namedtuple/typed-column output, `OrderManager`, streaming, `AsyncClient`, latency metrics, session lifecycle, disconnect subscription, supervised reconnect, position book, tick conflation)
+- `crates/mt5-bridge-py/tests/test_compat.py` (official `mt5` compatibility layer: market data, positions, orders, history, ticks)
+- `crates/mt5-bridge-py/tests/test_streaming_async.py` (async streaming: ticks, bars, book, trades, session lifecycle)
 
-Live-terminal integration suites (run against a running MT5 terminal under Windows or Wine Python 3.11+):
-- `crates/mt5-bridge-py/tests/test_all_features.py` (sync client end-to-end suite)
-- `crates/mt5-bridge-py/tests/test_async_only.py` (async client suite)
 
 | Category | Tests |
 | :--- | :--- |
@@ -694,11 +697,8 @@ Live-terminal integration suites (run against a running MT5 terminal under Windo
 Run under Wine:
 
 ```bash
-# Sync + multi-terminal + async tests
+# Sync + multi-terminal + async tests (create test_all_features.py if missing)
 MT5_PIPE_SECRET=test wine python.exe crates/mt5-bridge-py/tests/test_all_features.py
-
-# Async-only test suite
-MT5_PIPE_SECRET=test wine python.exe crates/mt5-bridge-py/tests/test_async_only.py
 ```
 
 ## Related Documents

@@ -1,6 +1,6 @@
 # MetaTrader 5 Binary IPC Protocol Specification
 
-**Current Protocol Version:** `10` (`PROTOCOL_VERSION`)
+**Current Protocol Version:** `11` (`PROTOCOL_VERSION`)
 
 This document defines the authoritative binary wire protocol, packet framing, command table, and packed struct memory layouts for `mt5-bridge`.
 
@@ -78,7 +78,7 @@ Error codes (`status < 0`):
 
 | ID | Constant | Direction | Payload Description |
 | :---: | :--- | :---: | :--- |
-| `1` | `CMD_INIT` | Req → Resp | Handshake: login (`int64`), secret (`string`), server (`string`), protocol version (`int32 = 10`). |
+| `1` | `CMD_INIT` | Req → Resp | Handshake: request is login (`int64`), secret (`string`), server (`string`), protocol version (`u32 = 11`); success response is capabilities (`u32` bitmask) plus negotiated protocol version (`u32`). Both sides reject protocol version mismatches. |
 | `2` | `CMD_SHUTDOWN` | Req → Resp | Clean disconnect and pipe teardown. |
 | `3` | `CMD_RATES` | Req → Resp | Historical OHLCV query: symbol, timeframe, from UTC, to UTC, max bars. |
 | `4` | `CMD_ACCOUNT` | Req → Resp | Query full account info: settings, balances, margin, and broker details (151-byte fixed prefix + 4 length-prefixed strings). |
@@ -102,7 +102,7 @@ Error codes (`status < 0`):
 | `22` | `CMD_SYMBOLS_TOTAL` | Req → Resp | Return total number of symbols available. |
 | `23` | `CMD_SYMBOLS_GET` | Req → Resp | Paged symbol list: repeated `[u32 payload_len][wide symbol payload]` entries, where each payload matches the `CMD_SYM_INFO` response. |
 | `24` | `CMD_SYMBOL_SELECT` | Req → Resp | Select/deselect a symbol in Market Watch. |
-| `25` | `CMD_CALENDAR_EVENTS` | Req → Resp | Economic calendar events in a UTC time window. |
+| `25` | `CMD_CALENDAR_EVENTS` | Req → Resp | Economic calendar events in a UTC time window; event timestamps are UTC when `InpConvertToUTC` is enabled and raw server time when disabled. |
 | `26` | `CMD_CALENDAR_COUNTRIES` | Req → Resp | Countries that have calendar events. |
 | `27` | `CMD_STATS` | Req → Resp | Bridge statistics snapshot (`Mt5Stats`, 64 bytes packed). |
 | `28` | `CMD_TERMINAL_INFO` | Req → Resp | Query terminal status, capabilities, connectivity, and paths (46-byte fixed prefix + 6 length-prefixed strings). |
@@ -123,7 +123,7 @@ Error codes (`status < 0`):
 
 ## 4. Capability Bitmask
 
-The EA advertises supported optional features as a `uint32` bitmask in the trailing payload of the `CMD_INIT` success response. The Rust client reads this during the handshake and verifies required capabilities are present.
+The EA advertises supported optional features as a `uint32` capability bitmask followed by a `uint32` protocol version in the `CMD_INIT` success response. The Rust client reads both during the handshake, rejects missing or mismatched protocol versions, and verifies required capabilities are present.
 
 | Bit | Value | Constant | Feature |
 | :-: | :---: | :--- | :--- |
@@ -143,9 +143,11 @@ The EA advertises supported optional features as a `uint32` bitmask in the trail
 
 `CMD_ORDER_SEND` supports fire-and-forget submission by setting header status bit `0x1` (`PIPE_FLAG_ORDER_ASYNC`). The EA submits via MQL5 `OrderSendAsync` and returns the pipe `request_id` immediately, without awaiting the broker fill. The EA thread is not blocked while the broker processes the request.
 
-The broker outcome is reported through the trade-event stream (`TRADE_TRANSACTION_REQUEST` / `TRADE_TRANSACTION_DEAL_ADD` / `TRADE_TRANSACTION_ORDER_ADD`) and correlated out of band — by `Mt5TradeResult.request_id` echoed to Rust, or by `client_order_id`. The EA keys the bounded in-flight table by order ticket and records the client order id as busy at send time, so a duplicate cannot be submitted while a request is outstanding. If the table is full, the request is rejected definitely before sending. A missing result times out into `UnknownExecutionState` and the caller must reconcile broker state before retrying.
+The broker outcome is reported through the trade-event stream (`TRADE_TRANSACTION_REQUEST` / `TRADE_TRANSACTION_DEAL_ADD` / `TRADE_TRANSACTION_ORDER_ADD`) and correlated out of band — by `PacketHdr.request_id` echoed on `EVENT_TRADE`, by `Mt5TradeResult.request_id`, or by `client_order_id`. `Mt5Client::order_send_async` validates `OrderRequest::validate()` locally before transmitting. Before calling `OrderSendAsync`, the EA atomically checks the `client_order_id` against the bounded in-flight table and reserves a slot keyed by the pipe `request_id`, rebinding it to `res.request_id` after submission. A duplicate `client_order_id` or full table is rejected definitively before any broker request is sent. The reservation is rolled back only on definitive immediate rejection (`OrderSendAsync` returning `false`), while accepted or uncertain outcomes remain tracked for correlation via `TRADE_TRANSACTION_REQUEST`. Every EA-side async rejection (preflight validation, kill-switch/risk block, duplicate/full in-flight table, immediate `OrderSendAsync` failure, or terminal `TRADE_TRANSACTION_REQUEST` rejection) emits an `EVENT_TRADE` (`WTX_REQUEST`) carrying `PacketHdr.request_id` and the MT5 `retcode` so callers do not hang until timeout.
 
-This does **not** make the broker faster; it frees the EA thread. Pipe frame formats are unchanged and `PROTOCOL_VERSION = 10` is preserved.
+Internal in-flight lifecycle tracking runs independently of the trade-event delivery subscription and pipe connectivity: unsubscribing from trade events does not disable reservation cleanup. A reservation is released exactly once on a confirmed terminal outcome — definitive request rejection, order-state completion, cancellation, rejection, or expiry, or cumulative `DEAL_ADD` volume reaching the requested volume (full fill). Intermediate events such as `ORDER_ADD`, partial `DEAL_ADD` fills, and `ORDER_DELETE` without an observable terminal state keep the reservation active. A missing result times out into `UnknownExecutionState` and the caller must reconcile broker state before retrying.
+
+This does **not** make the broker faster; it frees the EA thread. Pipe frame formats are unchanged and `PROTOCOL_VERSION = 11` is preserved.
 
 ---
 
@@ -391,7 +393,7 @@ typedef struct {
     uint64_t deal_magic;       // [144..151] Magic number
     uint64_t deal_position_id; // [152..159] Position identifier
     int32_t  deal_reason;      // [160..163] MT5 ENUM_DEAL_REASON
-    int32_t  _pad;             // [164..167] Alignment padding
+    int32_t  retcode;          // [164..167] MT5 TRADE_RETCODE_* on WTX_REQUEST (0 otherwise)
     uint64_t event_seq;        // [168..175] Per-stream monotonic event sequence (assigned at enqueue, 1-based per session)
 } Mt5TradeEvent;
 ```
@@ -571,7 +573,7 @@ position_by=<POSITION_BY>|trade_action=<TRADE_ACTION>
 - Optional fields (`type_filling`, `type_time`, `trade_action`) use their wire code when set, `0` when absent.
 - `comment` is the raw free-text comment — the `client_order_id` wire token is **not** included, since the ID is already the lookup key.
 
-The fingerprint is persisted in `TrackedOrder` and compared in `OrderManager::check_idempotency_and_magic()`. On the EA side, `BuildOrderFingerprint()` in `Orders_Cache.mqh` produces the identical string and is stored with each cached execution; `FindHistoricalExecution()` additionally validates stop loss and take profit against broker history before accepting a replay. When a cached fingerprint differs from the incoming request, the bridge returns `ClientOrderIdConflict` and refuses to replay — matching MT5 semantics where each order is independently accepted or rejected.
+The fingerprint is persisted in `TrackedOrder` and compared in `OrderManager::check_idempotency_and_magic()`. On the EA side, `BuildOrderFingerprint()` in `Orders_Cache.mqh` produces the identical string and is stored with each cached execution; `FindHistoricalExecution()` additionally validates stop loss and take profit against broker history before accepting a replay. Incoming raw SL/TP values are snapped to the symbol tick grid with the same rounding direction used on submission before comparison with broker-stored stops, while the request fingerprint remains based on the raw request values. When a cached fingerprint differs from the incoming request, the bridge returns `ClientOrderIdConflict` and refuses to replay — matching MT5 semantics where each order is independently accepted or rejected.
 
 ---
 

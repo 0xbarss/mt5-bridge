@@ -79,10 +79,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(recovered_orders[0].state, OrderState::Filled);
     assert_eq!(recovered_orders[0].client_order_id, "strat-101-alpha");
 
-    // 5. Compaction: Prune settled orders
-    println!("\nCompacting WAL (pruning active vs settled orders)...");
-    reopen_store.prune(&[order.client_order_id.clone()])?;
+    // 5. Compaction: Prune settled orders, retaining only active ones.
+    // The recovered order above is `Filled` (settled), so it must NOT be in
+    // the keep-active list. Passing an empty keep-list drops every settled
+    // order from the compaction snapshot.
+    println!("\nCompacting WAL (pruning settled orders, retaining active ones)...");
+    reopen_store.prune(&[])?;
     println!("✓ Compaction snapshot written cleanly.");
+
+    // Settled orders are dropped by compaction; only active orders survive.
+    let after_prune = reopen_store.load()?;
+    assert_eq!(
+        after_prune.len(),
+        0,
+        "settled order must be pruned by compaction"
+    );
+    println!(
+        "✓ Verified {} order(s) remain after pruning (settled order removed).",
+        after_prune.len()
+    );
 
     // Cleanup
     if wal_path.exists() {

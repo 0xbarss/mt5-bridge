@@ -2,8 +2,9 @@
 //| Inputs.mqh                                                       |
 //| MT5 Bridge — shared EA and Service settings.                     |
 //|                                                                  |
-//| Experts expose these as inputs. Services have no input UI, so   |
-//| they load the same names from MQL5/Files/mt5_bridge_service.ini. |
+//| Experts expose these as inputs. Services have no input UI, so    |
+//| they load non-secret settings from mt5_bridge_service.ini; the   |
+//| pipe secret is handed over from the EA on a protected pipe.      |
 //+------------------------------------------------------------------+
 
 #ifdef MT5BRIDGE_SERVICE
@@ -31,7 +32,7 @@ MT5_INPUT bool   InpCloseStaleCharts     = false;       // Close every other cha
 MT5_INPUT bool   InpEnableKillSwitch     = false;       // Emergency kill switch: immediately block all outgoing orders
 MT5_INPUT bool   InpKillSwitchAutoTrip   = false;       // Auto-trip kill switch on risk breach (daily loss / drawdown)
 MT5_INPUT double InpKillSwitchMaxDailyLoss = 0.0;       // Max daily loss (deposit currency) before auto-trip (0 = disabled)
-MT5_INPUT double InpKillSwitchMaxDrawdownPct = 0.0;     // Max drawdown %% from day-start equity before auto-trip (0 = disabled)
+MT5_INPUT double InpKillSwitchMaxDrawdownFraction = 0.0; // Max drawdown fraction of day-start equity before auto-trip (0..1; 0.05 = 5%%, 0 = disabled)
 MT5_INPUT bool   InpRequireStopLoss      = true;        // Reject orders without a stop loss (set false to opt out)
 MT5_INPUT bool   InpRequireLiveAck       = true;        // Require explicit acknowledgement when running on a live (real) account
 MT5_INPUT bool   InpLiveAckAcknowledged  = false;       // Set true to acknowledge live account trading

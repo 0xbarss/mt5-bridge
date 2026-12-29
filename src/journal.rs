@@ -15,7 +15,7 @@
 //! **Single writer:** a store must be owned by exactly one process at a time. Two processes
 //! journaling to the same file will silently overwrite each other.
 
-use crate::error::Result;
+use crate::error::{Mt5Error, Result};
 use crate::types::{OperationRecord, TrackedOrder, TradeRule};
 
 /// Durable storage backend for [`TrackedOrder`] state.
@@ -37,60 +37,89 @@ pub trait OrderStore: Send {
 
     /// Journal a pre-send order intent (write-ahead record).
     /// The record must reach stable storage before this call returns `Ok`.
-    fn record_intent(&self, order: &TrackedOrder) -> Result<()> {
-        let _ = order;
-        Ok(())
+    /// Stores that do not support incremental journaling must return an error
+    /// rather than silently accepting the record.
+    fn record_intent(&self, _order: &TrackedOrder) -> Result<()> {
+        Err(Mt5Error::UnsupportedFeature(
+            "OrderStore::record_intent for this store",
+        ))
     }
 
     /// Journal an incremental order state update (fill, modify, close, reject).
-    fn record_update(&self, order: &TrackedOrder) -> Result<()> {
-        let _ = order;
-        Ok(())
+    /// Stores that do not support incremental journaling must return an error
+    /// rather than silently accepting the update.
+    fn record_update(&self, _order: &TrackedOrder) -> Result<()> {
+        Err(Mt5Error::UnsupportedFeature(
+            "OrderStore::record_update for this store",
+        ))
     }
 
     /// Journal a trade-management rule (`crate::types::TradeRule`).
     ///
-    /// The default implementation is a no-op: stores that do not support rule
-    /// persistence (e.g. `JsonFileStore`) silently accept and discard. [`crate::WalOrderStore`]
-    /// implements this with a dedicated `REC_TRADE_RULE` frame so rules survive restart.
+    /// Stores that do not support rule persistence must return an error rather
+    /// than silently accepting and discarding the rule. [`crate::WalOrderStore`]
+    /// implements this with a dedicated `REC_TRADE_RULE` frame so rules survive
+    /// restart.
     fn record_trade_rule(&self, _symbol: &str, _rule: &TradeRule) -> Result<()> {
-        Ok(())
+        Err(Mt5Error::UnsupportedFeature(
+            "OrderStore::record_trade_rule for this store",
+        ))
     }
 
     /// Load trade rules for `symbol` from durable storage.
     ///
-    /// The default implementation returns an empty vector. [`crate::WalOrderStore`] replays
-    /// `REC_TRADE_RULE` frames from the WAL.
+    /// The default returns an empty vector for stores that do not persist trade
+    /// rules. [`crate::WalOrderStore`] replays `REC_TRADE_RULE` frames from the
+    /// WAL.
     fn load_trade_rules(&self, _symbol: &str) -> Result<Vec<TradeRule>> {
         Ok(Vec::new())
     }
 
+    /// Remove a persisted trade rule for `symbol` / `client_order_id`.
+    ///
+    /// Stores that do not support rule deletion must return an error rather
+    /// than silently accepting the removal. [`crate::WalOrderStore`] appends a
+    /// deletion marker so the rule does not reappear after restart.
+    fn delete_trade_rule(&self, _symbol: &str, _client_order_id: &str) -> Result<()> {
+        Err(Mt5Error::UnsupportedFeature(
+            "OrderStore::delete_trade_rule for this store",
+        ))
+    }
+
     /// Journal a lifecycle operation intent (close, modify, cancel, close-by).
     ///
-    /// The default implementation accepts and discards the record; stores that
-    /// support durable operation journals (e.g. [`crate::WalOrderStore`]) persist it.
-    fn record_operation(&self, op: &OperationRecord) -> Result<()> {
-        let _ = op;
-        Ok(())
+    /// Stores that do not support durable operation journals must return an
+    /// error rather than silently accepting the record. [`crate::WalOrderStore`]
+    /// persists it.
+    fn record_operation(&self, _op: &OperationRecord) -> Result<()> {
+        Err(Mt5Error::UnsupportedFeature(
+            "OrderStore::record_operation for this store",
+        ))
     }
 
     /// Journal the latest state of a previously recorded lifecycle operation.
-    fn update_operation(&self, op: &OperationRecord) -> Result<()> {
-        self.record_operation(op)
+    fn update_operation(&self, _op: &OperationRecord) -> Result<()> {
+        Err(Mt5Error::UnsupportedFeature(
+            "OrderStore::update_operation for this store",
+        ))
     }
 
-    /// Load all persisted lifecycle operation records.
+    /// Load all persisted lifecycle operation records. Stores that do not
+    /// journal lifecycle operations return an empty vector.
     fn load_operations(&self) -> Result<Vec<OperationRecord>> {
         Ok(Vec::new())
     }
 
-    /// Prune settled / terminal orders from durable storage.
-    fn prune(&self, keep_client_order_ids: &[String]) -> Result<()> {
-        let _ = keep_client_order_ids;
-        Ok(())
+    /// Prune settled / terminal orders from durable storage. Stores that do not
+    /// support pruning must return an error rather than silently accepting.
+    fn prune(&self, _keep_client_order_ids: &[String]) -> Result<()> {
+        Err(Mt5Error::UnsupportedFeature(
+            "OrderStore::prune for this store",
+        ))
     }
 
-    /// Flush any pending buffered records to disk.
+    /// Flush any pending buffered records to disk. The default is a valid
+    /// no-op for stores that write synchronously on every mutation.
     fn flush(&self) -> Result<()> {
         Ok(())
     }
@@ -241,7 +270,8 @@ mod json_file {
             }
 
             if self.path.exists() {
-                let _ = fs::copy(&self.path, self.bak_path());
+                let bak = self.bak_path();
+                fs::copy(&self.path, &bak).map_err(|e| io_err("backup", &bak, e))?;
             }
 
             fs::rename(&tmp, &self.path).map_err(|e| io_err("rename onto", &self.path, e))?;
@@ -299,5 +329,154 @@ mod json_file {
                 }
             }
         }
+
+        fn record_intent(&self, order: &TrackedOrder) -> Result<()> {
+            self.upsert_order(order)
+        }
+
+        fn record_update(&self, order: &TrackedOrder) -> Result<()> {
+            self.upsert_order(order)
+        }
+
+        fn prune(&self, keep_client_order_ids: &[String]) -> Result<()> {
+            let orders = self.load()?;
+            let retained: Vec<TrackedOrder> = orders
+                .into_iter()
+                .filter(|o| keep_client_order_ids.contains(&o.client_order_id))
+                .collect();
+            self.save(&retained)
+        }
+    }
+
+    impl JsonFileStore {
+        fn upsert_order(&self, order: &TrackedOrder) -> Result<()> {
+            let mut orders = self.load()?;
+            match orders
+                .iter_mut()
+                .find(|o| o.client_order_id == order.client_order_id)
+            {
+                Some(existing) => *existing = order.clone(),
+                None => orders.push(order.clone()),
+            }
+            self.save(&orders)
+        }
+    }
+}
+
+#[cfg(all(test, feature = "json-journal"))]
+mod json_file_tests {
+    #![allow(clippy::disallowed_methods)]
+    use super::*;
+    use crate::types::{OrderRequest, OrderState};
+    use std::fs;
+    use std::path::PathBuf;
+
+    fn temp_path(name: &str) -> PathBuf {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock after epoch")
+            .as_nanos();
+        std::env::temp_dir().join(format!(
+            "mt5_json_store_{}_{}_{}.json",
+            name,
+            std::process::id(),
+            nanos
+        ))
+    }
+
+    fn order(cid: &str) -> TrackedOrder {
+        let req = OrderRequest::buy("EURUSD", 0.1);
+        TrackedOrder::new(&req, cid)
+    }
+
+    fn bak_path(path: &std::path::Path) -> PathBuf {
+        let mut name = path.file_name().unwrap().to_os_string();
+        name.push(".bak");
+        path.with_file_name(name)
+    }
+
+    fn cleanup(path: &std::path::Path) {
+        let _ = fs::remove_file(path);
+        let _ = fs::remove_file(path.with_extension("tmp"));
+        let bak = bak_path(path);
+        let _ = fs::remove_dir_all(&bak);
+        let _ = fs::remove_file(bak);
+    }
+
+    #[test]
+    fn record_intent_update_and_prune_persist_orders() {
+        let path = temp_path("incremental");
+        let store = JsonFileStore::new(&path);
+
+        let mut first = order("cid-json-1");
+        store.record_intent(&first).unwrap();
+        assert_eq!(store.load().unwrap().len(), 1);
+
+        first.state = OrderState::Filled;
+        store.record_update(&first).unwrap();
+        let reopened = JsonFileStore::new(&path).load().unwrap();
+        assert_eq!(reopened.len(), 1);
+        assert_eq!(reopened[0].state, OrderState::Filled);
+
+        store.record_intent(&order("cid-json-2")).unwrap();
+        store.prune(&["cid-json-1".to_string()]).unwrap();
+        let pruned = JsonFileStore::new(&path).load().unwrap();
+        assert_eq!(pruned.len(), 1);
+        assert_eq!(pruned[0].client_order_id, "cid-json-1");
+
+        cleanup(&path);
+    }
+
+    #[test]
+    fn save_propagates_backup_copy_errors() {
+        let path = temp_path("bak_error");
+        let store = JsonFileStore::new(&path);
+        store.save(&[order("cid-bak-1")]).unwrap();
+
+        let bak_dir = bak_path(&path);
+        fs::create_dir(&bak_dir).unwrap();
+
+        let err = store.save(&[order("cid-bak-2")]).unwrap_err();
+        assert!(
+            matches!(err, Mt5Error::PersistenceError(_)),
+            "expected PersistenceError, got {err:?}"
+        );
+        assert!(err.to_string().contains("backup"));
+        let loaded = store.load().unwrap();
+        assert_eq!(loaded.len(), 1);
+        assert_eq!(loaded[0].client_order_id, "cid-bak-1");
+
+        cleanup(&path);
+    }
+
+    #[test]
+    fn default_persistence_methods_return_unsupported_errors() {
+        struct MinimalStore;
+        impl OrderStore for MinimalStore {
+            fn save(&self, _orders: &[TrackedOrder]) -> Result<()> {
+                Ok(())
+            }
+            fn load(&self) -> Result<Vec<TrackedOrder>> {
+                Ok(Vec::new())
+            }
+        }
+        let store = MinimalStore;
+        let ord = order("cid-default");
+        assert!(matches!(
+            store.record_intent(&ord),
+            Err(Mt5Error::UnsupportedFeature(_))
+        ));
+        assert!(matches!(
+            store.record_update(&ord),
+            Err(Mt5Error::UnsupportedFeature(_))
+        ));
+        assert!(matches!(
+            store.prune(&[]),
+            Err(Mt5Error::UnsupportedFeature(_))
+        ));
+        assert!(matches!(
+            store.delete_trade_rule("EURUSD", "cid-default"),
+            Err(Mt5Error::UnsupportedFeature(_))
+        ));
     }
 }

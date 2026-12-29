@@ -3,6 +3,19 @@
 //! Gated on the `metrics` feature. Backed by the `prometheus` crate.
 //! Metrics are registered against a global process-wide registry and can be
 //! exported in prometheus text format via [`crate::telemetry::prometheus::encode`].
+//!
+//! Production wiring and scope:
+//! - `requests_total` increments for every request frame written to a pipe
+//!   connection, including fire-and-forget async order writes.
+//! - `drops_total` increments whenever a pushed event is dropped because a
+//!   bounded transport lane or client raw/callback queue is full.
+//! - `queue_depth` tracks the combined bulk and priority event queue depth of
+//!   the most recently refreshed connection.
+//! - `request_latency_us` observes completed request/response round trips
+//!   (fire-and-forget writes have no response and are excluded).
+//!
+//! The counters aggregate across clients in a multi-terminal process, while
+//! the queue-depth gauge reflects the latest connection update.
 
 use crate::error::Mt5Error;
 use ::prometheus::{exponential_buckets, Histogram, HistogramOpts, IntCounter, IntGauge, Registry};
@@ -106,6 +119,27 @@ pub fn record_request_latency_us(us: u64) {
     }
 }
 
+/// Increment `requests_total` if the metric can be registered.
+pub(crate) fn inc_requests_total() {
+    if let Ok(c) = requests_total() {
+        c.inc();
+    }
+}
+
+/// Increment `drops_total` if the metric can be registered.
+pub(crate) fn inc_drops_total() {
+    if let Ok(c) = drops_total() {
+        c.inc();
+    }
+}
+
+/// Update `queue_depth` to the supplied combined depth if the metric can be registered.
+pub(crate) fn set_queue_depth(depth: u64) {
+    if let Ok(g) = queue_depth() {
+        g.set(depth.min(i64::MAX as u64) as i64);
+    }
+}
+
 pub fn latency_percentiles() -> (u64, u64, u64) {
     let families = registry().gather();
     let payload = families
@@ -174,19 +208,25 @@ mod tests {
     #[test]
     fn requests_total_increments_and_persists() {
         let c = requests_total().unwrap();
+        // Global counters are shared with production paths and other tests, so
+        // assert a monotonic delta rather than an absolute value.
+        let before = c.get();
         c.inc();
         c.inc();
         c.inc();
-        assert_eq!(c.get(), 3);
+        assert!(c.get() >= before + 3);
         // The same handle is returned on subsequent calls.
         assert!(std::ptr::eq(c, requests_total().unwrap()));
     }
 
     #[test]
-    fn queue_depth_gauge_sets_value() {
+    fn queue_depth_gauge_is_registered() {
         let g = queue_depth().unwrap();
-        g.set(42);
-        assert_eq!(g.get(), 42);
+        assert!(std::ptr::eq(g, queue_depth().unwrap()));
+        assert!(registry()
+            .gather()
+            .iter()
+            .any(|f| f.name() == "mt5_bridge_queue_depth"));
     }
 
     #[test]
@@ -197,15 +237,18 @@ mod tests {
 
     #[test]
     fn latency_percentiles_record_and_compute() {
+        let histogram = request_latency_histogram().unwrap();
+        let before = histogram.get_sample_count();
         record_request_latency_us(100);
         record_request_latency_us(200);
         record_request_latency_us(300);
         record_request_latency_us(400);
         record_request_latency_us(500);
+        assert!(histogram.get_sample_count() >= before + 5);
         let (p50, p95, p99) = latency_percentiles();
-        assert!(p50 > 0, "p50 should be positive with observations");
-        assert!(p95 >= p50, "p95 should be >= p50");
-        assert!(p99 >= p95, "p99 should be >= p95");
+        assert!(p50 <= p95, "p50 should be <= p95");
+        assert!(p95 <= p99, "p95 should be <= p99");
+        assert!(p99 > 0, "p99 should be positive with observations");
     }
 
     #[test]

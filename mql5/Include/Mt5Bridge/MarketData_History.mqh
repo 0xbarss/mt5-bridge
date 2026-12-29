@@ -10,6 +10,11 @@
 // range into smaller chunks.
 #define DEAL_LIST_CAPACITY   280
 
+// Order records are 244 bytes packed; keep a single frame under the ~64KB
+// pipe write buffer (~250 orders @ 244 B/order). Large result sets are
+// paginated via item_offset/max_items instead of being rejected outright.
+#define HISTORY_ORDER_LIST_CAPACITY  250
+
 void HandleDealsGet(long h, const uchar &payload[], uint len) {
     int off = 0;
     long from_utc = 0, to_utc = 0;
@@ -52,19 +57,22 @@ void HandleDealsGet(long h, const uchar &payload[], uint len) {
 
     int total = HistoryDealsTotal();
 
-    // Cap single-frame response below Wine's ~64KB pipe buffer limit.
-    // status -2 signals the client to bisect the time range into smaller chunks.
-    if (total > DEAL_LIST_CAPACITY) {
+    // For unfiltered range queries, signal the client to bisect the time range when
+    // a single frame would exceed the pipe buffer. Filtered lookups (ticket/position)
+    // must NOT be rejected here — they proceed below and return only matching deals.
+    if (!by_filter && total > DEAL_LIST_CAPACITY) {
         uchar e[1];
         SendResponse(h, -2, e, 0);
         return;
     }
 
-    // Pre-allocate exact buffer: DEAL_PACKED_SIZE bytes per deal.
-    // Avoids O(n^2) ArrayResize copying from per-field Pack* calls.
-    int data_size = total * DEAL_PACKED_SIZE;
-    uchar data[];
-    ArrayResize(data, data_size);
+    // Filter first: ticket/position/magic/symbol lookups must succeed on accounts
+    // with more than DEAL_LIST_CAPACITY historical deals. Only after filtering do we
+    // apply the single-frame capacity cap (status -2 tells the client to bisect the
+    // time range into smaller chunks for unfiltered range queries).
+    int data_offset = 0;
+    int count = 0;
+    int total_matching = 0;
 
     // Compute UTC offset once (constant within a single batch).
     long offset_ms = 0;
@@ -72,9 +80,10 @@ void HandleDealsGet(long h, const uchar &payload[], uint len) {
         offset_ms = GetServerUtcOffset((datetime)from_utc) * 1000;
     }
 
-    int data_offset = 0;
-    int count = 0;
-    int total_matching = 0;
+    // Pre-size a generous upper bound buffer; we trim to data_offset before sending.
+    // This avoids O(n^2) ArrayResize copying from per-field Pack* calls.
+    uchar data[];
+    ArrayResize(data, total * DEAL_PACKED_SIZE);
 
     for (int i = 0; i < total; i++) {
         ulong ticket = HistoryDealGetTicket(i);
@@ -250,6 +259,8 @@ void HandleDealsGet(long h, const uchar &payload[], uint len) {
         count++;
     }
 
+    // Trim any pre-allocated but unused tail, then send exactly the packed bytes.
+    ArrayResize(data, data_offset);
     SendResponse(h, total_matching, data, (uint)data_offset);
 }
 void HandleHistoryOrdersTotal(long h, const uchar &payload[], uint len) {
@@ -279,17 +290,20 @@ void HandleHistoryOrdersGet(long h, const uchar &payload[], uint len) {
     int off = 0;
     long from_utc = 0, to_utc = 0;
     ulong ticket_filter = 0, position_filter = 0;
-    int max_items = 0;
+    int item_offset = 0, max_items = 0;
     if (!SafeUnpackI64(payload, off, len, from_utc) ||
         !SafeUnpackI64(payload, off, len, to_utc) ||
         !SafeUnpackU64(payload, off, len, ticket_filter) ||
         !SafeUnpackU64(payload, off, len, position_filter) ||
+        !SafeUnpackI32(payload, off, len, item_offset) ||
         !SafeUnpackI32(payload, off, len, max_items) ||
         to_utc < from_utc) {
         SendError(h);
         return;
     }
-    if (max_items <= 0) max_items = 1000;
+    if (max_items <= 0) max_items = HISTORY_ORDER_LIST_CAPACITY;
+    if (max_items > HISTORY_ORDER_LIST_CAPACITY) max_items = HISTORY_ORDER_LIST_CAPACITY;
+    if (item_offset < 0) { SendError(h); return; }
 
     bool by_filter = (ticket_filter > 0 || position_filter > 0);
     bool selected = false;
@@ -318,7 +332,9 @@ void HandleHistoryOrdersGet(long h, const uchar &payload[], uint len) {
         if (position_filter > 0 &&
             (ulong)HistoryOrderGetInteger(ticket, ORDER_POSITION_ID) != position_filter) continue;
 
+        int match_index = total_matching;
         total_matching++;
+        if (match_index < item_offset) continue;
         if (count >= max_items) continue;
 
         long ord_time_setup     = HistoryOrderGetInteger(ticket, ORDER_TIME_SETUP);

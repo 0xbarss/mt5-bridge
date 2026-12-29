@@ -13,9 +13,11 @@ Use this checklist before running `mt5-bridge` against a live (non-demo) account
 ## 2. Security & Authentication
 
 - [ ] `InpRequireSecret = true` on the EA (default)
-- [ ] `InpPipeSecret` set to a strong, unique token — never `"test"` in production
-- [ ] Pipe secret read from environment (`MT5_PIPE_SECRET`) or secrets manager — **never hardcoded**
+- [ ] `InpPipeSecret` set to a strong, unique 32+ character token — never `"test"` in production
+- [ ] Command-pipe service receives `InpPipeSecret` from the EA over the protected handoff pipe (no secret stored in `mt5_bridge_service.ini`)
+- [ ] Client pipe secret read from environment (`MT5_PIPE_SECRET` / `MT5_PIPE_SECRET_FILE`) or secrets manager — **never hardcoded**
 - [ ] Pipe secret never logged or leaked to stdout/files
+- [ ] Any secret previously passed through legacy `MT5_BRIDGE_PIPE_SECRET_*` terminal global variables has been rotated and the variables removed
 - [ ] `InpEnforceMagicNumber = true` and client magic matches `InpMagicNumber` (`EA_DEFAULT_MAGIC = 20240101`)
 - [ ] `InpRequireStopLoss = true` on the EA (default) — rejects orders without a stop loss; set `false` only if the strategy manages its own protection externally
 - [ ] `InpPipeSDDL` restricts pipe access to owner/SYSTEM/admins (Windows)
@@ -40,9 +42,9 @@ Use this checklist before running `mt5-bridge` against a live (non-demo) account
 
 ## 5. Durability
 
-- [ ] `JsonFileStore` (WAL) configured for production order persistence
+- [ ] `JsonFileStore` (snapshot journal) or `WalOrderStore` (WAL) configured for production order persistence
 - [ ] WAL journal path on durable storage with adequate disk space
-- [ ] `WalOrderStore.verify()` runs periodically to detect corruption
+- [ ] WAL integrity is checked read-only (`WalOrderStore.verify_file()`, `WalOrderStore.verify()`, or `mt5-bridge doctor --wal <path>`) periodically to detect corruption
 - [ ] Crash recovery tested: kill process mid-submission, restart, confirm `Submitting` orders → `Unknown` → reconciled
 
 ## 6. Observability

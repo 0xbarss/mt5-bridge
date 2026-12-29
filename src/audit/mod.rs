@@ -122,20 +122,24 @@ impl AuditLog {
     }
 
     /// Append `event` to the log, returning the new entry's hash.
+    ///
+    /// The chain-tip lock is held across the entire read-tip → compute-hash →
+    /// file-write → update-tip cycle so concurrent `append` calls cannot interleave
+    /// and corrupt the hash chain. The written line is synced to stable storage via
+    /// [`File::sync_data`] before the tip lock is released, matching the documented
+    /// durability contract.
     pub fn append(&self, event: &AuditEvent) -> Result<String, std::io::Error> {
         let event_json = serde_json::to_string(event)
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string()))?;
 
-        let prev = {
-            let mut guard = self
-                .tip
-                .lock()
-                .map_err(|e| std::io::Error::other(e.to_string()))?;
-            if guard.is_none() {
-                *guard = self.read_tip()?;
-            }
-            guard.clone().unwrap_or_else(|| GENESIS_HASH.to_string())
-        };
+        let mut guard = self
+            .tip
+            .lock()
+            .map_err(|e| std::io::Error::other(e.to_string()))?;
+        if guard.is_none() {
+            *guard = self.read_tip()?;
+        }
+        let prev = guard.clone().unwrap_or_else(|| GENESIS_HASH.to_string());
 
         let hash = hash_chain(&prev, &event_json);
         let entry = AuditEntry {
@@ -151,12 +155,9 @@ impl AuditLog {
             .append(true)
             .open(&self.path)?;
         writeln!(file, "{line}")?;
+        file.sync_data()?;
 
-        let mut tip_guard = self
-            .tip
-            .lock()
-            .map_err(|e| std::io::Error::other(e.to_string()))?;
-        *tip_guard = Some(hash.clone());
+        *guard = Some(hash.clone());
         Ok(hash)
     }
 
@@ -557,5 +558,34 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         std::fs::write(&path, "").unwrap();
         AuditLog::verify(&path).unwrap();
+    }
+
+    #[test]
+    fn concurrent_appends_preserve_chain() {
+        let path = temp_path();
+        let _ = std::fs::remove_file(&path);
+        let log = std::sync::Arc::new(AuditLog::new(&path));
+
+        let mut handles = vec![];
+        for thread_id in 0..8u64 {
+            let log = log.clone();
+            handles.push(std::thread::spawn(move || {
+                for i in 0..50u64 {
+                    let event = AuditEvent::Submit {
+                        client_order_id: format!("t{thread_id}-e{i}"),
+                        symbol: "EURUSD".into(),
+                        side: "Buy".into(),
+                        volume: 1.0,
+                    };
+                    log.append(&event)
+                        .expect("append must not fail under concurrency");
+                }
+            }));
+        }
+        for handle in handles {
+            handle.join().expect("thread must not panic");
+        }
+
+        AuditLog::verify(&path).expect("concurrent append chain must verify");
     }
 }

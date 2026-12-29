@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate golden binary protocol fixtures.
 
-These fixtures represent exact wire bytes for protocol v10 frames and
+These fixtures represent exact wire bytes for protocol v11 frames and
 packed structs. They are checked into the repo as golden references that
 both the Rust encoder and the MQL5 EA must match.
 """
@@ -13,7 +13,7 @@ from pathlib import Path
 OUT = Path(__file__).resolve().parent.parent / "tests" / "fixtures" / "protocol"
 OUT.mkdir(parents=True, exist_ok=True)
 
-PROTOCOL_VERSION = 10
+PROTOCOL_VERSION = 11
 HEADER_SIZE = 16
 
 # ---- PacketKind ----
@@ -85,24 +85,24 @@ init_payload = (
     + struct.pack("<I", PROTOCOL_VERSION)
 )
 init_request_frame = frame(PKT_REQUEST, CMD_INIT, 0, init_request_id, init_payload)
-(OUT / "v10_handshake_init_request.bin").write_bytes(init_request_frame)
+(OUT / "v11_handshake_init_request.bin").write_bytes(init_request_frame)
 
 # ═════════════════════════════════════════════════════════════════════════════
 # 2. Handshake: CMD_INIT response (EA → client)
-# Payload: [u32 capabilities]
+# Payload: [u32 capabilities][u32 protocol_version]
 # ═════════════════════════════════════════════════════════════════════════════
-init_response_payload = struct.pack("<I", SUPPORTED_CAPABILITIES)
+init_response_payload = struct.pack("<II", SUPPORTED_CAPABILITIES, PROTOCOL_VERSION)
 init_response_frame = frame(
     PKT_RESPONSE, CMD_INIT, 1, init_request_id, init_response_payload
 )
-(OUT / "v10_handshake_init_response.bin").write_bytes(init_response_frame)
+(OUT / "v11_handshake_init_response.bin").write_bytes(init_response_frame)
 
 # ═════════════════════════════════════════════════════════════════════════════
 # 3. CMD_PING request (client → EA) — empty payload
 # ═════════════════════════════════════════════════════════════════════════════
 ping_request_id = 99
 ping_request_frame = frame(PKT_REQUEST, CMD_PING, 0, ping_request_id, b"")
-(OUT / "v10_ping_request.bin").write_bytes(ping_request_frame)
+(OUT / "v11_ping_request.bin").write_bytes(ping_request_frame)
 
 # ═════════════════════════════════════════════════════════════════════════════
 # 4. CMD_PING response (EA → client)
@@ -116,7 +116,7 @@ ping_response_payload = (
 ping_response_frame = frame(
     PKT_RESPONSE, CMD_PING, 1, ping_request_id, ping_response_payload
 )
-(OUT / "v10_ping_response.bin").write_bytes(ping_response_frame)
+(OUT / "v11_ping_response.bin").write_bytes(ping_response_frame)
 
 # ═════════════════════════════════════════════════════════════════════════════
 # 5. CMD_ORDER_SEND request with all optional trailing fields
@@ -145,7 +145,7 @@ os_payload = (
     + struct.pack("<B", 0)  # DEAL
 )
 os_request_frame = frame(PKT_REQUEST, CMD_ORDER_SEND, 0, os_request_id, os_payload)
-(OUT / "v10_order_send_full_request.bin").write_bytes(os_request_frame)
+(OUT / "v11_order_send_full_request.bin").write_bytes(os_request_frame)
 
 # ═════════════════════════════════════════════════════════════════════════════
 # 6. Packed struct fixtures (raw in-memory layout, little-endian)
@@ -326,7 +326,7 @@ manifest = {
     "endianness": "little",
     "fixtures": [
         {
-            "file": "v10_handshake_init_request.bin",
+            "file": "v11_handshake_init_request.bin",
             "description": "CMD_INIT handshake request frame",
             "kind": "request",
             "cmd": CMD_INIT,
@@ -341,8 +341,8 @@ manifest = {
             "total_size": len(init_request_frame),
         },
         {
-            "file": "v10_handshake_init_response.bin",
-            "description": "CMD_INIT handshake response frame with capability bitmask",
+            "file": "v11_handshake_init_response.bin",
+            "description": "CMD_INIT handshake response frame with capability bitmask and protocol version",
             "kind": "response",
             "cmd": CMD_INIT,
             "cmd_name": "CMD_INIT",
@@ -350,11 +350,12 @@ manifest = {
             "request_id": init_request_id,
             "payload_fields": [
                 {"name": "capabilities", "type": "u32", "value": SUPPORTED_CAPABILITIES},
+                {"name": "proto_ver", "type": "u32", "value": PROTOCOL_VERSION},
             ],
             "total_size": len(init_response_frame),
         },
         {
-            "file": "v10_ping_request.bin",
+            "file": "v11_ping_request.bin",
             "description": "CMD_PING request frame (empty payload)",
             "kind": "request",
             "cmd": CMD_PING,
@@ -364,7 +365,7 @@ manifest = {
             "total_size": len(ping_request_frame),
         },
         {
-            "file": "v10_ping_response.bin",
+            "file": "v11_ping_response.bin",
             "description": "CMD_PING response frame",
             "kind": "response",
             "cmd": CMD_PING,
@@ -379,7 +380,7 @@ manifest = {
             "total_size": len(ping_response_frame),
         },
         {
-            "file": "v10_order_send_full_request.bin",
+            "file": "v11_order_send_full_request.bin",
             "description": "CMD_ORDER_SEND request with all optional trailing fields",
             "kind": "request",
             "cmd": CMD_ORDER_SEND,

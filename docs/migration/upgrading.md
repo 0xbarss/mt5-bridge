@@ -15,7 +15,41 @@ This document details protocol evolution across versions and provides migration 
 | **v7** | `7` | Expanded `Mt5SymInfo` from 60 bytes to 76 bytes (added `bid` and `ask`). Added closed bar streaming (`CMD_SUBSCRIBE_BARS`, `CMD_UNSUBSCRIBE_BARS`, `Mt5BarEvent` 96 bytes). |
 | **v8** | `8` | Python event streaming exports (`RegisterEventCallback`, `PollEvent`, `EventsDroppedTotal`, `GetOrphanCount`). |
 | **v9** | `9` | Widened `CMD_ACCOUNT` to all 28 official account fields (151-byte prefix + 4 strings), widened `CMD_SYM_INFO` and `CMD_SYMBOLS_GET` to all 96 official symbol fields (569-byte `Mt5SymInfo` numeric prefix + 12 strings; minimum payload 617 bytes), and widened `Mt5Order`/`CMD_ORDERS_GET` entries to all 24 official order fields (244 bytes). |
-| **v10** | `10` *(Current)* | Pre-trade checks and trade parity for v0.9.0: `CMD_ORDER_CHECK` (36), `CMD_ORDER_CALC_MARGIN` (37), `CMD_ORDER_CALC_PROFIT` (38), `CMD_KILL_SWITCH` (41); `CMD_ORDER_SEND` extended with `type_filling`, `stop_limit`, `type_time`, `position`, `position_by`; `order_modify` price/expiration/stoplimit levels; optional stop-loss policy (`InpRequireStopLoss`); `calculate_lot_size` position sizing; Python `mt5_bridge_py.compat` compatibility module. Backward-compatible parsing maintained. |
+| **v10** | `10` *(Current)* | Pre-trade checks and trade parity for v0.10.0: `CMD_ORDER_CHECK` (36), `CMD_ORDER_CALC_MARGIN` (37), `CMD_ORDER_CALC_PROFIT` (38), `CMD_KILL_SWITCH` (41); `CMD_ORDER_SEND` extended with `type_filling`, `stop_limit`, `type_time`, `position`, `position_by`; `order_modify` price/expiration/stoplimit levels; optional stop-loss policy (`InpRequireStopLoss`); `calculate_lot_size` position sizing; Python `mt5_bridge_py.compat` compatibility module. Backward-compatible parsing maintained. |
+
+---
+
+## 1. Migrating to Protocol v8 (Crate 0.5.0+)
+
+### Wire Protocol Updates
+1. **`PacketHdr` is 16 bytes:**
+   - Previous versions used a 12-byte header. Protocol v6+ requires a 16-byte header with a 4-byte `request_id` field.
+2. **`Mt5SymInfo` is 76 bytes:**
+   - Two `f64` fields (`bid` and `ask`) were appended to `Mt5SymInfo`. Clients reading raw bytes must account for the 76-byte layout.
+3. **Event Struct Sizes:**
+   - `Mt5TickEvent`: 88 bytes.
+   - `Mt5TradeEvent`: 176 bytes.
+   - `Mt5BookEvent`: 72 bytes.
+   - `Mt5BarEvent`: 96 bytes.
+
+### Rust API Renames & Adjustments
+1. **Streaming Method Names:**
+   - `subscribe_trades()` → [`Mt5Client::subscribe_trade()`](../../src/client/client_impl/streaming.rs)
+   - `unsubscribe_trades()` → [`Mt5Client::unsubscribe_trade()`](../../src/client/client_impl/streaming.rs)
+   - `subscribe_depth()` → [`Mt5Client::subscribe_book()`](../../src/client/client_impl/streaming.rs)
+   - `unsubscribe_depth()` → [`Mt5Client::unsubscribe_book()`](../../src/client/client_impl/streaming.rs)
+   - Added: [`Mt5Client::subscribe_bars()`](../../src/client/client_impl/streaming.rs) / [`unsubscribe_bars()`](../../src/client/client_impl/streaming.rs)
+2. **Channel Types:**
+   - `subscribe_book` returns `BookSubscription` (with `recv_checked()` sequence gap detection and drop pruning).
+   - `subscribe_trade` returns `TradeSubscription` (see [API Reference](../reference/rust-api.md) for current signatures).
+   - `subscribe_ticks` returns `TickSubscription` with configurable mode (`StreamMode::Latest` or `StreamMode::Lossless`).
+3. **Magic Number Default Invariant:**
+   - Introduced `EA_DEFAULT_MAGIC` (`20240101`) matching the MQL5 EA `InpMagicNumber` parameter. Deprecated `DEFAULT_MAGIC` (`424242`).
+   - The MQL5 EA parameter `InpEnforceMagicNumber` defaults to `true`.
+   - `OrderManager::submit_order` populates `req.magic` with `strategy_magic` when `req.magic` is `None` (never silently defaulting to legacy `DEFAULT_MAGIC`).
+   - When submitting orders, ensure the client magic number matches the EA's `InpMagicNumber` (or set `InpEnforceMagicNumber = false` in the EA parameters if multiple strategies share the terminal).
+4. **Session Supervision:**
+   - `Mt5Session` manages connection lifecycle states (`Starting`, `Connecting`, `Syncing`, `Reconciling`, `Ready`, `Degraded`, `Stopped`). In Protocol v8 an intermediate `Authenticating` state existed; it has been folded into `Connecting`/`Syncing` in Protocol v9.
 
 ---
 
@@ -73,9 +107,9 @@ This document details protocol evolution across versions and provides migration 
 - MQL5 EA: `HandleBookGet()` in `BookGet.mqh` handles `CMD_BOOK_GET` (40), calls `MarketBookGet(symbol)` and packs all returned `MqlBookInfo` levels into the response.
 
 ### Runtime Kill Switch (`CMD_KILL_SWITCH`, 41)
-- EA `KillSwitch.mqh` initializes state from `InpEnableKillSwitch`, tracks an `orders_blocked` counter, and blocks order sends when active (`Enabled` or `Tripped`).
+- EA `KillSwitch.mqh` initializes state from `InpEnableKillSwitch`, tracks an `orders_blocked` counter, and blocks order sends when active. `Enabled` is an explicit manual block; `Tripped` is the automatic/fault block (threshold breach or explicit `Trip` action).
 - Wire actions: `0`=Query, `1`=Disable, `2`=Enable, `3`=Trip. Response: `[u8 state][u64 orders_blocked][str reason]`.
-- **Auto-trip on risk breach:** EA inputs `InpKillSwitchAutoTrip` (default `false`), `InpKillSwitchMaxDailyLoss` (default `0.0` = disabled), `InpKillSwitchMaxDrawdownPct` (default `0.0` = disabled). On each order send, `KillSwitchAutoTripCheck()` compares current equity against the day-start baseline and transitions `Enabled` → `Tripped` if max daily loss or max drawdown % is exceeded. The day-start baseline is initialized on first check and persists until the EA restarts.
+- **Auto-trip on risk breach:** EA inputs `InpKillSwitchAutoTrip` (default `false`), `InpKillSwitchMaxDailyLoss` (default `0.0` = disabled), `InpKillSwitchMaxDrawdownFraction` (default `0.0` = disabled; fraction in `0..1`, `0.05` = 5%). `InpKillSwitchMaxDrawdownPct` was renamed to `InpKillSwitchMaxDrawdownFraction` in both EA inputs and `mt5_bridge_service.ini`; out-of-range values fail initialization. While orders are allowed (`Disabled`), `KillSwitchAutoTripCheck()` compares current equity against the day-start baseline on timer ticks and before order submission, transitioning `Disabled` → `Tripped` if max daily loss or max drawdown is exceeded. Manual `Enabled` blocks are not reclassified by auto-trip evaluation. `Disable` clears either block back to `Disabled`; if the threshold remains breached, the next evaluation trips again. The day-start baseline is keyed by the server trading date and persisted in terminal-global variables scoped by pipe name and account login, so same-day EA or service restarts reuse the original baseline and server trading-day rollover resets it to current equity.
 - Rust `Mt5Client::kill_switch_status`/`kill_switch_set`, `AsyncMt5Client` wrappers, `TradingBackend` trait methods, `KillSwitchState`/`KillSwitchStatus` types, `Mt5Error::KillSwitchRejected`.
 - Rust `KillSwitchAutoTripConfig` + `kill_switch_auto_trip_check()` helper for client-side auto-trip decision logic (pure function, no wire protocol change).
 - Python `Client.kill_switch_status`/`kill_switch_set`/`AsyncClient` wrappers, `KillSwitchState` IntEnum plus `KILL_SWITCH_STATE_DISABLED/ENABLED/TRIPPED` constants, `PyKillSwitchStatus` type.
@@ -86,40 +120,21 @@ This document details protocol evolution across versions and provides migration 
 - **Pending order modify:** `price`, `expiration`, `stoplimit` levels via `order_modify`/`order_modify_with_magic` with `Level` modes (`Keep`/`Clear`/`Set`).
 - **Optional stop-loss policy:** EA input `InpRequireStopLoss` (default `true`) permits orders without SL when disabled.
 
+### Pipe Secret Handoff and Loading (v0.10.0)
+- **Terminal-global secret handoff removed:** The EA no longer writes `MT5_BRIDGE_PIPE_SECRET_<secret>` into MT5 terminal global variables. MT5 limits variable names to 63 characters (truncating 44-character 256-bit tokens), persists them in `gvariables.dat`, exposes them to other MQL5 programs, and did not remove old names on rotation.
+- **Service handoff:** The optional command-pipe service no longer needs a config file for `InpPipeSecret` and rejects that key in `MQL5/Files/mt5_bridge_service.ini`. The EA serves the secret to the service over the owner-protected named pipe `\\.\pipe\<InpPipeName>_secret` (same `InpPipeSDDL`); the service retries if it starts before the EA.
+- **Legacy cleanup and rotation:** EA and service startup delete leftover `MT5_BRIDGE_PIPE_SECRET_*` terminal global variables. Rotate any secret that was ever passed through the old mechanism because it was stored in `gvariables.dat` and may have been truncated to 40 characters. Restart the service after rotating so it receives the new secret.
+- **Client loading:** When the explicit secret argument is empty, the Rust/Python client resolves `MT5_PIPE_SECRET`, then `MT5_PIPE_SECRET_FILE` (trimmed single-token file). Empty or shorter-than-32-character secrets emit a warning without revealing the value.
+
 ### Python Bindings & Compatibility
 - **Python `mt5_bridge_py.compat` module:** pure-Python compatibility layer mirroring the official MetaQuotes `MetaTrader5` package API (namedtuple returns, dict-based `order_send`/`order_check`, NumPy variants, `TRADE_ACTION_*` constants). Exposes `initialize`/`shutdown`, `symbol_info`/`symbols_get`/`symbol_select`, `copy_rates_from_pos/from/range`, `copy_ticks_from/range`, `positions_get`/`positions_total`, `orders_get`/`orders_total`, `history_deals_get`/`history_orders_get`, `order_send(dict)`/`order_check(dict)`, `order_calc_margin`, `order_calc_profit` (param `open_price`), `calculate_lot_size`, `account_info`, `terminal_info`, `version`, `last_error`, `copy_rates_chunked`, `copy_rates_np`/`copy_rates_from_pos_np`. Accepts an optional pre-connected `client` for offline/fake-pipe testing. Stubs (`compat.pyi`) and `__init__.py`/`__init__.pyi` exports added; 14 fake-pipe tests; stubtest clean (5 modules).
 - Stubs updated for all new methods; `mypy.stubtest` clean (5 modules).
 
 ---
 
-## 4. Migrating to Protocol v8 (Crate 0.5.0+)
+## 4. Migrating to Protocol v11
 
 ### Wire Protocol Updates
-1. **`PacketHdr` is 16 bytes:**
-   - Previous versions used a 12-byte header. Protocol v6+ requires a 16-byte header with a 4-byte `request_id` field.
-2. **`Mt5SymInfo` is 76 bytes:**
-   - Two `f64` fields (`bid` and `ask`) were appended to `Mt5SymInfo`. Clients reading raw bytes must account for the 76-byte layout.
-3. **Event Struct Sizes:**
-   - `Mt5TickEvent`: 88 bytes.
-   - `Mt5TradeEvent`: 176 bytes.
-   - `Mt5BookEvent`: 72 bytes.
-   - `Mt5BarEvent`: 96 bytes.
+- **`PROTOCOL_VERSION` bumped:** Rust and MQL5 report protocol version `11`. No wire-frame or command-table changes from v10; only the handshake version number changes. Clients and EAs must agree on `11`.
 
-### Rust API Renames & Adjustments
-1. **Streaming Method Names:**
-   - `subscribe_trades()` → [`Mt5Client::subscribe_trade()`](../../src/client/client_impl/streaming.rs)
-   - `unsubscribe_trades()` → [`Mt5Client::unsubscribe_trade()`](../../src/client/client_impl/streaming.rs)
-   - `subscribe_depth()` → [`Mt5Client::subscribe_book()`](../../src/client/client_impl/streaming.rs)
-   - `unsubscribe_depth()` → [`Mt5Client::unsubscribe_book()`](../../src/client/client_impl/streaming.rs)
-   - Added: [`Mt5Client::subscribe_bars()`](../../src/client/client_impl/streaming.rs) / [`unsubscribe_bars()`](../../src/client/client_impl/streaming.rs)
-2. **Channel Types:**
-   - `subscribe_book` returns `BookSubscription` (with `recv_checked()` sequence gap detection and drop pruning).
-   - `subscribe_trade` returns `TradeSubscription` (see [API Reference](../reference/rust-api.md) for current signatures).
-   - `subscribe_ticks` returns `TickSubscription` with configurable mode (`StreamMode::Latest` or `StreamMode::Lossless`).
-3. **Magic Number Default Invariant:**
-   - Introduced `EA_DEFAULT_MAGIC` (`20240101`) matching the MQL5 EA `InpMagicNumber` parameter. Deprecated `DEFAULT_MAGIC` (`424242`).
-   - The MQL5 EA parameter `InpEnforceMagicNumber` defaults to `true`.
-   - `OrderManager::submit_order` populates `req.magic` with `strategy_magic` when `req.magic` is `None` (never silently defaulting to legacy `DEFAULT_MAGIC`).
-   - When submitting orders, ensure the client magic number matches the EA's `InpMagicNumber` (or set `InpEnforceMagicNumber = false` in the EA parameters if multiple strategies share the terminal).
-4. **Session Supervision:**
-   - `Mt5Session` manages connection lifecycle states (`Starting`, `Connecting`, `Syncing`, `Reconciling`, `Ready`, `Degraded`, `Stopped`). In Protocol v8 an intermediate `Authenticating` state existed; it has been folded into `Connecting`/`Syncing` in Protocol v9.
+---

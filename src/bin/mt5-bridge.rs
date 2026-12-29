@@ -122,6 +122,9 @@ fn run_stats(_args: StatsArgs) -> Result<(), Box<dyn std::error::Error>> {
     println!("bar_drops: {}", stats.bar_drops);
     println!("tick_queue_depth: {}", stats.tick_queue_depth);
     println!("trade_queue_depth: {}", stats.trade_queue_depth);
+    println!("latency_p50_us: {}", stats.latency_p50_us);
+    println!("latency_p95_us: {}", stats.latency_p95_us);
+    println!("latency_p99_us: {}", stats.latency_p99_us);
     println!("last_error: {}", stats.last_error);
     println!("protocol: v{}", stats.protocol);
     Ok(())
@@ -183,8 +186,25 @@ fn run_wal(args: WalArgs) -> Result<(), Box<dyn std::error::Error>> {
         WalCommand::Verify { path } => {
             #[cfg(feature = "wal")]
             {
-                mt5_bridge::wal::WalOrderStore::open(&path)?;
-                println!("WAL at {} is valid", path.display());
+                // `verify_file` is read-only: it never creates, truncates,
+                // migrates, or writes to the WAL. It exits non-zero (via the
+                // error below) when the WAL is invalid.
+                let report = mt5_bridge::wal::WalOrderStore::verify_file(&path)?;
+                if !report.valid {
+                    return Err(format!(
+                        "WAL '{}' is invalid: valid end {} / file length {} ({} discarded bytes)",
+                        path.display(),
+                        report.valid_end,
+                        report.file_len,
+                        report.discarded_bytes
+                    )
+                    .into());
+                }
+                println!(
+                    "WAL at {} is valid ({} bytes)",
+                    path.display(),
+                    report.file_len
+                );
                 Ok(())
             }
             #[cfg(not(feature = "wal"))]

@@ -129,6 +129,7 @@ void HandleCopyTicksFrom(long h, const uchar &payload[], uint len) {
         return;
     }
 
+    // CopyTicksRange takes milliseconds; to_msc = 0 means up to the last tick.
     ulong from_msc = 0;
     if (date_from > 0) {
         from_msc = (ulong)(date_from + GetServerUtcOffset((datetime)date_from)) * 1000;
@@ -138,20 +139,20 @@ void HandleCopyTicksFrom(long h, const uchar &payload[], uint len) {
     ArraySetAsSeries(ticks, false);
 
     ResetLastError();
-    int filled = CopyTicks(sym, ticks, mql_flags, from_msc, (uint)count);
+    int filled = CopyTicksRange(sym, ticks, mql_flags, from_msc, 0);
+
     if (filled < 0) {
         SendError(h);
         return;
     }
 
-    int send_ticks = filled;
-    if (send_ticks > count) {
-        send_ticks = count;
-    }
 
-    // Cap single-frame response below Wine's ~64KB named pipe write buffer limit
-    // (~1260 ticks @ 52 B/tick). status -2 signals the client to bisect into smaller chunks.
-    if (filled > 1200) {
+
+    // Truncate to requested count (copy_ticks_from semantics)
+    int send_ticks = (filled > count) ? count : filled;
+
+    // The frame limit applies to what is sent, not to what is available.
+    if (send_ticks > 1200) {
         uchar e[1];
         SendResponse(h, -2, e, 0);
         return;
@@ -201,6 +202,22 @@ void HandleCopyTicksRange(long h, const uchar &payload[], uint len) {
 
     ResetLastError();
     int filled = CopyTicksRange(sym, ticks, mql_flags, from_msc, to_msc);
+
+    // If the terminal's local tick cache is incomplete, prime it from the broker
+    // server and retry — mirroring the sync-then-retry pattern in HandleCopyRates.
+    if (filled <= 0 && date_from > 0) {
+        datetime now = TimeTradeServer();
+        if ((long)date_from < now) {
+            MqlTick sync_ticks[];
+            ArraySetAsSeries(sync_ticks, false);
+            int sync_filled = CopyTicksRange(sym, sync_ticks, mql_flags, 0, (ulong)now * 1000);
+            if (sync_filled >= 0) {
+                ResetLastError();
+                filled = CopyTicksRange(sym, ticks, mql_flags, from_msc, to_msc);
+            }
+        }
+    }
+
     if (filled < 0) {
         SendError(h);
         return;

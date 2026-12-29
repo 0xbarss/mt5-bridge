@@ -348,14 +348,21 @@ impl Mt5Client {
                 .fetch_ticks_range_raw(symbol, start, end, flags_const)
             {
                 Ok(chunk) => {
-                    all_ticks.extend(chunk);
+                    // Split windows share their boundary instant, which the left
+                    // half already returned: skip it in the right half.
+                    let boundary_msc = start.saturating_mul(1000);
+                    all_ticks.extend(
+                        chunk
+                            .into_iter()
+                            .filter(|t| start == date_from || t.time_msc > boundary_msc),
+                    );
                 }
                 Err(-2) if end.saturating_sub(start) >= 2 => {
                     let mid = start + (end - start) / 2;
-                    // Non-overlapping bisection: [start, mid] and [mid+1, end] so no
-                    // boundary tick appears in both halves. Same-millisecond ticks
-                    // within a chunk are preserved.
-                    stack.push((mid + 1, end));
+                    // The EA reads [start*1000, end*1000] in milliseconds, so the
+                    // halves must share `mid`. Starting the right half at mid + 1
+                    // would drop every tick between mid.001 and mid.999.
+                    stack.push((mid, end));
                     stack.push((start, mid));
                 }
                 Err(status) => {
@@ -366,10 +373,7 @@ impl Mt5Client {
                 }
             }
         }
-        // Deduplicate exact ticks as a safety net for any overlapping data;
-        // preserves distinct ticks that share the same millisecond timestamp.
         all_ticks.sort_by_key(|t| t.time_msc);
-        all_ticks.dedup();
         Ok(all_ticks)
     }
 

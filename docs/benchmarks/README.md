@@ -22,7 +22,7 @@ docs/benchmarks/
 |-------|-----------------|--------------|
 | **Rust microbenchmarks** (`rust.md`) | Per-op latency & throughput for hot-path components (encoding, decoding, event bus, order manager) | Native Linux (`cargo bench`) or Wine (Windows exe) |
 | **Rust pipe benchmark** (`pipe.md`) | Named-pipe RTT, multi-terminal scaling, live MT5 ping/account/tick/bars | Native Linux (offline duplex) or Wine (`--live` against MT5 EA) |
-| **Python comparison** (`comparison.md`) | `mt5_bridge_py` vs official `MetaTrader5`, scenarios s01–s12 | Wine Python against live MT5 terminal |
+| **Python comparison** (`comparison.md`) | `mt5_bridge_py` vs official `MetaTrader5`, scenarios s01–s11 | Wine Python against live MT5 terminal |
 | **Named-pipe baseline** (`named_pipe_baseline.md`) | Consolidated named-pipe performance baseline: latency percentiles, throughput, drops, command responsiveness, CPU, allocations | Native Linux (`cargo bench`) or Wine (`--live` against MT5 EA) |
 
 ## Evaluated and Rejected: Shared-Memory Market-Data Transport

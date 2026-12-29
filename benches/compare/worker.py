@@ -44,10 +44,9 @@ SCENARIO_CAPS: dict[str, tuple[int, int]] = {
     "s06": (25, 3),
     "s07": (3, 1),
     "s08": (3, 1),
-    "s09": (3, 1),
-    "s10": (500, 50),
+    "s09": (500, 50),
+    "s10": (25, 3),
     "s11": (25, 3),
-    "s12": (25, 3),
 }
 
 
@@ -77,7 +76,7 @@ def main() -> int:
         for scenario_id in scenario_ids:
             scenario_cls = SCENARIOS[scenario_id]
             symbol_scenarios = (
-                "s02", "s03", "s04", "s06", "s07", "s08", "s10", "s11", "s12",
+                "s02", "s03", "s04", "s06", "s07", "s08", "s09", "s10", "s11",
             )
             if scenario_id in symbol_scenarios:
                 scenario = scenario_cls(symbol=a.symbol)

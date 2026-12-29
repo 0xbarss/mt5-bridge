@@ -66,7 +66,7 @@ def aggregate(records: list[dict]) -> dict[str, Any]:
         # Collect all latency samples across rounds.
         # s01/s02/s03/s05 store latency_ns directly.
         # s04 stores fresh_latency_ns and cached_latency_ns.
-        # s10/s07/s08/s09 store it under results[].latency_ns or results[].wall_ns.
+        # s09/s07/s08 store it under results[].latency_ns or results[].wall_ns.
         all_latencies: list[int] = []
         wall_ns_list: list[int] = []
         calls_per_s_list: list[float] = []
@@ -100,7 +100,7 @@ def aggregate(records: list[dict]) -> dict[str, Any]:
                 calls_per_s_list.append(r["calls_per_s"])
 
         # Fall back to wall_ns as latency source when no latency_ns exists
-        # (s07/s08/s09 record wall_ns per sub-result, not latency_ns).
+        # (s07/s08 record wall_ns per sub-result, not latency_ns).
         latency_source = all_latencies if all_latencies else wall_ns_list
         out[f"{scenario}/{lib}"] = {
             "scenario": scenario,
@@ -119,7 +119,7 @@ def markdown_table(agg: dict[str, Any]) -> str:
         "| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
     ]
     # Sort: scenario order, then official before bridge.
-    scenario_order = ["s01", "s02", "s03", "s04", "s05", "s06", "s07", "s08", "s09", "s10", "s11", "s12"]
+    scenario_order = ["s01", "s02", "s03", "s04", "s05", "s06", "s07", "s08", "s09", "s10", "s11"]
     keys = sorted(agg.keys(), key=lambda k: (
         scenario_order.index(k.split("/")[0]) if k.split("/")[0] in scenario_order else 99,
         0 if k.split("/")[1] == "official" else 1,

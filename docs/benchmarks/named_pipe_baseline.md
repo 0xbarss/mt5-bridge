@@ -42,7 +42,7 @@ MT5_PIPE_SECRET=<secret> MT5_BENCH_LIVE=1 wine \
 | MT5 account | Demo, demo account enabled, live mode disabled |
 | Pipe secret | Set via `MT5_PIPE_SECRET` env var |
 | Symbol | EURUSD in Market Watch |
-| Protocol version | 10 |
+| Protocol version | 11 |
 
 Notes:
 - Wine adds ~2–4x overhead on Rust microbenchmarks and ~100 ns timer granularity; Windows-native values will be lower.
@@ -95,13 +95,25 @@ Flooding 6,000 tick events into the bounded event queue while no consumer drains
 
 | Benchmark | N | P50 (µs) | P95 (µs) | P99 (µs) | Max (µs) | Req/s |
 |-----------|---|----------|----------|----------|----------|-------|
-| live ping | 200 | 89 | 126 | 152 | 766 | 9,847 |
-| live account_info | 200 | 95 | 122 | 143 | 416 | 10,080 |
-| live symbol_tick (EURUSD) | 200 | 104 | 147 | 167 | 176 | 8,926 |
-| live positions | 200 | 108 | 125 | 145 | 153 | 9,042 |
-| live copy_bars 1000xM1 (EURUSD) | 50 | 845 | 910 | 933 | 933 | 1,174 |
-| live ping concurrent (8 threads) | 400 | 458 | 535 | 587 | 621 | 16,367 |
-| live reconnect + auth + ping (10x) | 10 | 209,813 | 220,411 | 220,411 | 220,411 | 4.7 |
+| live ping | 200 | 105 | 130 | 221 | 921 | 9,001 |
+| live account_info | 200 | 85 | 126 | 749 | 921 | 9,529 |
+| live symbol_tick (EURUSD) | 200 | 107 | 144 | 920 | 975 | 8,271 |
+| live positions | 200 | 107 | 146 | 584 | 940 | 8,235 |
+| live copy_bars 1000xM1 (EURUSD) | 50 | 877 | 1,712 | 1,830 | 1,830 | 1,015 |
+| live ping concurrent (8 threads) | 400 | 403 | 487 | 550 | 556 | 18,631 |
+| live reconnect + auth + ping (10x) | 10 | 215,684 | 220,118 | 220,118 | 220,118 | 4.7 |
+
+### F. Windows Offline Duplex (in-process, no MT5)
+
+| Benchmark | N | P50 (µs) | P95 (µs) | P99 (µs) | Max (µs) | Req/s |
+|-----------|---|----------|----------|----------|----------|-------|
+| ping | 2,000 | 12 | 14 | 17 | 412 | 78,372 |
+| account_info | 2,000 | 12 | 17 | 3,356 | 34,559 | 9,288 |
+| symbol_tick (EURUSD) | 2,000 | 12 | 13 | 17 | 127 | 78,862 |
+| positions | 2,000 | 12 | 14 | 16 | 1,510 | 73,607 |
+| order_send | 2,000 | 12 | 13 | 16 | 72 | 79,924 |
+| ping concurrent (32 threads) | 16,000 | 155 | 2,365 | 7,271 | 9,275 | 66,730 |
+| reconnect + auth + ping (50x) | 50 | 183 | 221 | 440 | 440 | 3,265 |
 
 ### F. Microbenchmarks (pure-Rust, hot-path components)
 
@@ -124,7 +136,7 @@ Flooding 6,000 tick events into the bounded event queue while no consumer drains
 | reconcile_snapshot (50 orders evaluated) | 14,152.7 ns/op | 70,658 ops/s |
 | shared_order_manager (4 threads concurrent) | 561.0 ns/op | 1,782,552 ops/s |
 
-### G. Latency Distribution Harness (percentiles, 100k samples)
+### H. Latency Distribution Harness (percentiles, 100k samples)
 
 | Operation | p50 (ns) | p99 (ns) | p99.9 (ns) |
 |-----------|----------|----------|------------|
@@ -135,7 +147,7 @@ Flooding 6,000 tick events into the bounded event queue while no consumer drains
 | position_book (apply_trade_event) | 180 | 1,004 | 2,882 |
 | wal (record_intent buffer) | 5,482 | 8,360 | 36,964 |
 
-### H. Extensive Throughput Benchmark
+### I. Extensive Throughput Benchmark
 
 | Benchmark | Latency | Throughput |
 |-----------|---------|------------|
@@ -145,7 +157,7 @@ Flooding 6,000 tick events into the bounded event queue while no consumer drains
 | wal (compaction prune 10k orders) | 14,443.7 ns/op | 69,234 ops/s |
 | shared_mgr concurrent (8 threads) | 634.2 ns/op | 1,576,781 ops/s |
 
-### I. Push Probe (EventBus dispatch latency & jitter)
+### J. Push Probe (EventBus dispatch latency & jitter)
 
 | Metric | Value |
 |--------|-------|
@@ -160,7 +172,7 @@ Flooding 6,000 tick events into the bounded event queue while no consumer drains
 | 1→8 fanout throughput | 35,905,096 delivery ops/s (27.9 ns/delivery) |
 | StreamMode::Latest lag drain (4,999 stale ticks) | Successfully recovered freshest quote |
 
-### J. EA Process Utilization (under Wine, idle)
+### K. EA Process Utilization (under Wine, idle)
 
 | Metric | Value |
 |--------|-------|
@@ -169,7 +181,7 @@ Flooding 6,000 tick events into the bounded event queue while no consumer drains
 
 ## Identified Bottlenecks
 
-1. **Live pipe RTT (~89–108 µs p50) is ~7–9x slower than offline duplex (~11–12 µs p50)** — the dominant factor is Wine named-pipe overhead plus MQL5 EA processing, not the Rust client transport. Windows-native values would be lower.
+1. **Live pipe RTT (~85–107 µs p50) is ~7–9x slower than offline duplex (~12 µs p50 on Windows)** — the dominant factor is Wine named-pipe overhead plus MQL5 EA processing, not the Rust client transport.
 
 2. **`live reconnect + auth + ping` (~210 ms p50)** is dominated by MQL5 EA named-pipe teardown and recreation on each client disconnect. This is EA-side pipe recreation overhead, not client transport overhead. Connection churn should be minimized.
 
@@ -192,7 +204,7 @@ Flooding 6,000 tick events into the bounded event queue while no consumer drains
 ## Related Documents
 
 - `docs/benchmarks/README.md` — benchmark suite overview and how to run
-- `docs/benchmarks/pipe.md` — live named-pipe benchmark results (Wine vs Windows VM)
+- `docs/benchmarks/pipe.md` — live named-pipe benchmark results (Wine vs Windows)
 - `docs/benchmarks/rust.md` — Rust microbenchmark results
 - `docs/benchmarks/environment.md` — benchmark environment specs
 - `benches/pipe_benchmark.rs` — live named-pipe benchmark source

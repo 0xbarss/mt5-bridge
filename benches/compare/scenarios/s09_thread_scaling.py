@@ -1,4 +1,4 @@
-"""S10 — Thread scaling: 1, 2, 4, 8 threads on symbol_tick.
+"""S09 — Thread scaling: 1, 2, 4, 8 threads on symbol_tick.
 
 Measure aggregate calls/s and p99 under load for each thread count.
 """
@@ -9,8 +9,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 
 
-class S10ThreadScaling:
-    name = "s10"
+class S9ThreadScaling:
+    name = "s09"
     description = "Thread scaling: 1, 2, 4, 8 threads on symbol_tick"
 
     def __init__(self, symbol: str = "EURUSD") -> None:

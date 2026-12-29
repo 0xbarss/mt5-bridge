@@ -10,10 +10,9 @@ from .s05_positions import S5Positions
 from .s06_history_bars import S6HistoryBars
 from .s07_history_range import S7HistoryRange
 from .s08_tick_history import S8TickHistory
-from .s09_deal_history import S9DealHistory
-from .s10_thread_scaling import S10ThreadScaling
-from .s11_order_roundtrip import S11OrderRoundtrip
-from .s12_preflight import S12Preflight
+from .s09_thread_scaling import S9ThreadScaling
+from .s10_order_roundtrip import S10OrderRoundtrip
+from .s11_preflight import S11Preflight
 
 SCENARIOS = {
     "s01": S1ColdStart,
@@ -24,10 +23,9 @@ SCENARIOS = {
     "s06": S6HistoryBars,
     "s07": S7HistoryRange,
     "s08": S8TickHistory,
-    "s09": S9DealHistory,
-    "s10": S10ThreadScaling,
-    "s11": S11OrderRoundtrip,
-    "s12": S12Preflight,
+    "s09": S9ThreadScaling,
+    "s10": S10OrderRoundtrip,
+    "s11": S11Preflight,
 }
 
 __all__ = [
@@ -40,8 +38,7 @@ __all__ = [
     "S6HistoryBars",
     "S7HistoryRange",
     "S8TickHistory",
-    "S9DealHistory",
-    "S10ThreadScaling",
-    "S11OrderRoundtrip",
-    "S12Preflight",
+    "S9ThreadScaling",
+    "S10OrderRoundtrip",
+    "S11Preflight",
 ]

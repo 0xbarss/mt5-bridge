@@ -620,8 +620,10 @@ mod page_ticks_tests {
     fn history(n: i64, step_ms: i64) -> Vec<Tick> {
         (0..n)
             .map(|i| {
-                let mut raw = crate::ffi::Mt5Tick::default();
-                raw.time = 1_000_000 + i * step_ms;
+                let raw = crate::ffi::Mt5Tick {
+                    time: 1_000_000 + i * step_ms,
+                    ..Default::default()
+                };
                 Tick::from_raw("EURUSD", raw)
             })
             .collect()
@@ -645,7 +647,10 @@ mod page_ticks_tests {
         let all = history(5000, 7);
         let expected: Vec<i64> = all.iter().map(|t| t.time_msc).collect();
         for count in [1, 1200, 1201, 3000, 5000, 9000] {
-            assert_eq!(run(&all, count).unwrap(), expected[..count.min(5000)]);
+            match run(&all, count) {
+                Ok(v) => assert_eq!(v.as_slice(), &expected[..count.min(5000)]),
+                Err(e) => panic!("unexpected error: {e}"),
+            }
         }
     }
 

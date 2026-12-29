@@ -16,7 +16,7 @@
 | MT5 account | Demo, demo account enabled, live mode disabled |
 | Pipe secret | Set via `MT5_PIPE_SECRET` env var |
 | Symbol | EURUSD in Market Watch |
-| Protocol version | 10 |
+| Protocol version | 11 |
 
 ## Windows 11 VM
 
@@ -34,8 +34,8 @@
 | MT5 account | Demo, demo account enabled, live mode disabled |
 | Pipe secret | Set via `MT5_PIPE_SECRET` env var |
 | Symbol | EURUSD in Market Watch |
-| Protocol version | 10 |
-| mt5-bridge-py wheel | `mt5_bridge_py-0.9.0-cp314-cp314-win_amd64.whl` |
+| Protocol version | 11 |
+| mt5-bridge-py wheel | `mt5_bridge_py-0.10.0-cp314-cp314-win_amd64.whl` |
 
 ## Notes
 
